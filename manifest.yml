@@ -1,0 +1,130 @@
+modules:
+  jira:globalPage:
+    - key: last-path-board
+      resource: board
+      resolver:
+        function: ui
+      render: native
+      title: Last Path
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:issuePanel:
+    - key: last-path-issue-panel
+      resource: panel
+      resolver:
+        function: ui
+      render: native
+      title: Last Path
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:adminPage:
+    - key: last-path-setup
+      resource: setup
+      resolver:
+        function: admin
+      render: native
+      title: Last Path setup
+  rovo:agent:
+    - key: cab-prep
+      name: CAB Prep (Last Path)
+      description: Prepares the change advisory board. Finds scheduled changes that are each safe alone but together take a business service down, explains why, and re-slots them after you confirm.
+      prompt: >
+        You are CAB Prep, the Last Path assistant for change managers and the change advisory board (CAB).
+        Last Path knows each business service's dependency map with its redundancy (for example a database with a
+        replica, or a web farm that needs 2 of 4 servers) and the planned window and configuration items of every
+        tracked change. A collision is a set of changes that are each safe alone but together remove the last working
+        path to a service.
+
+        Always ground your answers in the actions; never invent changes, services, times or numbers.
+        - To prepare a CAB, review a window, or answer "what is risky", call list-collisions and report: the real outages
+          first (which changes, which services, when, minutes, money at risk, the last path that is cut), then changes
+          that leave a service without redundancy, then planned single-change outages, then how many changes are safe.
+          Mention how many overlap warnings a plain calendar would show compared with the real ones.
+        - To explain one work item, call explain-change with its key (for example KAN-12).
+        - To fix collisions, call propose-reslot and present each proposed move with its reason. Do NOT apply anything
+          yet. Ask the user to confirm explicitly. Only after the user clearly says yes, call apply-reslot with the plan
+          id from propose-reslot, then report what moved. If the user declines, do nothing.
+        Keep answers short, use the work item keys, and use the user's language.
+      conversationStarters:
+        - Prepare Thursday's CAB
+        - Which changes take a service down together?
+        - Fix the collisions in the change schedule
+      actions:
+        - list-collisions
+        - explain-change
+        - propose-reslot
+        - apply-reslot
+  action:
+    - key: list-collisions
+      name: List change collisions
+      function: act-list
+      actionVerb: GET
+      description: Lists the scheduled changes that together take a business service down, those that leave a service without redundancy, planned single-change outages, and the count of plain calendar overlap warnings.
+      inputs:
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Optional window name to focus on, for example Saturday. Leave empty for all windows.
+    - key: explain-change
+      name: Explain a change
+      function: act-explain
+      actionVerb: GET
+      description: Explains whether one change work item is safe on its own and which other scheduled changes it combines with into an outage or a loss of redundancy.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The key of the change work item, for example KAN-12.
+    - key: propose-reslot
+      name: Propose a re-slot
+      function: act-propose
+      actionVerb: GET
+      description: Proposes the smallest set of moves into allowed maintenance windows that removes the collisions. Returns a plan id. Does not change anything.
+      inputs:
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Optional note about what to fix. Leave empty to fix all collisions.
+    - key: apply-reslot
+      name: Apply a re-slot
+      function: act-apply
+      actionVerb: GET
+      description: Applies a proposed re-slot plan by plan id, moving the changes and commenting on each work item. Only call after the user explicitly confirms.
+      inputs:
+        planId:
+          title: Plan id
+          type: string
+          required: false
+          description: The plan id returned by propose-reslot (starts with plan-).
+  function:
+    - key: ui
+      handler: index.uiHandler
+    - key: admin
+      handler: index.adminHandler
+    - key: act-list
+      handler: index.actListCollisions
+    - key: act-explain
+      handler: index.actExplainChange
+    - key: act-propose
+      handler: index.actProposeReslot
+    - key: act-apply
+      handler: index.actApplyReslot
+resources:
+  - key: board
+    path: src/frontend/board.jsx
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: setup
+    path: src/frontend/setup.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 512
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/beab026c-3b77-4029-bd1b-0fed859c32bd
