@@ -3,7 +3,7 @@
 Last Path was built for Codegeist 2026, from 20 to 22 December 2026. The public repository is published as squashed
 snapshots; this log keeps the dates (UTC-5) of each version that reached production.
 
-## Version 3.2 · 21-Dec-2026 (Forge production 2.11.0)
+## Version 3.2 · 21-Dec-2026 (Forge production 2.11.0 to 2.13.0)
 - *On its last path:* a change that on its own leaves a service with a single point of failure says so, in the
   sidebar, the agent's answers, the MCP tools and the CAB pack. It is a note, not a verdict.
 - Rolling changes (label `last-path-rolling`): one item down at a time, checked at the worst one, within a budget.
@@ -14,6 +14,7 @@ snapshots; this log keeps the dates (UTC-5) of each version that reached product
 - The re-slot tries one and two moves before its greedy search; plans apply in the order they were checked.
 - Rovo applies a plan only with an explicit selection (`all` or the move keys), after Rovo's own confirmation.
 - Benchmark rerun on the shipped code, with two post-registration addenda for multi-item and rolling changes.
+- Stable releases of the Forge UI packages (`@forge/react` 12.6.2, `@forge/bridge` 7.5.1); package version 3.2.0.
 
 ## Version 3.1 · 21-Dec-2026 05:53 (Forge production 2.10.0)
 - A change whose work item carries the label `last-path-pinned` never moves.

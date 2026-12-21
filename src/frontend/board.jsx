@@ -312,7 +312,7 @@ function Breakdown({ changes: all, hidden, unverified, searchWarning }) {
   const finished = all.length - changes.length;
   const count = (s) => changes.filter((c) => c.status === s).length;
   const parts = [
-    [count('red'), 'is part of an outage', 'are part of an outage'], [count('amber'), 'leaves a service with no redundancy left', 'leave a service with no redundancy left'],
+    [count('red'), 'is part of an outage', 'are part of an outage'], [count('amber'), 'is part of a case with no redundancy left', 'are part of a case with no redundancy left'],
     [count('planned'), 'is a planned outage', 'are planned outages'], [count('unchecked'), 'is not checked', 'are not checked'],
     searchWarning ? [count('green'), 'is safe in the available schedule', 'are safe in the available schedule'] : [count('green'), 'is safe', 'are safe'],
   ].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);

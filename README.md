@@ -19,10 +19,11 @@ Path names the servers and storage that go down together, and proposes a short s
 
 ## Why a calendar is not enough
 
-Public post-mortems often start the same way: maintenance leaves a service on its last path, then a mistake, a fault
-or a bug takes that path too. No schedule shows the second loss. When the maintenance is your own change, it is in the
-schedule days before: Last Path marks every change that on its own leaves a service with a single point of failure
-("on its last path"), and a second planned change on that last path is an outage on the board before it happens.
+Public post-mortems show the same shape again and again: redundancy removed in two places at once, during
+maintenance. In the three below the second loss was a mistake, a fault or a bug, and Last Path would not have caught
+them: it models planned work, not mistakes, overloads or common-cause failures. What it catches is the scheduled
+version of that shape, days before: planned changes that together remove every working path of a service, and each
+change that on its own leaves a service with a single point of failure ("on its last path").
 - **AWS, April 2011.** During a planned network upgrade, traffic was shifted to the wrong network, which
   "disconnected both the primary and secondary network simultaneously". About 13 % of the storage volumes in the zone
   got stuck, 0.07 % could not be restored, and customers in the zone received a 10-day credit
@@ -99,7 +100,7 @@ All logic runs inside Forge. The app calls no external service.
 ## The benchmark
 
 `bench/run_bench.js` builds 1,000 companies from a seeded generator, each with 20 to 40 changes. It compares the
-engine minute by minute with an independent brute-force reference (`bench/bruteforce.js`), which does not use the
+engine minute by minute with a brute-force reference written separately (`bench/bruteforce.js`), which does not use the
 engine.
 
 | Check | Result |
@@ -120,8 +121,9 @@ as the tests, which answers instantly; the 1,000 changes are 250 generated jobs 
 changes the board answered in 0.13 s (95 % of calls) and a re-slot took about 3.6 s (median), inside its 15-second
 budget. Real Jira and Forge add network time that this does not include, so treat these as the app's own cost.
 
-This is a consistency check: an independent brute force written from the same rules agrees with the engine minute by
-minute. It shows the engine computes the model exactly; it does not show that a real map is right, which is why the
+This is a consistency check: a second implementation of the same rules, by the same author and sharing no code with
+the engine, agrees with it minute by minute. Both read the same map, so the importer and the Jira parsing are tested
+separately (`test/`). It shows the engine computes the model exactly; it does not show that a real map is right, which is why the
 board lists the facts to verify. What the benchmark does not cover: costs, diagrams, the screens, and re-slots with freezes or started changes. The
 backend rules (permissions, visibility, plans, demo, import) have their own checks against a fake Jira in
 `test/backend/`.
@@ -132,9 +134,11 @@ in the tests. The file hashes in `bench/results.json` tie the current results to
 
 ## Three patterns from real post-mortems
 
-In each incident below the second loss was a mistake, a fault or a bug, which no schedule shows. The replays show the
-scheduled form of each pattern: the planned change alone is marked *on its last path* (and keeps its verdict), two
-planned changes that leave no spare are amber, and a second planned change on the last path is an outage.
+In each incident below the second loss was a mistake, a fault or a bug, which no schedule shows. In the real
+incidents the first step alone (one router, one power feed, one location) was safe by this model, so Last Path would
+not have caught them. The replays are scheduled versions built to show what it does catch: a planned change that on
+its own leaves a single point of failure is marked *on its last path* (and keeps its verdict), two planned changes
+that leave no spare are amber, and a second planned change on the last path is an outage.
 
 Each replay is a simplified pattern inspired by a public post-mortem, not the company's system; schedules are
 illustrative. `node --test test/realworld.test.mjs` runs the engine on each imported map. In each, a plain overlap
@@ -241,9 +245,12 @@ Setup (**Settings (gear) > Marketplace apps > Last Path setup**) walks you throu
    **Preview** shows the first matches as Last Path will read them, including names that are not in the service map.
    **Connect and sync** puts them on the schedule. Last Path keeps them in sync every hour and whenever the board, the
    agent or an MCP tool reads them, leaves out declined and cancelled changes, and writes re-slotted times back into the same fields. A work item outside the
-   search can still be added by hand from its sidebar.
+   search can still be added by hand from its sidebar. Planned start and end should cover the time the items are
+   actually down: a 20-minute reboot booked inside a 6-hour window counts as 6 hours, so every overlap in the window
+   would count.
    A change that must not move (vendor work, a fixed sequence) gets the label `last-path-pinned`, or matches the
-   **Keep-in-place search (JQL, optional)** in setup (for example `status = "Awaiting implementation"`):
+   **Keep-in-place search (JQL, optional)** in setup (for example `status = "Awaiting implementation"`, so approved
+   changes never move):
    the re-slot never moves it, and its sidebar says so. The keep-in-place search is a site rule that Last Path runs as
    the app; if it fails, the board keeps the last saved pins with a warning, and plans refuse to move a change whose
    pin cannot be confirmed. A change done one item at a time gets the label `last-path-rolling`. To keep restricted
