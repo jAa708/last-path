@@ -28,32 +28,37 @@ export function groupChoices(rows = []) {
 // Insert a virtual group *before* expanding series. A server and its disk
 // still form one vote. A different service requiring that same server, or a
 // separate direct reference to the disk, keeps its own dependency.
-function suggestGroups(nodes, keys, edges, ids, choices) {
+function suggestGroups(nodes, keys, edges, ids, choices, useItemType) {
   const selected = new Map(choices.map(({ id, k }) => [id, k]));
   const suggestions = [];
   for (const service of nodes.filter((n) => n.service)) {
     const byType = new Map();
     const direct = edges.get(service.key);
     for (const key of direct) {
-      const typeId = keys.get(key).typeId;
+      const { typeId, itemType } = keys.get(key);
       if (!ids.has(key) || !typeId) continue;
-      if (!byType.has(typeId)) byType.set(typeId, []);
-      byType.get(typeId).push(key);
+      // A blank or unmapped Kind is not evidence that two items are peers.
+      if (useItemType && !itemType) continue;
+      const bucket = useItemType ? JSON.stringify([typeId, itemType]) : typeId;
+      if (!byType.has(bucket)) byType.set(bucket, []);
+      byType.get(bucket).push(key);
     }
     const grouped = new Set();
     const groups = [];
-    for (const [typeId, members] of byType) {
+    for (const members of byType.values()) {
       if (members.length < 2) continue;
+      const { typeId, typeName, itemType } = keys.get(members[0]);
       // Object keys, unlike labels, survive a rename. Bind the decision to
       // the service, actual object type and exact sorted set of direct keys.
       const token = JSON.stringify([service.key, typeId, members]);
       const id = 'lp-' + createHash('sha256').update(token).digest('hex').slice(0, 32);
-      const type = keys.get(members[0]).typeName || 'item';
+      const type = typeName || 'item';
       const typeLabel = /s$/i.test(type) ? type : type + 's';
       const serviceName = service.name || service.key;
-      const name = `${serviceName} · ${typeLabel}`;
+      const name = `${serviceName} · ${typeLabel}${useItemType ? ` · ${itemType}` : ''}`;
       const k = selected.get(id);
-      suggestions.push({ id, service: service.key, serviceName, name, typeLabel, items: members.map((key) => ids.get(key)), k: k ?? null });
+      suggestions.push({ id, service: service.key, serviceName, name, typeLabel, ...(useItemType && { itemType }),
+        items: members.map((key) => ids.get(key)), k: k ?? null });
       if (k == null) continue;
       if (k > members.length) throw new Error(`Assets group for ${service.key} needs ${k} of ${members.length} members. Check Minimum running.`);
       if (keys.has(id)) throw new Error(`Assets object ${id} conflicts with a suggested group.`);
@@ -71,7 +76,7 @@ function suggestGroups(nodes, keys, edges, ids, choices) {
   return suggestions;
 }
 
-export function buildMap(objects, overrides, deadline = Infinity) {
+export function buildMap(objects, overrides, deadline = Infinity, useItemType = false) {
   if (!objects.length) throw new Error('Assets found no business services. Check the schema, type or AQL.');
   if (objects.length > MAX_OBJECTS) throw tooMany(objects[MAX_OBJECTS].key);
   // Stable ordering makes a preview independent of pagination and of the
@@ -136,7 +141,7 @@ export function buildMap(objects, overrides, deadline = Infinity) {
       positions.push(0);
     }
   }
-  const suggestions = suggestGroups(nodes, keys, edges, ids, groupChoices(overrides));
+  const suggestions = suggestGroups(nodes, keys, edges, ids, groupChoices(overrides), useItemType);
 
   // A CI and everything it needs form ONE member in its parent group.
   // Flatten consecutive series and stop at named groups. Never recursively
@@ -213,7 +218,7 @@ export function matchRows(kind, before = [], after = []) {
 // Assets returns references in object-key order. Translate nested references
 // before comparing and ignore that incidental order. Preserve deliberate
 // reordering in the editor when the IDs are stable.
-function canonical(row, groups, unordered) {
+function canonicalValue(value, groups, unordered) {
   const visit = (v) => {
     if (typeof v === 'string' && v.startsWith('grp:') && groups?.has(v.slice(4))) {
       return 'grp:' + groups.get(v.slice(4)).id;
@@ -228,8 +233,75 @@ function canonical(row, groups, unordered) {
     }
     return v;
   };
+  return visit(value);
+}
+
+function canonical(row, groups, unordered) {
   const { id, name = id, ...values } = row;
-  return JSON.stringify([name, visit(values)]);
+  return JSON.stringify([name, canonicalValue(values, groups, unordered)]);
+}
+
+// Record actual item ids coming and going. Group and service changes are
+// counted too, including a group minimum that changes without any item edits.
+export function summarizeMapChange(previous, next, at) {
+  const before = new Map(previous.cis.map((row) => [row.id, row]));
+  const after = new Map(next.cis.map((row) => [row.id, row]));
+  const added = [...after.keys()].filter((id) => !before.has(id)).sort().slice(0, 10);
+  const removed = [...before.keys()].filter((id) => !after.has(id)).sort().slice(0, 10);
+  let changed = next.cis.filter((row) => before.has(row.id) && canonical(before.get(row.id)) !== canonical(row)).length;
+  for (const kind of ['groups', 'services']) {
+    const old = new Map(previous[kind].map((row) => [row.id, canonical(row, null, true)]));
+    for (const row of next[kind]) {
+      if (old.get(row.id) !== canonical(row, null, true)) changed++;
+      old.delete(row.id);
+    }
+    changed += old.size;
+  }
+  if (added.length || removed.length || changed) return { at, added, removed, changed };
+}
+
+// CI records carry metadata only. Find topology edits in the paths that
+// contain those items. A group minimum or a service rate alone changes no
+// membership. Compare each group path as a unit to catch changes in series.
+function changedItems(previous, next, groups, services) {
+  const changed = new Set();
+  function collectLeaves(topology) {
+    const byId = new Map(topology?.groups?.map((group) => [group.id, group.of]));
+    const expanded = new Set();
+    function collect(path) {
+      if (typeof path !== 'string') {
+        for (const child of path?.all || path?.of || []) collect(child);
+      } else if (path.startsWith('ci:')) {
+        changed.add(path.slice(3));
+      } else if (path.startsWith('grp:')) {
+        const id = path.slice(4);
+        if (expanded.has(id)) return;
+        expanded.add(id);
+        for (const child of byId.get(id) || []) collect(child);
+      }
+    }
+    return collect;
+  }
+  const collectBefore = collectLeaves(previous);
+  const collectAfter = collectLeaves(next);
+  const index = (paths, aliases) => new Map(paths.map((path) => [JSON.stringify(canonicalValue(path, aliases, true)), path]));
+  function comparePaths(from, to) {
+    const before = index(from, null);
+    const after = index(to, groups.pairs);
+    for (const [key, path] of before) if (!after.has(key)) collectBefore(path);
+    for (const [key, path] of after) if (!before.has(key)) collectAfter(path);
+  }
+  function compare(rows, matches, paths) {
+    for (const row of rows) comparePaths(paths(matches.pairs.get(row.id)), paths(row));
+    for (const row of matches.removed) comparePaths(paths(row), []);
+  }
+  compare(next.groups || [], groups, (row) => row?.of || []);
+  compare(next.services || [], services, (row) => {
+    const structure = row?.structure;
+    if (!structure) return [];
+    return structure.all || [structure];
+  });
+  return changed;
 }
 
 function itemEdits(before, after, assets) {
@@ -247,26 +319,44 @@ function itemEdits(before, after, assets) {
 export function mapDiff(previous, next, assets = false) {
   const diff = {};
   const groups = matchRows('groups', previous?.groups, next.groups);
+  const services = matchRows('services', previous?.services, next.services);
+  const topologyEdits = assets ? changedItems(previous, next, groups, services) : null;
   const unordered = assets || [...groups.pairs].some(([id, old]) => id !== old.id);
   for (const kind of ['cis', 'groups', 'services']) {
-    const { pairs, added, removed } = kind === 'groups' ? groups : matchRows(kind, previous?.[kind], next[kind]);
+    const { pairs, added, removed } = kind === 'groups' ? groups
+      : kind === 'services' ? services : matchRows(kind, previous?.[kind], next[kind]);
     const changed = [];
     const edits = {};
+    let linked = 0;
+    let detailsUpdated = 0;
     for (const row of next[kind] || []) {
       const old = pairs.get(row.id);
       if (!old) continue;
       if (kind === 'cis') {
         const reasons = itemEdits(old, row, assets);
-        if (reasons.length) changed.push(label(row));
+        if (assets && reasons.length && !topologyEdits.has(row.id) && !reasons.includes('Names changed')) {
+          if (!old.assetKey && row.assetKey) { linked++; continue; }
+          detailsUpdated++;
+        } else if (reasons.length || topologyEdits?.has(row.id)) changed.push(label(row));
         for (const reason of reasons) edits[reason] = (edits[reason] || 0) + 1;
       } else {
         const defaults = kind === 'services' ? { users: 0, costPerHour: 0 } : {};
         if (canonical({ ...defaults, ...old }, null, unordered) !== canonical({ ...defaults, ...row }, groups.pairs, unordered)) {
-          changed.push(label(row));
+          const minimum = kind === 'groups' && old.k !== row.k && Number.isInteger(old.k) && Number.isInteger(row.k);
+          changed.push(minimum ? label(row) + ' (minimum ' + old.k + ' → ' + row.k + ')' : label(row));
         }
       }
     }
     diff[kind] = { added: added.map(label), removed: removed.map(label), changed, ...(kind === 'cis' && { edits }) };
+    if (kind === 'cis' && assets) {
+      diff.cis.linked = linked;
+      diff.cis.detailsUpdated = detailsUpdated;
+      diff.cis.topology = {
+        added: added.filter((row) => topologyEdits.has(row.id)).map(label),
+        removed: removed.filter((row) => topologyEdits.has(row.id)).map(label),
+        changed: (next.cis || []).filter((row) => pairs.has(row.id) && topologyEdits.has(row.id)).map(label),
+      };
+    }
   }
   return diff;
 }

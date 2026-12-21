@@ -16,9 +16,16 @@ const demo = {
   'what-if-move': { issueKey: 'OPS-7', from: { start: '2027-01-09T01:00Z' }, start: '2027-01-09T03:00Z', windowFit: true },
   'suggest-safe-start': { verdict: 'safe', items: ['web-4'], bufferMinutes: 30, earliestStart: '2027-01-09T03:00Z',
     starts: [{ start: '2027-01-10T00:00Z', end: '2027-01-10T01:00Z', rollbackEnd: '2027-01-10T01:30Z', window: 'Sunday night window' }] },
-  'map-health': { singlePoints: [{ serviceName: 'Reporting', cis: ['san-b'] }], blastRadius: [{ ci: 'san-b', down: ['Reporting'] }] },
+  'map-health': { singlePoints: [{ serviceName: 'Reporting', cis: ['san-b'], items: ['san-b'] }],
+    blastRadius: [{ ci: 'san-b', item: 'san-b', down: ['Reporting'] }] },
   'propose-reslot': { applied: false, moves: [{ key: 'OPS-7' }], before: { collisions: 3 }, after: { collisions: 0 } },
+  'find-items': { verdict: 'found', items: [{ id: 'san-b', services: ['Reporting'] }] },
+  'deployment-gate': { gate: 'fail', reasons: [{ code: 'outage', services: ['Online store'] }],
+    start: '2027-01-09T04:00Z', bufferMinutes: 30,
+    nextStart: { start: '2027-01-10T00:00Z', end: '2027-01-10T01:00Z', rollbackEnd: '2027-01-10T01:30Z', window: 'Sunday night window' } },
 };
+const refusal = { ok: false, verdict: 'unchecked', warnings: ['Unknown item web-9.'],
+  error: { code: 'unknown-item', field: 'configurationItems', retryable: false } };
 const tools = Object.keys(demo);
 const message = (tool, fields) => 'Demo · OPS-9\n\n```json\n' + JSON.stringify({ tool, ok: true, verdict: 'outage',
   warnings: [], truncated: false, ...fields }) + '\n```';
@@ -94,8 +101,10 @@ async function run(t, { names = tools, replies = {}, key, approval = 'approve', 
       : { id, result: { tools: names.map((name) => ({ name })) } });
     assert.equal(method, 'tools/call');
     called.push(params);
-    if (replies[params.name]) return replies[params.name](id, params.arguments);
-    const text = answers[params.name.split('_')[0]];
+    const probe = params.arguments.configurationItems === 'web-9';
+    const reply = replies[probe ? 'refusal' : params.name];
+    if (reply) return reply(id, params.arguments);
+    const text = probe ? message('check-window', refusal) : answers[params.name.split('_')[0]];
     return new Response(`data: ${JSON.stringify({ id, result: content(text) })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
   });
   const exitCode = await runLiveTest(out, key);
@@ -114,12 +123,13 @@ async function run(t, { names = tools, replies = {}, key, approval = 'approve', 
   return { exitCode, called, result, logs: logs.join('\n'), signals };
 }
 
-test('V28 V29 — seven environment tools pass, using a listed key and releasing the timer', async (t) => {
+test('V28 V29 — nine environment tools and an expected refusal pass, using a listed key and releasing the timer', async (t) => {
   const names = tools.map((tool) => tool + '_development');
   const { exitCode, result, called } = await run(t, { names });
   assert.equal(exitCode, 0);
-  assert.deepEqual(result.summary, { passed: 7, failed: 0, skipped: 0 });
-  assert.deepEqual(called.map((c) => c.name), names);
+  assert.deepEqual(result.summary, { passed: 10, failed: 0, skipped: 0 });
+  assert.deepEqual(called.map((c) => c.name), [...names, 'check-window_development']);
+  assert.deepEqual(called.at(-1).arguments, { configurationItems: 'web-9', start: 'Saturday 01:30', durationMinutes: 60 });
   assert.deepEqual(called.slice(2, 4).map((c) => c.arguments.issueKey), ['OPS-7', 'OPS-7']);
 });
 
@@ -128,8 +138,8 @@ test('V28 — a lookalike is missing, failed outputs never supply keys, dependen
   const replies = { 'check-window': (id) => Response.json({ id, result: { ...content('OPS-7'), isError: true } }) };
   const { exitCode, result, called, logs } = await run(t, { names, replies });
   assert.equal(exitCode, 1);
-  assert.deepEqual(result.summary, { passed: 3, failed: 2, skipped: 2 });
-  assert.deepEqual(called.map((c) => c.name), ['check-window', ...tools.slice(4)]);
+  assert.deepEqual(result.summary, { passed: 6, failed: 2, skipped: 2 });
+  assert.deepEqual(called.map((c) => c.name), ['check-window', ...tools.slice(4), 'check-window']);
   assert.match(logs, /list-collisions failed tool not listed/);
   assert.match(logs, /check-window failed.*isError/);
   assert.match(logs, /explain-change skipped.*LP_KEY/);
@@ -139,7 +149,7 @@ test('V28 — even a run with no visible Payroll key and no failed calls must ex
   const replies = { 'list-collisions': (id) => Response.json({ id, result: content(message('list-collisions', { ...demo['list-collisions'], changes: [] })) }) };
   const { exitCode, result } = await run(t, { replies });
   assert.equal(exitCode, 1);
-  assert.deepEqual(result.summary, { passed: 5, failed: 0, skipped: 2 });
+  assert.deepEqual(result.summary, { passed: 8, failed: 0, skipped: 2 });
 });
 
 test('V28 — RPC error, bad HTTP, empty result and text refusal each fail, LP_KEY still allows all attempts', async (t) => {
@@ -152,15 +162,15 @@ test('V28 — RPC error, bad HTTP, empty result and text refusal each fail, LP_K
   const { exitCode, result, called, logs } = await run(t, { replies, key: 'ops-7' });
   assert.equal(exitCode, 1);
   assert.equal(called[3].arguments.issueKey, 'OPS-7');
-  assert.deepEqual(result.summary, { passed: 3, failed: 4, skipped: 0 });
+  assert.deepEqual(result.summary, { passed: 6, failed: 4, skipped: 0 });
   for (const failure of ['JSON-RPC error', 'HTTP 503', 'empty or malformed', 'action refused']) assert.ok(logs.includes(failure));
 });
 
-test('V28 — a failed tools/list is distinguished from seven skipped calls', async (t) => {
+test('V28 — a failed tools/list is distinguished from ten skipped calls', async (t) => {
   const { exitCode, result } = await run(t, { listError: { message: 'unavailable' } });
   assert.equal(exitCode, 1);
   assert.match(result.error, /tools\/list/);
-  assert.equal(result.summary.skipped, 7);
+  assert.equal(result.summary.skipped, 10);
 });
 
 for (const approval of ['deny', 'timeout', 'busy']) {
@@ -169,7 +179,7 @@ for (const approval of ['deny', 'timeout', 'busy']) {
     assert.equal(exitCode, 1);
     assert.match(result.error, /authorization failed|timed out|port busy/);
     assert.equal(called.length, 0);
-    assert.equal(result.summary.skipped, 7);
+    assert.equal(result.summary.skipped, 10);
   });
 }
 
@@ -178,7 +188,7 @@ test('W25 — a successful reply with just a candidate line fails the demo, inde
   const replies = { 'check-window': (id) => Response.json({ id, result: content(text) }) };
   const { exitCode, result } = await run(t, { replies });
   assert.equal(exitCode, 1);
-  assert.deepEqual(result.summary, { passed: 6, failed: 1, skipped: 0 });
+  assert.deepEqual(result.summary, { passed: 9, failed: 1, skipped: 0 });
   const check = result.calls[1];
   assert.equal(check.transport, 'passed');
   assert.match(check.reason, /JSON block/);
@@ -209,7 +219,32 @@ for (const [missing, field, remove] of [
   });
 }
 
-test('W25 — all seven real actions on the seeded demo pass the transcript checks offline', async (t) => {
+test('The web-9 probe accepts a structured refusal even when the server also sets isError', async (t) => {
+  const replies = { refusal: (id) => Response.json({ id, result: { ...content(message('check-window', refusal)), isError: true } }) };
+  const { exitCode, result } = await run(t, { replies });
+  assert.equal(exitCode, 0);
+  assert.equal(result.calls.at(-1).result.result.isError, true);
+});
+
+for (const [label, action, fields] of [
+  ['unexpected success', 'refusal', demo['check-window']],
+  ['wrong refusal code', 'refusal', { ...refusal, error: { ...refusal.error, code: 'failed' } }],
+  ['truncated CAB list', 'list-collisions', { ...demo['list-collisions'], truncated: true }],
+  ['wrong item', 'find-items', { items: [{ id: 'san-a', services: ['Reporting'] }] }],
+  ['missing outage', 'deployment-gate', { ...demo['deployment-gate'], reasons: [] }],
+  ['missing alternative', 'deployment-gate', { ...demo['deployment-gate'], nextStart: null }],
+]) {
+  test(`The live test rejects ${label} despite a valid transport`, async (t) => {
+    const tool = action === 'refusal' ? 'check-window' : action;
+    const replies = { [action]: (id) => Response.json({ id, result: content(message(tool, fields)) }) };
+    const { exitCode, result } = await run(t, { replies, key: 'OPS-7' });
+    assert.equal(exitCode, 1);
+    assert.deepEqual(result.summary, { passed: 9, failed: 1, skipped: 0 });
+    assert.equal(result.calls.find((c) => c.status === 'failed').transport, 'passed');
+  });
+}
+
+test('W25 — all nine real actions and a refusal on the seeded demo pass the transcript checks offline', async (t) => {
   await import('./backend/register.mjs');
   const actions = await import('../src/index.js');
   const { __jira: jira, __kvs: kvs } = globalThis;
@@ -225,13 +260,16 @@ test('W25 — all seven real actions on the seeded demo pass the transcript chec
   delays.mock.restore();
   assert.equal(seed.ok, true, seed.error);
   const replies = {};
-  const handlers = ['actListCollisions', 'actCheckWindow', 'actExplainChange', 'actWhatIfMove', 'actSuggestSafeStart', 'actMapHealth', 'actProposeReslot'];
+  const handlers = ['actListCollisions', 'actCheckWindow', 'actExplainChange', 'actWhatIfMove', 'actSuggestSafeStart',
+    'actMapHealth', 'actProposeReslot', 'actFindItems', 'actDeploymentGate'];
   for (const [i, tool] of tools.entries()) replies[tool] = async (id, args) => {
     const answer = await actions[handlers[i]](args, { principal: { accountId: 'admin' } });
     return Response.json({ id, result: content(answer) });
   };
+  replies.refusal = replies['check-window'];
   const { exitCode, result } = await run(t, { replies });
   assert.equal(exitCode, 0, JSON.stringify(result.calls.map((c) => c.reason)));
+  assert.deepEqual(result.calls.at(-1).demoChecks, { refused: true, unknownItem: true });
   assert.equal(result.calls[2].args.issueKey, 'OPS-42');
   const guide = fs.readFileSync(new URL('../docs/mcp.md', import.meta.url), 'utf8');
   const examples = [...guide.matchAll(/^\| `([\w-]+)` \| `(\{.*?\})` \|/gm)];
@@ -242,6 +280,31 @@ test('W25 — all seven real actions on the seeded demo pass the transcript chec
     assert.deepEqual(args, result.calls.find((c) => c.tool === tool).args);
   }
   assert.deepEqual(result.calls[1].demoChecks, { windowFit: true, sanACollision: true, payrollAlreadyDown: true, plannedReporting: true });
+
+  // Replay the skill's three calls against the same real handlers. Its local
+  // Sunday example must be the exact instant suggested by the Saturday gate.
+  const skill = fs.readFileSync(new URL('../skills/last-path-cab/SKILL.md', import.meta.url), 'utf8');
+  const story = [...skill.matchAll(/^\| `([\w-]+)` \| `(\{.*?\})` \|/gm)];
+  assert.deepEqual(story.map(([, tool]) => tool), ['find-items', 'deployment-gate', 'deployment-gate']);
+  const answers = [];
+  for (const [, tool, args] of story) {
+    const reply = await replies[tool](1, JSON.parse(args));
+    const text = (await reply.json()).result.content[0].text;
+    const data = JSON.parse(text.split('```')[1].slice(5));
+    assert.equal(data.ok, true);
+    assert.equal(data.truncated, false);
+    answers.push(data);
+  }
+  const [lookup, blocked, clear] = answers;
+  assert.deepEqual(lookup.items.map((item) => item.id), ['web-4']);
+  assert.deepEqual(blocked.items, [lookup.items[0].id]);
+  assert.equal(blocked.gate, 'fail');
+  assert.ok(blocked.reasons.some((r) => r.code === 'existing-outage' && r.services.includes('Online store')));
+  assert.equal(clear.gate, 'pass');
+  assert.deepEqual(clear.items, blocked.items);
+  assert.equal(clear.start, blocked.nextStart.start);
+  assert.equal(clear.end, blocked.nextStart.end);
+  assert.equal(clear.rollbackEnd, blocked.nextStart.rollbackEnd);
 });
 
 for (const [step, part] of [
@@ -259,7 +322,7 @@ for (const [step, part] of [
     const { exitCode, result, signals } = await run(t, { stall: { step, part } });
     assert.equal(exitCode, 1);
     assert.match(result.error, /timed out/);
-    assert.deepEqual(result.summary, { passed: 0, failed: 0, skipped: 7 });
+    assert.deepEqual(result.summary, { passed: 0, failed: 0, skipped: 10 });
     assert.ok(signals.every((s) => s.aborted));
   });
 }
@@ -271,7 +334,7 @@ for (const part of ['fetch', 'body', 'stream']) {
     assert.match(result.calls[0].reason, /timed out/);
     assert.equal(result.calls[0].transport, 'failed');
     assert.equal(result.calls[1].status, 'passed');
-    assert.deepEqual(result.summary, { passed: 4, failed: 1, skipped: 2 });
+    assert.deepEqual(result.summary, { passed: 7, failed: 1, skipped: 2 });
     assert.ok(signals.every((s) => s.aborted));
   });
 }

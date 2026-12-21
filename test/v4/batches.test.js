@@ -85,7 +85,7 @@ test('a blocked slot can displace a previous assignment without taking a shared 
   assert.ok(choices.A.includes('c') && choices.B.includes('d'));
 });
 
-test('what-if and re-slot retain the capacity, the rollback buffer and a feasible batch witness', () => {
+test('what-if and re-slot retain the capacity, the rollback time and a feasible batch witness', () => {
   const a = { ...change('A', 'abc', 2), bufferMin: 15 };
   const b = { ...change('B', 'd'), start: 155 * M, end: 215 * M, pinned: true };
   const opts = input([service('farm', pool(2, 'abcd'))], [a, b]);

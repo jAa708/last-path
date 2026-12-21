@@ -10,7 +10,11 @@ export const reservedPrefix = (prefix) =>
   ['last-path-pinned', 'last-path-moved', ROLLING, ...families].some((word) => word.startsWith(lower(prefix))) ||
   families.some((word) => lower(prefix).startsWith(word));
 export const workLabels = (labels) => (Array.isArray(labels) ? labels.map(lower) : [])
-  .filter((s) => s === ROLLING || families.some((word) => s.startsWith(word))).sort();
+  .filter(isWorkLabel).sort();
+export function isWorkLabel(value) {
+  const label = lower(value);
+  return label === ROLLING || families.some((prefix) => label.startsWith(prefix));
+}
 
 function batch(raw, n) {
   const match = /^(\d+)(%)?$/.exec(raw);
@@ -50,16 +54,14 @@ function duration(raw) {
   return Number.isSafeInteger(minutes) ? minutes : 0;
 }
 
-// Store only the effective rule and a bounded warning, never an arbitrary
-// list of Jira labels. A stable tie break avoids churn when Jira reorders them.
-export function parseWork(labels, n, start, end) {
+function inspectWork(labels, n, span) {
   let winner, count = 0;
   const durations = new Set();
   const invalid = [];
   for (const label of workLabels(labels)) {
     if (label.startsWith(DOWNTIME)) {
       const minutes = duration(label.slice(DOWNTIME.length));
-      if (minutes && start != null && end != null && minutes * 60000 < end - start) {
+      if (minutes && minutes * 60000 < span) {
         durations.add(minutes);
       } else invalid.push(label);
       continue;
@@ -71,6 +73,13 @@ export function parseWork(labels, n, start, end) {
       if (!winner || spec.size > winner.size) winner = { ...spec, label };
     }
   }
+  return { winner, count, durations, invalid };
+}
+
+// Store only the effective rule and a bounded warning, never an arbitrary
+// list of Jira labels. A stable tie break avoids churn when Jira reorders them.
+export function parseWork(labels, n, start, end) {
+  const { winner, count, durations, invalid } = inspectWork(labels, n, start != null && end != null ? end - start : 0);
   // Keep the existing one-item witness even on a one-item change.
   const result = { rolling: !!winner && (winner.size === 1 || winner.size < n) };
   if (winner) {
@@ -97,6 +106,44 @@ export function parseWork(labels, n, start, end) {
     result.exactDuration = true;
   }
   return result;
+}
+
+export function editorWorkDefaults(labels, count, { start, end }, pinned) {
+  const span = start != null && end != null && end > start ? end - start : Infinity;
+  const { winner, durations } = inspectWork(labels, count, span);
+  const mode = !winner ? 'all' : winner.label === ROLLING ? 'rolling' : 'batch';
+  return {
+    mode, ...(mode === 'batch' && { batchSize: winner.pct ?? winner.size, batchUnit: winner.pct ? 'percent' : 'items' }),
+    downtimeMin: durations.size === 1 ? [...durations][0] : null, pinned,
+  };
+}
+
+export function editorLabelRules(input, { start, end }, previous) {
+  if (!input || !['all', 'rolling', 'batch'].includes(input.mode)) throw new Error('Choose how the work is done.');
+  if (input.pinned !== undefined && typeof input.pinned !== 'boolean') throw new Error('Choose whether to keep this change in place.');
+  const labels = [];
+  if (input.mode === 'rolling') labels.push(ROLLING);
+  if (input.mode === 'batch') {
+    const { batchUnit, batchSize } = input;
+    const percent = batchUnit === 'percent';
+    if ((!percent && batchUnit !== 'items') || !Number.isSafeInteger(batchSize) || batchSize < 1 || (percent && batchSize > 100)) {
+      throw new Error('Enter a positive whole number of items or a percentage from 1 to 100.');
+    }
+    labels.push(`${BATCH}${batchSize}${percent ? 'pct' : ''}`);
+  }
+  if (input.downtimeMin != null) {
+    const minutes = input.downtimeMin;
+    if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes * 60000 >= end - start) {
+      throw new Error('Enter a whole number of minutes shorter than the planned time.');
+    }
+    labels.push(`${DOWNTIME}${minutes}m`);
+  } else if (previous?.exactDuration && end - start === previous.end - previous.start) {
+    // A prior exact-time move left a label equal to the planned span. It
+    // already means the whole planned time and must survive unrelated edits.
+    labels.push(...(previous.labelRules || []).filter((label) => label.startsWith(DOWNTIME) &&
+      duration(label.slice(DOWNTIME.length)) * 60000 === end - start));
+  }
+  return labels;
 }
 
 export const workFields = (row) => ({
@@ -174,9 +221,44 @@ export const basis = (value) => value?.costBasis ? ` (${value.costBasis})` : '';
 // a sum of concurrent durations or a bound on unrelated fixed outages.
 export function impactMinutes(value) {
   if (!value.unfixed) return `${value.minutes} min`;
-  return `up to ${value.unfixedMinutes ?? value.minutes} min · times inside the booking are not fixed yet`;
+  return `up to ${value.unfixedMinutes ?? value.minutes} min`;
 }
+export const bookingCaveat = 'The times inside the bookings are not fixed yet';
+
+export function sharedBookingDuration(services) {
+  if (!services[0]?.unfixed) return '';
+  const duration = impactMinutes(services[0]);
+  return services.every((s) => s.unfixed && impactMinutes(s) === duration)
+    ? duration + (services.length > 1 ? ' each' : '') : '';
+}
+
+export function serviceImpacts(services, { users = false, separator = ', ' } = {}) {
+  const name = (s) => users ? `${s.name} · ${s.users.toLocaleString('en-US')} users` : s.name;
+  const withDuration = (label, duration) => users ? `${label} · ${duration}` : `${label} (${duration})`;
+  const shared = sharedBookingDuration(services);
+  if (shared) {
+    return withDuration(services.map(name).join(separator), `${shared}${users ? ',' : ''} because ${bookingCaveat.toLowerCase()}`);
+  }
+  const individual = services.map((s) => withDuration(name(s), impactMinutes(s))).join(separator);
+  return individual + (services.some((s) => s.unfixed) ? ` · ${bookingCaveat}` : '');
+}
+
 export const bookingNote = (totals) => totals?.unfixed
-  ? `Longest possible joint outage per service with an unfixed booking · ${impactMinutes(totals)}.` : '';
+  ? `For possible overlaps, the estimate uses the longest joint outage each service could have (${impactMinutes(totals)} per service).` : '';
 export const riskAmount = (value, money, prefix = '') =>
   (value.unfixed ? 'up to ' : prefix) + money(value.costAtRisk);
+
+export function riskEstimate(value, money) {
+  const rates = value.costBasis === 'outside business hours, rates by service'
+    ? 'at illustrative off-hours rates by service'
+    : value.costBasis === 'illustrative hourly rates by service'
+      ? 'at illustrative hourly rates by service' : `from illustrative service rates${basis(value)}`;
+  return `${riskAmount(value, money)} at risk ${rates}`;
+}
+
+export function planRisk(phase, value, money) {
+  const booking = value.unfixed
+    ? `, counting the longest joint outage the bookings allow (${impactMinutes(value)} per service) while ${bookingCaveat.toLowerCase()}` : '';
+  const risk = value.costAtRisk || value.unfixed ? riskEstimate(value, money) : `${riskAmount(value, money)} at risk`;
+  return `${phase}: ${risk}${booking}.`;
+}

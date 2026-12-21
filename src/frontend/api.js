@@ -1,4 +1,4 @@
-import { invoke, router, view } from '@forge/bridge';
+import { events, invoke, router, view } from '@forge/bridge';
 
 // Calls a resolver and unwraps { ok, data, error }.
 export async function call(name, payload = {}) {
@@ -6,6 +6,10 @@ export async function call(name, payload = {}) {
   if (!res || !res.ok) throw new Error((res && res.error) || 'Something went wrong');
   return res.data;
 }
+
+// The path view runs in its own frame. Tell it what to show; it reads its data itself. A failed message only means
+// the reader uses the controls inside the view.
+export const tellPathView = (what, payload) => { events.emit(`last-path:${what}`, payload).catch(() => {}); };
 
 const APP_ID = 'beab026c-3b77-4029-bd1b-0fed859c32bd';
 

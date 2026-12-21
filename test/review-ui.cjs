@@ -85,59 +85,113 @@ function contents(node) {
 }
 const text = (node) => contents(node).filter((n) => typeof n === 'string').join(' ');
 
-async function mount(file, name, props = {}, call = async () => {}) {
+async function prepare(file, name, call) {
   const source = readFileSync(join(__dirname, '../src/frontend', file + '.jsx'), 'utf8');
   const code = source.split('ForgeReconciler.render(')[0]
     .replace(/^import [^;]+;/gm, '').replace(/^export /gm, '').replace(/\{\/\*.*?\*\/\}/g, '');
   const parts = {};
-  const helpers = { './forms': await import('../src/frontend/forms.js'), '../backend/time.js': await import('../src/backend/time.js') };
+  const forms = await import('../src/frontend/forms.js');
+  const time = await import('../src/backend/time.js');
   for (const [, list, path] of source.matchAll(/^import [^{]*\{([^}]+)\} from '([^']+)'/gm)) {
+    const helpers = path.endsWith('/forms') ? forms : path.endsWith('/backend/time.js') ? time : null;
     for (const token of list.split(',').map((s) => s.trim()).filter(Boolean)) {
-      if (helpers[path]) assert.ok(token in helpers[path], 'Missing export in ' + path + ': ' + token);
-      parts[token] = helpers[path] ? helpers[path][token] : token;
-      if (path === './api' && ['plural', 'ago'].includes(token)) parts[token] = helpers['./forms'][token];
+      if (helpers) assert.ok(token in helpers, 'Missing export in ' + path + ': ' + token);
+      parts[token] = helpers ? helpers[token] : token;
+      if (path.endsWith('/api') && ['plural', 'ago'].includes(token)) parts[token] = forms[token];
     }
   }
-  const state = [];
-  let index = 0;
-  const useState = (initial) => {
-    const i = index++;
-    if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial;
-    return [state[i], (next) => { state[i] = typeof next === 'function' ? next(state[i]) : next; }];
-  };
   const environment = {
     ...parts,
     element: (tag, attrs, children) => ({ type: tag.name || tag, props: { ...attrs, children } }),
-    useState, useRef: (current) => useState({ current })[0],
-    useEffect(effect, deps) {
-      assert.deepEqual(deps, []);
-      const i = index++;
-      if (!(i in state)) { state[i] = true; effect(); }
-    },
-    call, xcss: (x) => x, appLinks: async () => ({}), useRovo: () => false, money: (v) => '$' + v,
+    call, tellPathView: () => {}, xcss: (x) => x, appLinks: async () => ({}), useRovo: () => false, money: (v) => '$' + v,
     verdictOf: (status) => ({ text: status }),
   };
-  const component = compileFunction(lower(code) + '\nreturn ' + name, Object.keys(environment), { filename: file + '.jsx' })(...Object.values(environment));
+  const compile = compileFunction(lower(code) + '\nreturn ' + name, [...Object.keys(environment), 'useState', 'useRef', 'useEffect'], { filename: file + '.jsx' });
+  return () => {
+    const state = [];
+    let index = 0;
+    const useState = (initial) => {
+      const i = index++;
+      if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial;
+      return [state[i], (next) => { state[i] = typeof next === 'function' ? next(state[i]) : next; }];
+    };
+    const useEffect = (effect, deps) => {
+      const i = index++;
+      const previous = state[i];
+      if (deps && previous && deps.length === previous.length && deps.every((value, n) => Object.is(value, previous[n]))) return;
+      state[i] = deps;
+      effect();
+    };
+    const component = compile(...Object.values(environment), useState, (current) => useState({ current })[0], useEffect);
+    return (props) => { index = 0; return component(props); };
+  };
+}
+
+function screen(tree) {
+  const nodes = contents(tree).filter((n) => n?.props);
+  const find = (predicate, label) => {
+    const hits = nodes.filter((n) => predicate(n.props, n));
+    assert.equal(hits.length, 1, 'Expected one ' + label + ', got ' + hits.length);
+    return hits[0].props;
+  };
+  return {
+    nodes, text: text(tree), find,
+    id: (id) => find((p) => p.id === id, id),
+    label: (s) => find((p) => p['aria-label'] === s || p.label === s, s),
+    button: (s) => find((p, n) => n.type.endsWith('Button') && text(p.children) === s, s),
+    child: (s) => find((p, n) => n.type === s, s),
+  };
+}
+
+async function mount(file, name, props = {}, call = async () => {}) {
+  const component = (await prepare(file, name, call))();
   const render = (next = props) => {
     props = next;
-    index = 0;
-    const tree = component(props);
-    const nodes = contents(tree).filter((n) => n?.props);
-    const find = (predicate, label) => {
-      const hits = nodes.filter((n) => predicate(n.props, n));
-      assert.equal(hits.length, 1, 'Expected one ' + label + ', got ' + hits.length);
-      return hits[0].props;
-    };
-    return {
-      nodes, text: text(tree), find,
-      id: (id) => find((p) => p.id === id, id),
-      label: (s) => find((p) => p['aria-label'] === s || p.label === s, s),
-      button: (s) => find((p, n) => n.type.endsWith('Button') && text(p.children) === s, s),
-      child: (s) => find((p, n) => n.type === s, s),
-    };
+    return screen(component(props));
   };
   render();
   await new Promise((resolve) => setImmediate(resolve));
   return render;
 }
-module.exports = { mount, text };
+
+// Render the given child components and reproduce UI Kit's retention of
+// previously opened tab panels while excluding them from the visible screen.
+async function mountTree(file, name, children, call, props = {}) {
+  const factories = new Map(await Promise.all(Object.entries(children).map(async ([component, path]) =>
+    [component, await prepare(path, component, call)])));
+  const root = (await prepare(file, name, call))();
+  const instances = new Map();
+  const visitedTabs = new Map();
+  function expand(node, path, active) {
+    if (Array.isArray(node)) return node.map((child, i) => expand(child, `${path}/${i}`, active));
+    if (!node?.props) return node;
+    const { type, props } = node;
+    const id = `${path}/${type}:${props.key ?? ''}`;
+    if (factories.has(type)) {
+      active.add(id);
+      if (!instances.has(id)) instances.set(id, factories.get(type)());
+      return expand(instances.get(id)(props), id, active);
+    }
+    if (type === 'Tabs') {
+      const [list, ...panels] = props.children;
+      const visited = visitedTabs.get(id) || new Set();
+      if (props.shouldUnmountTabPanelOnChange) visited.clear();
+      visited.add(props.selected);
+      visitedTabs.set(id, visited);
+      const rendered = panels.map((panel, index) => visited.has(index) ? expand(panel, `${id}/${index}`, active) : null);
+      return { type, props: { ...props, children: [list, rendered[props.selected]] } };
+    }
+    return { type, props: { ...props, children: expand(props.children, id, active) } };
+  }
+  const render = () => {
+    const active = new Set();
+    const view = screen(expand(root(props), name, active));
+    for (const key of instances.keys()) if (!active.has(key)) instances.delete(key);
+    return view;
+  };
+  render();
+  await new Promise((resolve) => setImmediate(resolve));
+  return render;
+}
+
+module.exports = { mount, mountTree, text };

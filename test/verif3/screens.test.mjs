@@ -26,6 +26,7 @@ function boardCallbacks(call) {
     setData: (value) => { data = typeof value === 'function' ? value(data) : value; },
     setRefreshing() {},
     setLoadError() {},
+    tellPathView() {},
     setSyncing(value) { context.syncing = value; },
     get data() { return data; },
     syncing: false,

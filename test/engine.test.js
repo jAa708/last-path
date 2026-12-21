@@ -106,6 +106,40 @@ test('demo: re-slot clears every collision within the allowed windows', () => {
   for (const m of plan.moves) assert.ok(!(m.to.start < freeze.end && freeze.start < m.to.end), 'move lands in the freeze');
 });
 
+test('re-slot does not treat a proven alternative from a larger outage as a new combination', () => {
+  const minute = 60_000;
+  const cis = [...'abcdef'].map((id) => ({ id, name: id }));
+  const service = (id, k, members) => ({ id, name: id, costPerHour: 60, structure: { k, of: [...members].map((ci) => `ci:${ci}`) } });
+  const topology = { cis, groups: [], services: [service('main', 1, 'abce'), service('secondary', 2, 'adef')] };
+  const changes = [['A', 40, 70], ['B', 60, 70], ['C', 90, 110], ['D', 20, 70], ['E', 50, 90], ['F', 50, 60]]
+    .map(([key, start, end]) => ({ key, start: start * minute, end: end * minute, cis: [key.toLowerCase()] }));
+  const input = { topology, changes, now: 0, bufferMin: 0, leadMin: 0, slotMin: 10,
+    windows: [{ name: 'Night', start: 0, end: 180 * minute }] };
+  const original = E.analyze(input).collisions.find((e) => e.id === 'collision:A+D+E+F');
+  assert.ok(original.services.find((s) => s.id === 'secondary').alternatives.some((keys) => S(keys) === S(['A', 'D', 'F'])));
+  const plan = E.proposeReslot(input);
+  assert.deepEqual(plan.moves.slice(0, 2).map((move) => move.key), ['E', 'D']);
+  assert.equal(plan.moves[1].reason, 'A + D + F together take down secondary. Moving D removes the overlap.');
+});
+
+test('re-slot reason relies on the earlier sequence when a single move would leave a different verdict', () => {
+  const minute = 60_000;
+  const cis = [...'abcdefg'].map((id) => ({ id, name: id }));
+  const service = (id, members, costPerHour) => ({ id, name: id, costPerHour,
+    structure: { k: 2, of: [...members].map((ci) => `ci:${ci}`) } });
+  const topology = { cis, groups: [], services: [service('main', 'acdg', 160),
+    service('secondary', 'bcfg', 60), service('third', 'acdfg', 160)] };
+  const changes = [['A', 100, 110], ['B', 60, 90], ['C', 50, 110], ['D', 80, 140], ['E', 60, 70], ['F', 80, 100], ['G', 80, 90]]
+    .map(([key, start, end]) => ({ key, start: start * minute, end: end * minute, cis: [key.toLowerCase()] }));
+  const input = { topology, changes, now: 0, bufferMin: 0, leadMin: 0, slotMin: 10,
+    windows: [{ name: 'Night', start: 0, end: 200 * minute }] };
+  const plan = E.proposeReslot(input);
+  assert.deepEqual(plan.moves.map((move) => move.key), ['G', 'C', 'A', 'B']);
+  assert.equal(plan.moves[3].reason, 'Once C moves in this sequence, B + F leave secondary with no spare. Moving B restores redundancy.');
+  const onlyC = changes.map((change) => change.key === 'C' ? { ...change, ...plan.moves[1].to } : change);
+  assert.ok(E.analyze({ ...input, changes: onlyC }).collisions.some((e) => e.id === 'collision:B+F+G'));
+});
+
 test('what-if: domain controllers needing 2 of 3 turns the amber pair into an outage', () => {
   const topo = demo.topology();
   topo.groups.find((g) => g.id === 'g-ad').k = 2;

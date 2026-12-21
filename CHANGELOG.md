@@ -4,6 +4,28 @@ Last Path was built for Codegeist 2026. The public repository uses squashed snap
 [Forge production versions](https://developer.atlassian.com/platform/forge/versions/) count deployments to
 production, with the major number increasing for changes such as adding or removing permission scopes.
 
+## Version 4.2 · 22-Dec-2026
+- **New board.** This week’s problems come first, one at a time, with the paths that fail. *Play the night* moves along
+  the timeline and shows each path going dark and the service that falls with it.
+- **Since you last looked.** The board lists new and cleared risks and moved changes since your last visit.
+- **Find a safe time from the sidebar.** See up to three starts for one change and move it there, whether its dates live in
+  Jira or in Last Path. When you edit a time, *Check first* shows the result before saving.
+- **Import a file.** Choose or drop a CSV or JSON map ([samples](samples/README.md)). The preview says what changes on the map and in the schedule’s verdicts.
+- **Setup in five tabs:** start, service map, changes and windows, costs and rules, CAB and AI agents.
+- CAB packs open with the decisions to take. Last Path asks before rewriting a pack whose decisions are already marked.
+- Text fields keep every letter when you type fast.
+- The note on a moved change says which other change it clashed with, which service would have gone down and who applied it.
+- The map preview shows outages before and after in one small table, in red when they grow.
+- CAB Prep and [MCP](docs/mcp.md) add `find-items` and `deployment-gate` with reasons and a next start when available.
+- `suggest-safe-start` now checks existing Jira changes and rolling jobs, and can allow named planned downtime on request.
+- All nine MCP tools remain read-only for Jira. Replies use local times in prose and include error codes for refusals.
+- Ask CAB Prep to find safe times for several outages and it proposes one joint plan, the same as the board.
+- CAB Prep shows each proposed move verbatim and checks every confirmed destination before applying any moves.
+- In Rovo, check and confirm one requested Jira window with `set-change-window`. MCP remains read-only for Jira.
+- Move comments ask only human assignees and reporters other than the person making the move to re-approve.
+- Clearer words for bookings without an exact time and for changes that leave a service on its last path.
+- Assets import suggests redundancy groups by item type, and the preview tells linked items from changed ones.
+
 ## Version 4.1 · 21-Dec-2026 (Forge production 3.3.0)
 - Start with direct links from business services to items in Assets. Confirm suggested redundancy groups in
   Last Path or keep every item required. Map item type and location, preview the effect and refresh up to

@@ -76,10 +76,17 @@ function humanTime(s, settings, tz) {
   const want = day ? DAYS.indexOf(day[0].slice(0, 3)) : -1;
   if (day) rest = rest.replace(day[0], ' ');
   rest = rest.trim().replace(/\s+/g, ' ');
-  const p = localParts(settings.saturday || Date.now(), tz);
+  const now = Date.now();
+  const p = localParts(settings.saturday || now, tz);
   const anchor = Date.UTC(p.y, p.mo - 1, p.d);
   if (!rest && day) {
     const base = new Date(anchor + (want - new Date(anchor).getUTCDay() + 7) % 7 * DAY);
+    // A weekday without a date means its next occurrence. Advance the
+    // calendar, not the UTC instant, so the requested wall time survives DST.
+    // Keep the demo anchored to its scenario and leave ambiguous times for
+    // parseTime to reject unless the caller supplies an explicit offset.
+    if (!settings.saturday && base.getTime() === anchor &&
+        localToUtc(p.y, p.mo, p.d, h, mi, tz) < now) base.setUTCDate(base.getUTCDate() + 7);
     return [base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), h, mi];
   }
   const date = rest.match(/^(?:(\d{1,2}) ([a-z]+)|([a-z]+) (\d{1,2}))(?: (\d{4}))?$/);
@@ -122,11 +129,38 @@ export function fmt(ms, tz = 'UTC') {
 export function fmtTime(ms, tz = 'UTC') {
   try { return formatter(tz, 'time').format(ms); } catch (e) { return '--:--'; }
 }
-export function range(a, b, tz) {
+// A release may fall between whole minutes. Dropping its seconds could
+// put the displayed suggestion back inside a freeze or a collision.
+function seconds(ms) {
+  if (ms % MIN === 0) return '';
+  const t = new Date(ms);
+  const fraction = t.getUTCMilliseconds();
+  return ':' + pad(t.getUTCSeconds()) + (fraction ? '.' + String(fraction).padStart(3, '0') : '');
+}
+export function range(a, b, tz, { showUtc = false, exact = false } = {}) {
   const from = zoneLabel(tz, a);
   const to = zoneLabel(tz, b);
   const end = localDayDiff(a, b, tz) ? fmt(b, tz) : fmtTime(b, tz);
-  return `${fmt(a, tz)}${from !== to ? ' ' + from : ''} – ${end}${tz === 'UTC' ? '' : ' ' + to}`;
+  const startText = fmt(a, tz) + (exact ? seconds(a) : '');
+  const endText = end + (exact ? seconds(b) : '');
+  return `${startText}${from !== to ? ' ' + from : ''} – ${endText}${tz === 'UTC' && !showUtc ? '' : ' ' + to}`;
+}
+export function jobTime({ start, end, rollbackEnd }, tz) {
+  const [a, b, through] = [start, end, rollbackEnd].map(Date.parse);
+  const until = localDayDiff(a, through, tz) ? fmt(through, tz) : fmtTime(through, tz);
+  const offset = zoneLabel(tz, through);
+  const suffix = zoneLabel(tz, b) === offset ? '' : ' ' + offset;
+  return `${range(a, b, tz, { exact: true })}, rollback until ${until}${seconds(through)}${suffix}`;
+}
+
+// Free text (for example, a Jira summary or a requested scope) can also
+// contain a timestamp. Never guess a site zone when a check was refused.
+export function localProse(text, tz) {
+  return text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?/gi, (raw) => {
+    if (!tz) return 'the supplied timestamp';
+    const ms = parseWhen(raw, { tz });
+    return Number.isFinite(ms) ? `${fmt(ms, tz)}${seconds(ms)} ${zoneLabel(tz, ms)}` : 'invalid timestamp';
+  });
 }
 export const rangesText = (intervals, tz) => intervals.map(([a, b]) => range(a, b, tz)).join(' and ');
 

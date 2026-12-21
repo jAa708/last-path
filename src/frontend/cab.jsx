@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Heading, Inline, Label, LoadingButton, Select, Stack, Text } from '@forge/react';
+import { Box, Heading, Inline, Label, LoadingButton, SectionMessage, Select, Stack, Text, xcss } from '@forge/react';
 import { call } from './api';
-import { Failure } from './parts';
+import { Failure, Small } from './parts';
+
+const field = xcss({ width: '360px', maxWidth: '100%' });
 
 const automatic = { label: 'First eligible project with a visible change', value: 'auto' };
 
@@ -72,26 +74,30 @@ export function CabDestination({ projects, reloadProjects, locked }) {
       {saved ? (
         <Box><Text>{saved.automatic
           ? 'Last Path uses the first project with a visible tracked change where you can create work items.'
-          : `CAB packs go to ${saved.projectKey} (${saved.typeName}). If Jira refuses, Last Path stops.`}</Text></Box>
+          : `CAB packs go to ${saved.projectKey} as ${saved.typeName}. If Jira cannot create one there, Last Path tells you and writes nothing.`}</Text></Box>
       ) : null}
-      <Box><Text size="small">Packs name and link only unrestricted changes in the destination project.</Text></Box>
-      <Label labelFor="lp-cab-project">Project for CAB packs</Label>
-      <Select id="lp-cab-project" isSearchable options={options} value={selected || null} isDisabled={disabled || projects.status === 'loading'}
-        placeholder="Choose a project" onChange={(o) => chooseProject(o.value)} />
-      {saved && !auto ? (
-        <Stack space="space.050">
-          <Label labelFor="lp-cab-type">Work type for CAB packs</Label>
-          <Select id="lp-cab-type" isSearchable options={types} value={types.find((o) => o.value === type) || null}
-            placeholder={pending ? 'Loading work types…' : 'Choose a work type'} isDisabled={disabled || pending || !types.length}
-            onChange={(o) => { setDone(false); setError(null); setType(o.value); }} />
-        </Stack>
-      ) : null}
+      <Small>Packs name and link only unrestricted changes in the destination project.</Small>
+      <Inline space="space.200" shouldWrap>
+        <Box xcss={field}>
+          <Label labelFor="lp-cab-project">Project for CAB packs</Label>
+          <Select id="lp-cab-project" isSearchable options={options} value={selected || null} isDisabled={disabled || projects.status === 'loading'}
+            placeholder="Choose a project" onChange={(o) => chooseProject(o.value)} />
+        </Box>
+        {saved && !auto ? (
+          <Box xcss={field}>
+            <Label labelFor="lp-cab-type">Work type for CAB packs</Label>
+            <Select id="lp-cab-type" isSearchable options={types} value={types.find((o) => o.value === type) || null}
+              placeholder={pending ? 'Loading work types…' : 'Choose a work type'} isDisabled={disabled || pending || !types.length}
+              onChange={(o) => { setDone(false); setError(null); setType(o.value); }} />
+          </Box>
+        ) : null}
+      </Inline>
       {projects.status === 'failed' ? <Failure title="Could not list your projects" error={projects.error} onRetry={reloadProjects} /> : null}
       {error ? <Failure error={error} onRetry={load} /> : null}
       <Inline space="space.100" alignBlock="center">
         <LoadingButton isDisabled={!!blocked} isLoading={saving} onClick={save}>Save CAB destination</LoadingButton>
-        {done ? <Text>CAB destination saved.</Text> : null}
       </Inline>
+      {done ? <SectionMessage appearance="success"><Text>CAB destination saved.</Text></SectionMessage> : null}
     </Stack>
   );
 }

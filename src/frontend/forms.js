@@ -39,7 +39,7 @@ export function sourceProblem(form, fields) {
   return null;
 }
 
-export { batchName, basis as rateNote, impactMinutes, bookingNote, riskAmount } from '../backend/work.js';
+export { batchName, basis as rateNote, bookingNote, impactMinutes, planRisk, riskAmount, riskEstimate, serviceImpacts } from '../backend/work.js';
 export const rollingWarning = 'Rolling work checked as all items down: too many rolling combinations.';
 export const rollingMessage = (event) => event.rollingTimedOut
   ? 'Rolling work checked as all items down because the time limit was reached.' : rollingWarning;
@@ -111,7 +111,12 @@ function unusedId(prefix, rows) {
   while (used.has(prefix + n)) n++;
   return prefix + n;
 }
-export const newRule = (rows) => ({ id: unusedId('r-', rows), name: 'Maintenance window', weekday: 6, start: '00:00', end: '06:00' });
+// A second window starts on the first free day after Saturday, so it never repeats the one above it.
+export const newRule = (rows) => {
+  const taken = new Set((rows || []).map((r) => r.weekday).filter((d) => d !== undefined));
+  const weekday = [6, 0, 1, 2, 3, 4, 5].find((d) => !taken.has(d)) ?? 6;
+  return { id: unusedId('r-', rows), name: 'Maintenance window', weekday, start: '00:00', end: '06:00' };
+};
 export const newFreeze = (rows) => ({ id: unusedId('f-', rows), name: 'Change freeze', startDate: '', startTime: '08:00', endDate: '', endTime: '20:00' });
 
 export function acceptSave(result, onSaved, setError) {
@@ -122,7 +127,20 @@ export function acceptSave(result, onSaved, setError) {
   onSaved(result);
 }
 
-export function moveNotice(result, fields) {
+// Each move that Jira confirmed, with the time it had before. The page header already names the time zone,
+// and the date is written once when the day does not change.
+export function movedRows(result, plan) {
+  const plain = (label) => String(label || '').replace(/ UTC(?:[+-]\d\d:\d\d)?$/, '');
+  const day = (label) => label.match(/^\w+, \w+ \d+, /)?.[0];
+  const before = new Map((plan?.moves || []).map((m) => [m.key, plain(m.fromLabel)]));
+  return result.applied.filter((a) => a.toLabel).map((a) => {
+    const from = before.get(a.key) || '';
+    const to = plain(a.toLabel);
+    return { key: a.key || 'A restricted item', from, to: from && day(from) && day(from) === day(to) ? to.slice(day(to).length) : to };
+  });
+}
+
+export function moveNotice(result, fields, { listed = false } = {}) {
   const { applied, failed = [], zone } = result;
   const named = (a) => a.key || 'a restricted item';
   const exact = applied.filter((a) => a.kind === 'exact');
@@ -133,8 +151,8 @@ export function moveNotice(result, fields) {
   const updated = applied.filter((a) => a.jiraUpdated).length;
   return [
     result.outcome,
-    exact.length && `Set an exact time for ${exact.map((a) => `${named(a)} · ${a.toLabel}`).join(', ')} (${zone}).`,
-    moved.length && `Moved ${moved.map((a) => `${named(a)} to ${a.toLabel}`).join(', ')} (${zone}).`,
+    !listed && exact.length && `Set an exact time for ${exact.map((a) => `${named(a)} · ${a.toLabel}`).join(', ')} (${zone}).`,
+    !listed && moved.length && `Moved ${moved.map((a) => `${named(a)} to ${a.toLabel}`).join(', ')} (${zone}).`,
     updated && `Updated ${fields?.start || 'start'} and ${fields?.end || 'end'} in Jira for ${plural(updated, 'work item')}.`,
     ...failed.filter((a) => !a.deferred).map((a) => `${named(a)} was ${a.unconfirmed ? 'not confirmed' : 'not applied'}. ${a.reason}`),
     deferred.length && `Not applied · ${deferred.join(', ')}.`,

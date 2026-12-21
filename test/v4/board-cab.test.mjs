@@ -138,8 +138,8 @@ async function pair(manual = false, owner = 'owner', reporter = 'reporter') {
   const issues = [item('a'), item('b')];
   for (const [n, i] of issues.entries()) {
     i.labels.push('keep', 'ci:' + 'ab'[n]);
-    if (owner) i.fields.assignee = { accountId: owner };
-    if (reporter) i.fields.reporter = { accountId: reporter };
+    if (owner) i.fields.assignee = { accountId: owner, accountType: 'atlassian' };
+    if (reporter) i.fields.reporter = { accountId: reporter, accountType: 'atlassian' };
     if (manual) await store.putChange({ id: i.id, key: i.key, origin: 'manual', summary: i.summary,
       cis: ['ab'[n]], start, end: start + 60 * minute });
   }
@@ -205,10 +205,52 @@ for (const [owner, reporter, expected] of [
   });
 }
 
-site('Apply · Rovo names the caller and asks for re-approval without claiming a board tick', async () => {
+for (const [assignee, reporter, approvers] of [
+  ['atlassian', 'app', ['owner']],
+  ['customer', 'atlassian', ['reporter']],
+  ['app', 'customer', []],
+  [undefined, 'app', []],
+]) {
+  site('Apply · re-approval only for human owners ' + JSON.stringify([assignee, reporter]), async () => {
+    const { plan, moved } = await pair();
+    moved.fields.assignee.accountType = assignee;
+    moved.fields.reporter.accountType = reporter;
+    await apply(plan);
+    assert.deepEqual(mentions(moved), ['admin', ...approvers]);
+    assert.equal(JSON.stringify(moved.comments).includes('please re-approve'), !!approvers.length);
+  });
+}
+
+site('Apply · the actor is credited once and is never asked to re-approve', async () => {
+  const { plan, moved } = await pair(false, 'admin', 'last-path');
+  moved.fields.reporter.accountType = 'app';
+  await apply(plan);
+  assert.deepEqual(mentions(moved), ['admin']);
+  assert.doesNotMatch(JSON.stringify(moved.comments), /re-approve/);
+});
+
+site('Apply · a failed owner check as the caller omits the request but keeps the internal note', async (t) => {
   const { plan, moved } = await pair();
+  const client = api.asUser();
+  let reads = 0;
+  t.mock.method(api, 'asUser', () => ({ requestJira(path, opts) {
+    if (path.includes('/issue/' + moved.id + '?fields=') && path.includes('assignee')) {
+      reads++;
+      throw new Error('Owner fields unavailable');
+    }
+    return client.requestJira(path, opts);
+  } }));
+  await apply(plan);
+  assert.equal(reads, 1);
+  assert.deepEqual(mentions(moved), ['admin']);
+  assert.equal(moved.comments[0].properties[0].value.internal, true);
+  assert.doesNotMatch(JSON.stringify(moved.comments), /re-approve/);
+});
+
+site('Apply · Rovo names the caller and asks for re-approval without claiming a board tick', async () => {
+  const { plan, move, moved } = await pair();
   assert.match(await handlers.actProposeReslot({}, { principal: context }), /last-path-moved.*assignee and reporter.*re-approve/);
-  await handlers.actApplyReslot({ planId: plan.id, moveIds: 'all' }, { principal: context });
+  await handlers.actApplyReslot({ planId: plan.id, moveIds: 'all', confirmedMoves: `${move.key} → ${move.toLabel}` }, { principal: context });
   assert.deepEqual(mentions(moved), ['admin', 'owner', 'reporter']);
   assert.doesNotMatch(JSON.stringify(moved.comments), /Owners agreed/);
   assert.match(JSON.stringify(moved.comments), /re-approve/);
@@ -263,7 +305,7 @@ site('Apply · an ambiguous label edit gets one confirmation read as the user an
       writes++;
       throw new Error('Lost label receipt');
     }
-    if (writes && path.includes('/issue/' + moved.id + '?fields=')) reads++;
+    if (writes && path.includes('/issue/' + moved.id + '?fields=') && path.includes('labels')) reads++;
     return result;
   } }));
   const receipt = await apply(plan);
@@ -302,38 +344,46 @@ site('Apply · a legacy item label prefix never turns the move marker into a con
     { cis: ['a'], unknown: [] });
 });
 
-site('Board · one agreement checkbox per move, explicit label and approval notice before Apply', async () => {
+site('Board · one checkbox per move, and Apply says what it writes and asks for the owners\' agreement', async () => {
   const { plan, move } = await pair();
   const card = await mount('board', 'Plan', { plan });
-  assert.equal(card().child('DynamicTable').head.cells[0].content, 'Owners agreed');
+  assert.equal(card().child('DynamicTable').head.cells[0].content, 'Move');
   assert.equal(card().label(move.key).isChecked, true);
-  assert.match(card().text, /last-path-moved.*assignee and reporter.*re-approve.*Apply 1 move/);
+  assert.doesNotMatch(card().text, /owners.*agreed/);
+  card().button('Apply 1 move').onClick();
+  assert.match(card().text, /last-path-moved.*assignee and the reporter.*re-approve/);
+  assert.equal(card().label('The owners of these changes agreed').isChecked, false);
+  card().button('Cancel').onClick();
   card().label(move.key).onChange();
   assert.ok(card().button('Apply 0 moves').isDisabled);
 });
 
-site('Board · headline and windows first, details expand and collapse, one consistent amber count', async () => {
+site('Board · the three numbers and the night lead, the method opens on demand, one consistent amber count', async () => {
   await svc.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
   const data = await svc.board();
   const app = await mount('board', 'App', {}, async () => data);
   assert.equal(data.totals.exposures, 1);
   assert.equal(data.changes.filter((c) => c.status === 'amber').length, 2);
-  assert.equal(app().nodes.filter((n) => n.type === 'Stat').length, 0);
+  const steps = () => app().nodes.filter((n) => n.type === 'Step').map((n) => [n.props.value, n.props.label]);
+  assert.deepEqual(steps(), [[38, 'calendar warnings'], [3, 'combinations take a service down']]);
+  assert.equal(app().child('Frame').resource, 'path-view');
   assert.equal(app().child('SourceLine').expanded, false);
-  assert.match(app().text, /38 warnings.*3 combinations/);
   assert.doesNotMatch(app().text, /lastPathVerdict|rollback time after/);
-  const saturday = app().find((p, n) => n.type === 'WindowSection' && p.w.id === 'w-sat');
-  const window = await mount('board', 'WindowSection', saturday);
+  const saturday = app().find((p, n) => n.type === 'WindowSchedule' && p.w.id === 'w-sat');
+  const window = await mount('board', 'WindowSchedule', saturday);
   assert.ok(window().child('Timeline').t);
-  assert.match(window().text, /1 combination with no redundancy left/);
-  app().button('Details').onClick();
+  const header = await mount('board', 'WindowHeader', { w: saturday.w });
+  assert.match(header().text, /1 combination with no redundancy left/);
+  assert.match(app().text, /1 combination with no redundancy left/);
+  // Only windows with something to look at get cards. The rest is one line.
+  assert.deepEqual(app().nodes.filter((n) => n.type === 'WindowSection').map((n) => n.props.w.id), ['w-sat', 'w-sun']);
+  assert.match(app().text, /Nothing to look at in Tuesday evening window \(1 change\) and Thursday evening window \(1 change\)\./);
+  app().button('How this was checked').onClick();
   assert.equal(app().child('SourceLine').expanded, true);
-  assert.equal(app().nodes.filter((n) => n.type === 'Stat').length, 6);
   assert.match(app().text, /rollback time after.*lastPathVerdict/);
-  assert.equal(app().label('combination with no redundancy left').value, 1);
   assert.doesNotMatch(app().text + window().text, /case(s)? with no redundancy|part of a case/);
-  app().button('Hide details').onClick();
-  assert.equal(app().nodes.filter((n) => n.type === 'Stat').length, 0);
+  app().button('How this was checked').onClick();
+  assert.doesNotMatch(app().text, /lastPathVerdict/);
 });
 
 site('Board · map health failures stay visible whether the schedule is empty or populated', async () => {

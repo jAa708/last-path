@@ -3,9 +3,9 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { mount } from '../review-ui.cjs';
 import { config, context, edits, enable, features, from, handlers, item, jira, map, minute, payload, site, start, store,
-  stored, subject, svc, time, to } from '../v3/site.mjs';
+  stored, subject, svc, time, to, destinations } from '../v3/site.mjs';
 import { moveNotice, sourceProblem } from '../../src/frontend/forms.js';
-import { parseWork } from '../../src/backend/work.js';
+import { parseWork, serviceImpacts } from '../../src/backend/work.js';
 
 const book = (ci, labels, offset = 0, length = 60) => {
   const issue = item(ci, start + offset * minute, length);
@@ -113,9 +113,12 @@ site('preview, property, board, diagram, sidebar, Rovo, MCP and CAB use the same
     assert.match(text, /outside business hours, \$120\/h/);
   }
   const panel = (await mount('panel', 'Verdict', { view: v, links: {} }))();
-  assert.match(panel.text, summary);
+  assert.match(panel.text, /Rolling \(25 % = 2 of 7 items at a time\)/);
+  assert.doesNotMatch(panel.text, /last-path-batch-25pct/);
   assert.match(panel.text, /outside business hours/);
-  const card = (await mount('board', 'Collision', { ev: event }))();
+  const finding = await mount('board', 'Collision', { ev: event });
+  finding().child('RowActions').onToggle();
+  const card = finding();
   assert.match(card.text, /needs only 20 minutes/);
   assert.match(card.text, /outside business hours/);
   const plan = await svc.propose(context);
@@ -178,7 +181,7 @@ site('exact time is written and confirmed in Jira once and explained in the plan
   await assert.rejects(svc.apply(context, plan.id), /expired/);
 });
 
-site('the demo gives one identical hint on the board, sidebar, shared Rovo/MCP actions and CAB pack', async () => {
+site('the demo gives one booking caveat per finding on the board, sidebar, shared Rovo/MCP actions and CAB pack', async () => {
   await svc.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
   const { saturday, demoRefs } = await store.getSettings();
   const a = jira.issues.get(demoRefs.D03);
@@ -187,30 +190,70 @@ site('the demo gives one identical hint on the board, sidebar, shared Rovo/MCP a
   const board = await svc.board();
   const card = board.windows.flatMap((w) => w.collisions).find((e) => e.changes.some((c) => c.key === a.key));
   const view = await svc.issueView(subject(b));
-  const limit = 'up to 70 min · times inside the booking are not fixed yet';
+  const caveat = 'the times inside the bookings are not fixed yet';
+  const once = (text, phrase) => assert.equal(text.split(phrase).length, 2, text);
+  const prose = (result) => result.split('\n```json')[0];
   assert.deepEqual([card.costAtRisk, view.collisions[0].costAtRisk, board.totals.costAtRisk], [35700, 35700, 101700]);
   const app = await mount('board', 'App', {}, async () => board);
-  app().button('Details').onClick();
-  assert.ok(app().text.includes(limit));
-  assert.equal(app().find((p) => p.label === 'estimated cost at risk', 'board total').value, 'up to $101700');
-  const plan = await handlers.actProposeReslot({}, { principal: context });
-  assert.ok(plan.includes(limit));
-  assert.match(plan, /up to \$101,700 at risk before/);
+  app().button('How this was checked').onClick();
+  assert.match(app().text, /the longest joint outage each service could have \(up to 70 min per service\)/);
+  assert.match(app().text, /up to \$101700 at risk, at the illustrative rates in your map/);
+  const plan = await svc.propose(context);
+  const proposal = await mount('board', 'Plan', { plan });
+  proposal().button('How this plan was made').onClick();
+  const screen = proposal().text;
+  const actionPlan = prose(await handlers.actProposeReslot({}, { principal: context }));
+  const planNote = 'at risk at illustrative off-hours rates by service, counting the longest joint outage the bookings allow (up to 70 min per service) while ' + caveat + '.';
+  once(screen, 'Before: up to $101700 ' + planNote);
+  once(actionPlan, 'Before: up to $101,700 ' + planNote);
+  once(actionPlan, 'After: $0 at risk.');
+  assert.doesNotMatch(screen, /Estimated from illustrative service rates|Before ·/);
+  assert.doesNotMatch(actionPlan, /at risk before|Before ·/);
   assert.equal(card.downtimeText, expected);
   assert.equal(view.collisions[0].downtimeText, expected);
-  for (const result of [
-    (await mount('board', 'Collision', { ev: card }))().text,
-    (await mount('panel', 'Verdict', { view, links: {} }))().text,
-    await handlers.actListCollisions({}), await handlers.actExplainChange({ issueKey: b.key }),
-    await handlers.actWhatIfMove({ issueKey: a.key, newStart: time(saturday) }),
-    await handlers.actCheckWindow({ configurationItems: 'san-b', start: time(saturday + 90 * minute), durationMinutes: 60 }),
-    await pack(),
-  ]) {
-    assert.equal(result.split(expected).length, 2, result);
-    assert.ok(result.includes(limit), result);
+  const finding = await mount('board', 'Collision', { ev: card });
+  assert.equal(finding().child('StatusLabel').children[0], 'up to $35700 at risk');
+  finding().child('RowActions').onToggle();
+  const tile = finding();
+  once(tile.text, 'up to 70 min each. 85,000 users on Customer login (SSO), 3,100 on HR portal.');
+  once(tile.text.toLowerCase(), caveat);
+  once(tile.text, 'up to $35700 at risk at illustrative off-hours rates by service');
+  assert.deepEqual([tile.child('CardTitle').title, tile.child('CardTitle').tag.text], ['Customer login (SSO) and HR portal can go down', 'Exact times not set']);
+  assert.doesNotMatch(tile.child('CardTitle').when, /Possible overlap/);
+  assert.doesNotMatch(tile.text, /outside business hours, rates by service/);
+  const sidebar = (await mount('panel', 'Verdict', { view, links: {} }))().text;
+  const actionList = prose(await handlers.actListCollisions({}));
+  const actionExplain = prose(await handlers.actExplainChange({ issueKey: b.key }));
+  const cabinet = await pack();
+  const shared = `Customer login (SSO), HR portal (up to 70 min each because ${caveat})`;
+  for (const result of [sidebar, actionList, cabinet]) once(result, shared);
+  once(actionExplain, `Possible downtime · up to 70 min each because ${caveat}.`);
+  for (const result of [tile.text, sidebar, actionList, actionExplain, cabinet]) {
+    once(result, expected);
+    once(result.toLowerCase(), caveat);
     assert.doesNotMatch(result, /360 min|183,600|249,600/);
     assert.doesNotMatch(result, /needs only 40 minutes/);
   }
+  for (const result of [
+    await handlers.actWhatIfMove({ issueKey: a.key, newStart: time(saturday) }),
+    await handlers.actCheckWindow({ configurationItems: 'san-b', start: time(saturday + 90 * minute), durationMinutes: 60 }),
+  ]) {
+    once(prose(result), expected);
+    assert.match(prose(result), /up to 70 min.*times inside the bookings are not fixed yet/);
+  }
+});
+
+test('different possible outage lengths stay with their services, and fixed lengths stay exact', () => {
+  const durations = [
+    { name: 'Login', minutes: 330, unfixed: true, unfixedMinutes: 70 },
+    { name: 'HR portal', minutes: 330, unfixed: true, unfixedMinutes: 40 },
+    { name: 'Warehouse', minutes: 35 },
+  ];
+  assert.equal(serviceImpacts(durations),
+    'Login (up to 70 min), HR portal (up to 40 min), Warehouse (35 min) · The times inside the bookings are not fixed yet');
+  assert.equal(serviceImpacts(durations.slice(-1)), 'Warehouse (35 min)');
+  assert.equal(serviceImpacts(durations.slice(0, 1)),
+    'Login (up to 70 min because the times inside the bookings are not fixed yet)');
 });
 
 site('three declarations keep distinct minutes and identify the pinned change in one sentence', async () => {
@@ -232,7 +275,7 @@ site('two equal bookings can be narrowed together without a stale second edit or
   await enable();
   const plan = await svc.propose(context);
   assert.deepEqual(plan.moves.map((m) => m.kind), ['exact', 'exact']);
-  const result = await handlers.actApplyReslot({ planId: plan.id, moveIds: 'all' }, { principal: context });
+  const result = await handlers.actApplyReslot({ planId: plan.id, moveIds: 'all', confirmedMoves: destinations(plan.moves) }, { principal: context });
   assert.match(result, /Applied 2 moves/);
   assert.match(result, /Set an exact time/);
   assert.equal(edits().length, 2);
@@ -337,7 +380,9 @@ site('business hours are admin-only, reject stale forms, and split the site-loca
     assert.match(text, /up to \$320/);
     assert.match(text, /business hours \$600\/h, off-hours \$120\/h/);
   }
-  assert.match((await mount('board', 'Plan', { plan }))().text, /Before · business hours/);
+  const proposal = await mount('board', 'Plan', { plan });
+  proposal().button('How this plan was made').onClick();
+  assert.match(proposal().text, /Before: up to \$320 at risk from illustrative service rates \(business hours \$600\/h, off-hours \$120\/h\)/);
 });
 
 site('setup card reads the site clock, disables empty days, saves a shift across midnight and shows zero rates', async () => {
@@ -345,7 +390,8 @@ site('setup card reads the site clock, disables empty days, saves a shift across
     { ...map.services[0], offHoursCostPerHour: 0 },
     { id: 'second', name: 'Second shop', costPerHour: 12.49, offHoursCostPerHour: 12.25 }] }, bridge);
   assert.match(render().text, /Times in UTC/);
-  assert.match(render().text, /unless you add an off-hours rate/);
+  assert.match(render().text, /Changes outside these hours use each service's off-hours rate/);
+  assert.match(render().text, /The same rate applies all week for services without an off-hours rate/);
   assert.doesNotMatch(render().text, /offHoursCostPerHour/);
   assert.match(render().text, /\$600 \$0/);
   assert.match(render().text, /\$12\.49 \$12\.25/);
@@ -405,7 +451,7 @@ site('a two-minute interruption survives a later buffer-only edit in the sidebar
   const render = await mount('panel', 'Editor', { view, onSaved: (v) => { saved = v; } },
     (name, args) => svc.saveChange(subject(issue), args, { editor: true }));
   render().id('lp-buffer').onChange({ value: 15 });
-  await render().button('Save and check').onClick();
+  await render().button('Save').onClick();
   assert.equal(saved?.bufferMin, 15);
   assert.equal(edits().length, 1);
 });

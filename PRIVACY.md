@@ -94,7 +94,7 @@ reporter account ids as the person applying, for Jira mentions. It does not keep
 - *Save a change in its sidebar, or apply a re-slot,* when the change comes from Jira: writes the planned start and
   end (and, from the sidebar, the items field) into that work item, as the person who clicked, with their edit
   permission.
-- *Apply a re-slot* adds the label `last-path-moved` as the person applying. Where they may comment, the app names
+- *Apply safe times* adds the label `last-path-moved` as the person applying. Where they may comment, the app names
   that person, records their confirmation of **Owners agreed** on the board and mentions the assignee and reporter
   (except that person) to request re-approval if needed. The board reports unconfirmed labels and comments.
 - *Workflow comments* are optional and start off outside the demo. The app posts and updates one comment on a

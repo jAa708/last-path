@@ -324,6 +324,14 @@ test('importMap: the tiny sample has one unconfirmed group and suggests app-1 + 
   assert.equal(text.split('\n').filter((l) => l.trim()).length <= 16, true);
 });
 
+test('importMap: the JSON sample is the same map as the tiny CSV', () => {
+  const read = (name) => X.importMap(fs.readFileSync(path.join(SAMPLES, name), 'utf8'));
+  const fromJson = read('tiny-map.json');
+  assert.equal(fromJson.ok, true, fromJson.report.errors.join('; '));
+  assert.deepEqual(fromJson.topology, read('tiny-map.csv').topology);
+  assert.deepEqual(fromJson.report.unconfirmedGroups, ['g-db']);
+});
+
 test('importMap tolerates comments, blank lines, spaces, case, quotes and CRLF', () => {
   const text = [
     '﻿# a comment', '', '  Type , ID , Name , Extra  ', '# another',
@@ -374,7 +382,7 @@ test('importMap enforces the size limits', () => {
   lines.push('depends,s,c0');
   const r = X.importMap(lines.join('\n'));
   assert.equal(r.ok, false);
-  assert.match(r.report.errors.join(' '), /Too many CIs: 2,001 \(the limit is 2,000\)/);
+  assert.match(r.report.errors.join(' '), /Too many items: 2,001 \(the limit is 2,000\)/);
   const many = { cis: [{ id: 'a' }], groups: [], services: [] };
   for (let i = 0; i < 101; i += 1) many.services.push({ id: `s${i}`, structure: 'ci:a' });
   assert.match(X.importMap(JSON.stringify(many)).report.errors.join(' '), /Too many services: 101/);

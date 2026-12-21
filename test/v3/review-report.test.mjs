@@ -57,7 +57,7 @@ site('F4 · an unsuccessful search follows every operational result, without its
   }
   assert.match(list, /Safe in the available schedule · 1 change/);
   const w = board.windows.find((w) => w.totals.safe === 1);
-  const window = await mount('board', 'WindowSection', { w, searchWarning: board.searchWarning });
+  const window = await mount('board', 'WindowSchedule', { w, searchWarning: board.searchWarning });
   assert.doesNotMatch(window().text, /safe as scheduled/);
   assert.match(window({ w, searchWarning: '' }).text, /safe as scheduled/);
   delete jira.searchError;
@@ -130,6 +130,7 @@ site('F29 · a run-up keeps both minimal causes in the board and list, including
     const row = card.runUps[0];
     assert.equal(row.services[0].alternatives.length, 2);
     const render = await mount('board', 'Collision', { ev: card });
+    render().child('RowActions').onToggle();
     const text = await svc.collisionsText();
     for (const line of [render().text, text.split('\n').find((s) => s.includes('around this outage'))]) {
       assert.ok(line.includes('OPS-1 + OPS-3 or ' + (hidden ? 'a work item you cannot see' : 'OPS-2') + ' + OPS-3'), line);

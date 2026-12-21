@@ -110,9 +110,8 @@ site('Assets starter · the preview reconstructs the entire demo map, costs and 
   assert.ok(ok, report.errors.join(' '));
   assert.deepEqual([report.cis, report.groups, report.services], [45, 19, 8]);
   assert.deepEqual(byName(topology), byName(demo.topology()));
-  // The only direct pair is deliberately *not* redundant. The guide tells
-  // admins to leave this suggestion unconfirmed when testing the starter.
-  assert.deepEqual(result.data.suggestions.map((g) => [[...g.items].sort(), g.k]), [[['dwh-1', 'san-b'], null]]);
+  // Reporting's two direct dependencies have different Kind values.
+  assert.deepEqual(result.data.suggestions, []);
   const start = Date.parse('2027-01-02T00:00:00-05:00');
   const input = { changes: demo.changes(start).map((c) => ({ ...c, key: c.ref })),
     windows: demo.windows(start), bufferMin: 30, now: start - 86400000, timeZone: 'America/Bogota' };

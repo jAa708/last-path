@@ -766,11 +766,11 @@ function checkMembers(topo, errors) {
 function validateTopology(topo, report, jsonSource) {
   const { errors, warnings } = report;
   const tooMany = (label, n, max) => { if (n > max) errors.push(`Too many ${label}: ${thousands(n)} (the limit is ${thousands(max)}).`); };
-  tooMany('CIs', topo.cis.length, LIMITS.cis);
+  tooMany('items', topo.cis.length, LIMITS.cis);
   tooMany('groups', topo.groups.length, LIMITS.groups);
   tooMany('services', topo.services.length, LIMITS.services);
   if (!topo.services.length) errors.push('The map must contain at least one service.');
-  if (!topo.cis.length) errors.push('The map must contain at least one CI.');
+  if (!topo.cis.length) errors.push('The map must contain at least one configuration item.');
   if (!fitsStorage(topo, errors)) return;
   const assetIds = new Set();
   const aliases = new Map(topo.cis.map((ci) => [String(ci.id).toLowerCase(), ci.id]));
@@ -809,7 +809,7 @@ function validateTopology(topo, report, jsonSource) {
   const check = (node, where, owner) => {
     if (node && node.id != null) checkId(node.id, where);
     if (isCiRef(node) || isGrpRef(node)) checkId(node.slice(node.indexOf(':') + 1), where, node);
-    if (isCiRef(node)) { if (!ciIds.has(node.slice(3))) errors.push(`${where}: unknown reference '${node.slice(3)}' (no CI has that id).`); return; }
+    if (isCiRef(node)) { if (!ciIds.has(node.slice(3))) errors.push(`${where}: unknown reference '${node.slice(3)}' (no item has that id).`); return; }
     if (isGrpRef(node)) {
       const id = node.slice(4);
       if (!grpIds.has(id)) errors.push(`${where}: unknown reference '${id}' (no group has that id).`);
@@ -858,7 +858,7 @@ function validateTopology(topo, report, jsonSource) {
     const compiled = E.compileServices(topo);
     const used = new Set(compiled.flatMap((s) => [...s.cis]));
     const unused = topo.cis.filter((c) => !used.has(c.id)).map((c) => c.id);
-    if (unused.length) warnings.push(`${unused.length} ${plural(unused.length, 'CI is', 'CIs are')} not used by any service: ${preview(unused)}.`);
+    if (unused.length) warnings.push(`${unused.length} ${plural(unused.length, 'item is', 'items are')} not used by any service: ${preview(unused)}.`);
     const byId = indexBy(topo.groups);
     const usedGroups = new Set();
     const walk = (node) => {
@@ -1078,10 +1078,10 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
   const result = { aloneSafe: true, aloneServices: [], collisions: [], exposures: [], servicesTouched: [] };
   if (!candidate || !Array.isArray(candidate.cis) || !candidate.cis.length || !Number.isFinite(candidate.start)
     || !Number.isFinite(candidate.end) || candidate.end <= candidate.start) {
-    return { ...result, aloneSafe: false, error: 'The what-if change needs at least one CI and an end after its start.' };
+    return { ...result, aloneSafe: false, error: 'The what-if change needs at least one configuration item and an end after its start.' };
   }
   if (now != null && E.changeEnd(candidate, bufferMin) <= now) {
-    return { ...result, aloneSafe: false, error: 'That work and its rollback buffer have already ended. Choose a later time.' };
+    return { ...result, aloneSafe: false, error: 'That work and its rollback time have already ended. Choose a later time.' };
   }
   const key = candidate.key || 'WHAT-IF';
   const cand = { key, rolling: candidate.rolling == null ? undefined : candidate.rolling === true,

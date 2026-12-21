@@ -172,7 +172,9 @@ async function authorize(OUT) {
 // content as data. A previous development build with prose alone must fail.
 function checkedReport(call) {
   const reply = call.result;
-  if (reply.result?.isError) throw new Error('tool returned isError');
+  // Keep the transport flag in the transcript. Only the web-9 probe expects
+  // a refusal, and even there isError alone cannot identify its cause.
+  if (reply.result?.isError && !call.expectedError) throw new Error('tool returned isError');
   const parts = reply.result?.content;
   const text = Array.isArray(parts) ? parts.filter((p) => p?.type === 'text' && typeof p.text === 'string')
     .map((p) => p.text).join('\n').trim() : '';
@@ -182,18 +184,23 @@ function checkedReport(call) {
     throw new Error('action refused the request or returned no unique final JSON block');
   }
   const data = JSON.parse(match[1]);
-  if (data.tool !== call.tool || data.ok !== true || typeof data.truncated !== 'boolean' ||
+  const expectSuccess = !call.expectedError;
+  if (data.tool !== call.tool || data.ok !== expectSuccess || typeof data.truncated !== 'boolean' ||
       !data.verdict || !Array.isArray(data.warnings)) throw new Error('action refused the request or returned an unexpected answer');
   return data;
 }
 
-function demoChecks(tool, args, data) {
+function demoChecks({ tool, args, expectedError }, data) {
   const reported = (list) => Array.isArray(list) && list.length > 0;
+  if (expectedError) return {
+    refused: data.verdict === 'unchecked' && !data.truncated && reported(data.warnings),
+    unknownItem: data.error?.code === expectedError && data.error.field === 'configurationItems' && data.error.retryable === false,
+  };
+  if (data.truncated) return { complete: false };
   if (tool === 'list-collisions') return {
     demoOutages: data.totals?.collisions === 3 && data.findings?.filter((e) => e.verdict === 'outage').length === 3,
     payroll: data.findings?.some((e) => e.services.some((s) => s.name === 'Payroll' && reported(s.alternatives))),
   };
-  if (data.truncated) return { complete: false };
   if (tool === 'check-window') {
     const down = new Set(data.collisions?.filter((e) => !e.already &&
       e.cuts?.some((set) => set.includes('san-a') && set.includes('san-b')) && reported(e.alternatives)).flatMap((e) => e.services));
@@ -214,12 +221,24 @@ function demoChecks(tool, args, data) {
         Date.parse(s.rollbackEnd) - Date.parse(s.end) === data.bufferMinutes * 60000 && !!s.window),
   };
   if (tool === 'map-health') return {
-    reporting: data.singlePoints?.some((s) => s.serviceName === 'Reporting' && s.cis.includes('san-b')),
-    blastRadius: data.blastRadius?.some((s) => s.ci === 'san-b' && s.down.includes('Reporting')),
+    reporting: data.singlePoints?.some((s) => s.serviceName === 'Reporting' && s.items?.includes('san-b') && s.cis?.includes('san-b')),
+    blastRadius: data.blastRadius?.some((s) => s.item === 'san-b' && s.ci === s.item && s.down.includes('Reporting')),
   };
   if (tool === 'propose-reslot') return {
     planOnly: data.applied === false && data.before?.collisions === 3 && data.after?.collisions === 0 && reported(data.moves),
   };
+  if (tool === 'find-items') return {
+    storageArray: data.items?.length === 1 && data.items[0].id === 'san-b' && data.items[0].services.includes('Reporting'),
+  };
+  if (tool === 'deployment-gate') {
+    const next = data.nextStart;
+    return {
+      blocked: data.gate === 'fail' && data.reasons?.some((r) => r.code === 'outage' && r.services?.includes('Online store')),
+      alternative: next?.window === 'Sunday night window' && Date.parse(next.start) > Date.parse(data.start) &&
+        Date.parse(next.end) - Date.parse(next.start) === args.durationMinutes * 60000 &&
+        Date.parse(next.rollbackEnd) - Date.parse(next.end) === data.bufferMinutes * 60000,
+    };
+  }
   throw new Error('unexpected demo tool');
 }
 
@@ -233,6 +252,9 @@ export async function runLiveTest(OUT, issueKey) {
     { tool: 'suggest-safe-start', args: { configurationItems: 'web-4', earliestStart: 'Saturday 03:00', durationMinutes: 60 } },
     { tool: 'map-health', args: {} },
     { tool: 'propose-reslot', args: {} },
+    { tool: 'find-items', args: { query: 'storage array b' } },
+    { tool: 'deployment-gate', args: { configurationItems: 'web-4', start: 'Saturday 04:00', durationMinutes: 60 } },
+    { tool: 'check-window', args: { configurationItems: 'web-9', start: 'Saturday 01:30', durationMinutes: 60 }, expectedError: 'unknown-item' },
   ];
   const result = { when: new Date().toISOString(), server: SERVER, calls };
   try {
@@ -268,7 +290,7 @@ export async function runLiveTest(OUT, issueKey) {
         if (call.result.error) throw new Error('JSON-RPC error');
         call.transport = 'passed';
         const data = checkedReport(call);
-        call.demoChecks = demoChecks(tool, args, data);
+        call.demoChecks = demoChecks(call, data);
         const missing = Object.keys(call.demoChecks).filter((name) => !call.demoChecks[name]);
         if (missing.length) throw new Error(`missing demo evidence: ${missing.join(', ')}`);
         call.status = 'passed';

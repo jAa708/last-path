@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mount } from '../review-ui.cjs';
-import { api, context, day, edits, enable, handlers, item, jira, minute, site, start, store, stored, svc } from '../v3/site.mjs';
+import { api, context, day, destinations, edits, enable, handlers, item, jira, minute, site, start, store, stored, svc } from '../v3/site.mjs';
 
 const admin = async (name, payload) => {
   const reply = await handlers.adminHandler[name]({ payload, context });
@@ -127,7 +127,9 @@ site('Real downtime labels follow the same site preference in board and action p
   const actionPlan = () => handlers.actProposeReslot({}, { principal: context });
   assert.equal((await actionPlan()).match(/Set an exact time for/g).length, 2);
   settings().label(preference).onChange();
-  await settings().button('Save re-slot settings').onClick();
+  await settings().button('Save rules for safe times').onClick();
+  assert.match(settings().text, /Rules saved\. Plans proposed earlier were discarded\./);
+  assert.equal(settings().button('Save rules for safe times').isDisabled, true);
   assert.equal(setup().child('PlanningSettings').preferExact, false);
   await assert.rejects(svc.apply(context, exact.id), /out of date/);
   const next = await propose();
@@ -160,7 +162,7 @@ site('Changing site policy inside a demo survives reset and team restoration wit
   assert.ok(!jira.log.some((r) => r.path.endsWith('/statuses')));
   settings().label(restriction).onChange();
   settings().label(preference).onChange();
-  await settings().button('Save re-slot settings').onClick();
+  await settings().button('Save rules for safe times').onClick();
   const check = async () => {
     const { settings: s } = await svc.setup();
     assert.equal(s.preferExact, false);
@@ -189,7 +191,7 @@ for (const manual of [true, false]) {
     const payload = { planId: plan.id, projectAdminsOnly: false };
     const board = await handlers.uiHandler.apply({ context, payload: { ...payload, moveIds: plan.moves.map((m) => m.id) } });
     assert.match(board.error, /WEB-1.*Only project administrators/);
-    const rovo = () => handlers.actApplyReslot({ ...payload, moveIds: 'all' }, { principal: context });
+    const rovo = () => handlers.actApplyReslot({ ...payload, moveIds: 'all', confirmedMoves: destinations(plan.moves) }, { principal: context });
     assert.match(await rovo(), /WEB-1.*Only project administrators/);
     const checks = jira.log.filter((r) => r.path.includes(permissions));
     assert.ok(checks.every((r) => r.who === 'admin'));

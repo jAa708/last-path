@@ -14,6 +14,18 @@ export const now = Date.UTC(2027, 0, 4, 12);
 export const start = Date.UTC(2027, 0, 5, 2);
 export const time = (ms) => new Date(ms).toISOString();
 export const context = { accountId: 'admin' };
+export const destinations = (moves) => moves.map((m) => `${m.key} → ${m.toLabel}`).join('; ');
+// Replay the CAB Prep evaluation week with the Jira date fields enabled by default.
+export async function evaluationDemo(advance, native = true) {
+  advance(Date.UTC(2026, 11, 21, 12) - Date.now());
+  jira.projects.ITC = { ...jira.projects.OPS, key: 'ITC', id: '2' };
+  jira.users.admin.perms.ITC = [...jira.users.admin.perms.OPS];
+  if (native) jira.createFields = fields.map((field) => ({ ...field, fieldId: field.id }));
+  await svc.seed({ projectKey: 'ITC', tz: 'America/Bogota', confirmReplace: true });
+  const settings = await store.getSettings();
+  assert.equal(settings.demoSource, native);
+  return jira.issues.get(settings.demoRefs.D05);
+}
 export const subject = (i) => ({ ...context, issueId: i.id, issueKey: i.key });
 export const from = 'customfield_101';
 export const to = 'customfield_102';

@@ -429,7 +429,7 @@ async function scan(state, source, { preview = false, replacing = false, automat
       noteUnknown(report, id, parsed);
       if (prior.has(id) || rows.size < MAX) {
         const row = rowFrom(id, parsed, prior.get(id));
-        if (Buffer.byteLength(JSON.stringify(row)) >= 240 * 1024) throw new Error('A change exceeds the Last Path storage limit. Reduce the CI field.');
+        if (Buffer.byteLength(JSON.stringify(row)) >= 240 * 1024) throw new Error('A change exceeds the Last Path storage limit. Shorten the configuration item field.');
         rows.set(id, row);
         if (prior.has(id)) active.add(id);
         if (JSON.stringify(prior.get(id)) !== JSON.stringify(row)) dirty++;

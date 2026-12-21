@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { item, enable, site, now, time, from, to, ci, start, payload, config, jira, memory, store, svc, handlers,
-  subject, stored, edits, context, minute, day, fields } from './site.mjs';
+  subject, stored, edits, context, minute, day, fields, destinations } from './site.mjs';
 
 site('a Jira sidebar edit uses the viewer identity and refreshes dates, CI and the override', async () => {
   const i = item();
@@ -120,7 +120,7 @@ site('failed Jira move stays in its original slot and receives no move comment',
 site('an intervening Jira edit is reported to Rovo and is never overwritten', async () => {
   const { i, plan } = await plannedPair();
   i.fields[from] = time(start + minute);
-  await assert.rejects(svc.applyText(context, plan.id, 'all'), /schedule changed in Jira/);
+  await assert.rejects(svc.applyText(context, plan.id, 'all', destinations(plan.moves)), /schedule changed in Jira/);
   assert.equal(edits().length, 0);
 });
 

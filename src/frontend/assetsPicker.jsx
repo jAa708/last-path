@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Box, Button, Checkbox, Heading, Inline, Label, LoadingButton, SectionMessage, Select, Stack, Text, Textfield,
+  Box, Button, Checkbox, Heading, Inline, Label, LoadingButton, SectionMessage, Select, Stack, Text, xcss,
 } from '@forge/react';
 import { call } from './api';
+import { Small, TypedField } from './parts';
 
 // An absent field can take a suggestion. An explicit empty string
 // means the administrator cleared it, including in a saved configuration.
 const empty = (schemaId = '') => ({ schemaId, typeId: '', aql: '', excluded: [] });
 const REFS_PER_PAGE = 20;
-const option = (row) => ({ value: row.id, label: row.typeName ? `${row.typeName} · ${row.name}` : row.name });
+const formWidth = xcss({ maxWidth: '720px' });
+const fieldWidth = xcss({ width: '100%', maxWidth: '340px' });
+const option = (row) => ({ value: row.id, label: row.typeName ? `${row.name} (${row.typeName})` : row.name });
 const find = (options, id) => options.find((o) => o.value === id) || null;
 // Assets may return one inherited attribute for several object types.
 // The choice is stored by attribute id, so give it a single control.
@@ -111,7 +114,7 @@ export function AssetsPicker({ saved, locked, loading, onEdit, onPreview, onCanc
   const ready = !!options && !missing && (query
     ? !!form.aql.trim() && form.aql.length <= 2000 : !!find(types, form.typeId));
   const picker = ([key, label]) => (
-    <Stack key={key} space="space.050">
+    <Stack space="space.050">
       <Label labelFor={`lp-assets-${key}`}>{label}</Label>
       <Select id={`lp-assets-${key}`} isSearchable options={choices(key)} isDisabled={locked} value={find(choices(key), selected[key])}
         placeholder="Choose an attribute" onChange={(o) => update({ [key]: o?.value || '' })} />
@@ -126,70 +129,76 @@ export function AssetsPicker({ saved, locked, loading, onEdit, onPreview, onCanc
     return onPreview({ config });
   };
   return (
-    <Stack space="space.150">
-      <Heading size="small">Read the map from Assets</Heading>
-      <Box><Text>Last Path only reads Assets. It uses Jira Service Management request read access to find the workspace and read access to Assets schemas, types, attributes and objects.</Text></Box>
-      <Box><Text size="small" color="color.text.subtle">After you save, the app reads the map every hour. Select up to 2,000 objects in one schema, including services and dependencies. Narrow the query if the map is too large or the read times out.</Text></Box>
-      <Stack space="space.050">
-        <Label labelFor="lp-assets-schema">Object schema</Label>
-        <Select id="lp-assets-schema" options={schemas} value={find(schemas, form.schemaId)} isSearchable
-          placeholder="Choose a schema" isDisabled={locked || !schemas.length} onChange={(o) => changeSchema(o.value)} />
-      </Stack>
-      {reading ? <Box><Text>Reading Assets settings…</Text></Box> : null}
-      {error ? <SectionMessage appearance="error"><Stack space="space.100">
-        <Text>{error}</Text>
-        <Inline><Button isDisabled={locked} onClick={() => fetchOptions(form.schemaId, true)}>Retry</Button></Inline>
-      </Stack></SectionMessage> : null}
-      {options ? (
-        <Stack space="space.150">
-          <Checkbox label="Find business services with AQL" isChecked={query} isDisabled={locked}
-            onChange={() => { if (!locked && onEdit()) setQuery(!query); }} />
-          {query ? (
-            <Stack space="space.050">
-              <Label labelFor="lp-assets-aql">Business services (AQL)</Label>
-              <Textfield id="lp-assets-aql" isDisabled={locked} value={form.aql} onChange={(e) => update({ aql: e.target.value })} />
-              <Box><Text size="small" color={form.aql.length > 2000 ? 'color.text.danger' : 'color.text.subtle'}>Use a condition within this schema, up to 2,000 characters, without ORDER BY.</Text></Box>
-            </Stack>
-          ) : (
-            <Stack space="space.050">
-              <Label labelFor="lp-assets-type">Business service object type</Label>
-              <Select id="lp-assets-type" isSearchable isDisabled={locked} options={types} value={find(types, form.typeId)}
-                placeholder="Choose an object type" onChange={(o) => update({ typeId: o.value })} />
-            </Stack>
-          )}
-          <Heading size="small">Number attributes (optional)</Heading>
-          <Box><Text>An object with a minimum needs that many members. If your services link directly to items, you can review suggested groups in the preview.</Text></Box>
-          {suggested ? <Box><Text size="small" color="color.text.subtle">Last Path matched number attributes by name. Change a match or choose Not mapped to clear it.</Text></Box> : null}
-          <Stack space="space.150">{fields.map(picker)}</Stack>
-          <Heading size="small">Item text attributes (optional)</Heading>
-          {suggestedText ? <Box><Text size="small" color="color.text.subtle">Last Path matched text attributes by name. Choose Not mapped to clear a match.</Text></Box> : null}
-          <Stack space="space.150">{textFields.map(picker)}</Stack>
-          {missing ? <Box><Text color="color.text.danger">A saved attribute is unavailable. Choose another or select Not mapped.</Text></Box> : null}
-          {form.overrides?.length ? (
-            <Stack space="space.050">
-              <Text>{`Saved group choices in Last Path · ${form.overrides.length}. Clear them to review changed group membership from scratch. The saved map stays in use until you replace it.`}</Text>
-              <Inline><Button isDisabled={locked} onClick={() => update({ overrides: [] })}>Clear group choices</Button></Inline>
-            </Stack>
-          ) : null}
-          <Heading size="small">References to follow in this schema</Heading>
-          {refs.length > REFS_PER_PAGE ? (
-            <Inline space="space.100" alignBlock="center" shouldWrap>
-              <Button isDisabled={locked || !refPage} onClick={() => setRefPage(refPage - 1)}>Previous references</Button>
-              <Text>{`${firstRef + 1}–${Math.min(firstRef + REFS_PER_PAGE, refs.length)} of ${refs.length} · ${refs.filter((r) => !excluded.has(r.value)).length} selected across all pages`}</Text>
-              <Button isDisabled={locked || firstRef + REFS_PER_PAGE >= refs.length} onClick={() => setRefPage(refPage + 1)}>Next references</Button>
-            </Inline>
-          ) : null}
-          {refs.length ? refs.slice(firstRef, firstRef + REFS_PER_PAGE).map((o) => {
-            const checked = !excluded.has(o.value);
-            return <Checkbox key={o.value} label={o.label} isDisabled={locked} isChecked={checked}
-              onChange={() => update({ excluded: checked ? [...form.excluded, o.value] : form.excluded.filter((id) => id !== o.value) })} />;
-          }) : <Box><Text>No reference attributes found in this schema.</Text></Box>}
+    <Box xcss={formWidth}>
+      <Stack space="space.150">
+        <Heading size="small">Read the map from Assets</Heading>
+        <Text>Last Path only reads Assets. It needs permission to read your workspace, schemas, types, attributes and objects.</Text>
+        <Small>After you save, the app reads the map every hour. Select up to 2,000 objects in one schema, including services and dependencies. Narrow the query if the map is too large or the read times out.</Small>
+        <Stack space="space.050">
+          <Label labelFor="lp-assets-schema">Object schema</Label>
+          <Select id="lp-assets-schema" options={schemas} value={find(schemas, form.schemaId)} isSearchable
+            placeholder="Choose a schema" isDisabled={locked || !schemas.length} onChange={(o) => changeSchema(o.value)} />
         </Stack>
-      ) : null}
-      <Inline space="space.100" shouldWrap>
-        <LoadingButton appearance="primary" isLoading={loading} isDisabled={locked || !ready} onClick={preview}>Preview</LoadingButton>
-        <Button appearance="subtle" isDisabled={locked} onClick={onCancel}>Cancel</Button>
-      </Inline>
-    </Stack>
+        {reading ? <Box><Text>Reading Assets settings…</Text></Box> : null}
+        {error ? <SectionMessage appearance="error"><Stack space="space.100">
+          <Text>{error}</Text>
+          <Inline><Button isDisabled={locked} onClick={() => fetchOptions(form.schemaId, true)}>Retry</Button></Inline>
+        </Stack></SectionMessage> : null}
+        {options ? (
+          <Stack space="space.150">
+            <Checkbox label="Find business services with AQL" isChecked={query} isDisabled={locked}
+              onChange={() => { if (!locked && onEdit()) setQuery(!query); }} />
+            {query ? (
+              <Stack space="space.050">
+                <Label labelFor="lp-assets-aql">Business services (AQL)</Label>
+                <TypedField id="lp-assets-aql" isDisabled={locked} value={form.aql} onChange={(e) => update({ aql: e.target.value })} />
+                <Box><Text size="small" color={form.aql.length > 2000 ? 'color.text.danger' : 'color.text.subtle'}>Use a condition within this schema, up to 2,000 characters, without ORDER BY.</Text></Box>
+              </Stack>
+            ) : (
+              <Stack space="space.050">
+                <Label labelFor="lp-assets-type">Business service object type</Label>
+                <Select id="lp-assets-type" isSearchable isDisabled={locked} options={types} value={find(types, form.typeId)}
+                  placeholder="Choose an object type" onChange={(o) => update({ typeId: o.value })} />
+              </Stack>
+            )}
+            <Heading size="small">Redundancy, users and cost (optional)</Heading>
+            <Text>Which attribute says how many members must stay up? On 2 servers, 1 means either is enough.</Text>
+            <Text>If your services link directly to items, you can review suggested groups in the preview.</Text>
+            {suggested ? <Small>Last Path matched number attributes by name. Change a match or choose Not mapped to clear it.</Small> : null}
+            <Inline space="space.200" shouldWrap>
+              {fields.map((field) => <Box key={field[0]} xcss={fieldWidth}>{picker(field)}</Box>)}
+            </Inline>
+            <Heading size="small">Item text attributes (optional)</Heading>
+            {suggestedText ? <Small>Last Path matched text attributes by name. Choose Not mapped to clear a match.</Small> : null}
+            <Stack space="space.150">{textFields.map((field) => <Box key={field[0]}>{picker(field)}</Box>)}</Stack>
+            {missing ? <Box><Text color="color.text.danger">A saved attribute is unavailable. Choose another or select Not mapped.</Text></Box> : null}
+            {form.overrides?.length ? (
+              <Stack space="space.050">
+                <Text>{`Last Path has ${form.overrides.length} saved group choices.`}</Text>
+                <Text>Clear them to review group membership again. The saved map stays in use until you replace it.</Text>
+                <Inline><Button isDisabled={locked} onClick={() => update({ overrides: [] })}>Clear group choices</Button></Inline>
+              </Stack>
+            ) : null}
+            <Heading size="small">References to follow in this schema</Heading>
+            {refs.length > REFS_PER_PAGE ? (
+              <Inline space="space.100" alignBlock="center" shouldWrap>
+                <Button isDisabled={locked || !refPage} onClick={() => setRefPage(refPage - 1)}>Previous references</Button>
+                <Text>{`${firstRef + 1}–${Math.min(firstRef + REFS_PER_PAGE, refs.length)} of ${refs.length}. ${refs.filter((r) => !excluded.has(r.value)).length} selected across all pages.`}</Text>
+                <Button isDisabled={locked || firstRef + REFS_PER_PAGE >= refs.length} onClick={() => setRefPage(refPage + 1)}>Next references</Button>
+              </Inline>
+            ) : null}
+            {refs.length ? refs.slice(firstRef, firstRef + REFS_PER_PAGE).map((o) => {
+              const checked = !excluded.has(o.value);
+              return <Checkbox key={o.value} label={o.label} isDisabled={locked} isChecked={checked}
+                onChange={() => update({ excluded: checked ? [...form.excluded, o.value] : form.excluded.filter((id) => id !== o.value) })} />;
+            }) : <Box><Text>No reference attributes found in this schema.</Text></Box>}
+          </Stack>
+        ) : null}
+        <Inline space="space.100" shouldWrap>
+          <LoadingButton appearance="primary" isLoading={loading} isDisabled={locked || !ready} onClick={preview}>Preview</LoadingButton>
+          <Button appearance="subtle" isDisabled={locked} onClick={onCancel}>Cancel</Button>
+        </Inline>
+      </Stack>
+    </Box>
   );
 }

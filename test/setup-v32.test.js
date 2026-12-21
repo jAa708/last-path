@@ -39,7 +39,13 @@ test('F10/F25/F39/F41 · checkbox under change JQL, permission-safe preview, sav
   assert.ok(order.indexOf(screen.id('lp-jql')) < order.indexOf(screen.label(checkbox)));
   assert.ok(order.indexOf(screen.label(checkbox)) < order.indexOf(screen.id('lp-pin-jql')));
   assert.doesNotMatch(screen.text, /add AND level/);
-  assert.match(screen.text, /Keep-in-place search.*components, options.*never edits an Assets field.*last-path-rolling/);
+  assert.match(screen.text, /Keep-in-place search.*components, options.*never edits an Assets field/);
+  assert.doesNotMatch(screen.text, /last-path-rolling/);
+  screen.button('Label shortcuts').onClick();
+  const shortcuts = render().child('DynamicTable').rows.map((row) => row.cells[0].content);
+  assert.deepEqual(shortcuts, ['last-path-rolling', 'last-path-batch-2 / last-path-batch-25pct',
+    'last-path-downtime-20m / last-path-downtime-1h30m', 'last-path-pinned']);
+  render().button('Hide label shortcuts').onClick();
   screen.label(checkbox).onChange();
   const pinJql = 'status = "Awaiting implementation"';
   render().id('lp-pin-jql').onChange(input(pinJql));
@@ -61,6 +67,13 @@ test('F10/F25/F39/F41 · checkbox under change JQL, permission-safe preview, sav
   assert.match(saved.text, /Pin search unavailable/);
   assert.doesNotMatch(saved.text, /OPS-1/);
   await saved.button('Stop syncing').onClick();
+  assert.equal(calls.length, 2);
+  assert.equal(render().find((p) => p.title === 'Stop reading changes from Jira?', 'stop confirmation').appearance, 'warning');
+  assert.match(render().text, /Changes on the schedule stay but no longer update/);
+  render().button('Cancel').onClick();
+  assert.equal(calls.length, 2);
+  render().button('Stop syncing').onClick();
+  await render().button('Stop reading changes').onClick();
   assert.deepEqual(calls[2], ['sourceSave', { mode: 'manual', sourceVersion: 'v2' }]);
 });
 
@@ -113,7 +126,7 @@ test('F20 · all window and freeze inputs stay locked through the save and reloa
     assert.equal(payload.rules[0].name, 'Sent');
     return write.promise;
   });
-  const controls = () => render().nodes.filter((n) => ['Button', 'Textfield', 'Select', 'TimePicker', 'DatePicker'].includes(n.type));
+  const controls = () => render().nodes.filter((n) => ['Button', 'Textfield', 'TypedField', 'Select', 'TimePicker', 'DatePicker'].includes(n.type));
   render().label('Window name').onChange(input('Sent'));
   const staleEdit = render().label('Window name').onChange;
   const saving = render().button('Save windows and freezes').onClick();
@@ -142,7 +155,8 @@ test('F22 · the group selector submits the exact map revision shown', async () 
     writes.push([name, payload]);
     return {};
   });
-  const k = render().find((p, n) => n.type === 'Select' && p.value?.label === '1 of 2', 'redundancy');
+  const k = render().label('Members that must stay up for Pair');
+  assert.equal(k.value.value, 1);
   await k.onChange({ value: 2 });
   assert.deepEqual(writes, [['setGroupK', { groupId: 'g', k: 2, topologyVersion: 17 }]]);
 });
@@ -205,19 +219,21 @@ test('F24 · fresh setup uses browser time for the demo and first map, while an 
     };
     const render = await mount('setup', 'App', {}, request);
     assert.equal(render().id('lp-zone').value.value, expected);
+    render().button('Copy the map as CSV').onClick();
     assert.equal(render().id('lp-export').isReadOnly, true);
     assert.match(render().text, /escapes names/);
     assert.equal(render().text.includes('Keep the extra-json column.'), tzSet);
-    const importer = await mount('setup', 'MapImport', render().child('MapImport'), request);
+    const importer = await mount('setup/serviceMap', 'MapImport', render().child('MapImport'), request);
     importer().id('lp-map').onChange(input('type,id,name,extra'));
     await importer().button('Preview').onClick();
-    await importer().button('Replace the service map').onClick();
+    const review = await mount('setup/serviceMap', 'MapPreview', importer().child('MapPreview'));
+    await review().button('Use this map').onClick();
     await new Promise((resolve) => setImmediate(resolve));
     render().id('lp-project').onChange({ value: 'OPS' });
     await render().button('Load demo').onClick();
     assert.deepEqual(calls.map(([name, p]) => [name, p.tz]), [['importApply', expected], ['seed', expected]]);
-    assert.match(render().text, /Remove the demo before changing the time zone/);
-    assert.ok(render().id('lp-zone').isDisabled && render().button('Save time zone').isDisabled);
+    assert.equal(render().nodes.some((node) => node.props.id === 'lp-zone'), false);
+    assert.equal(render().text.includes('Save time zone'), false);
   }
 });
 

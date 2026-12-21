@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { api, config, context, edits, enable, features, handlers, item, jira, minute, now, payload, site, start, store, stored, subject, svc, time } from './site.mjs';
+import { api, config, context, destinations, edits, enable, features, handlers, item, jira, minute, now, payload, site, start, store, stored, subject, svc, time } from './site.mjs';
 
 const pool = (ids) => ({ k: 1, of: [...ids].map((ci) => 'ci:' + ci) });
 const shape = (items, services) => ({
@@ -113,17 +113,17 @@ site('F17 F29 pantallas-3 rollback spill and a last-path note never create a win
   await enable();
   const b = await svc.board();
   assert.deepEqual(b.windows.map((w) => w.name), ['Night']);
-  assert.doesNotMatch(JSON.stringify(b), /lastPathChanges|On its last path/);
+  assert.doesNotMatch(JSON.stringify(b), /lastPathChanges|While this change runs alone/);
   const list = await handlers.actListCollisions({});
-  assert.equal(list.match(/On its last path: on its own/g)?.length, 1);
-  assert.match(list, /Safe · 1 change\.\nOn its last path \(information only, each change on its own\):\n- OPS-1 · On its last path/);
+  assert.equal(list.match(/While this change runs alone/g)?.length, 1);
+  assert.match(list, /Safe · 1 change\.\nOn its last path \(information only\):\n- OPS-1 · While this change runs alone/);
   assert.doesNotMatch(list, /Outside maintenance|run[s]? a service/);
   assert.match(list, /07:15, rollback included/);
   item('b', start + 240 * minute, 45);
   await svc.syncNow();
   const view = await svc.issueView(subject(i));
   assert.equal(view.status, 'red');
-  assert.match(view.lastPaths[0].text, /on its own/);
+  assert.match(view.lastPaths[0].text, /While this change runs alone/);
   assert.doesNotMatch(view.lastPaths[0].text, /carrying|shop\.0|Pair/);
 });
 
@@ -134,12 +134,13 @@ site('F37 pantallas-7/13 new rolling work uses point four for notes, never point
     const answer = await check('a,b', flag);
     assert.match(answer, /Rolling \(one item at a time\)/);
     const [, , risk, existing, alone] = answer.split(/^[1-4]\. /m);
-    assert.doesNotMatch(risk + existing, /last path/);
-    assert.match(alone, /On its own: safe[\s\S]*On its last path: on its own/);
+    assert.doesNotMatch(risk + existing, /While this change runs alone/);
+    assert.match(alone, /On its own: safe[\s\S]*While this change runs alone with a down/);
   }
   assert.match(await check('a,b', 'yes?'), /Set rolling/);
   const manifest = readFileSync(new URL('../../manifest.yml', import.meta.url), 'utf8');
-  assert.match(manifest, /"On its last path" is information only[\s\S]*Never treat this note[\s\S]*keep-in-place search/);
+  assert.match(manifest, /Last-path notes are information only\. The change alone keeps the service up but creates a new\s+single point of failure\. Never treat this note as an amber verdict or propose moving work because of it\./);
+  assert.match(manifest, /Explain either rule when asked\. Repeat warnings about stale pins\./);
   assert.match(manifest, /rolling:\s+title: Rolling work\s+type: boolean\s+required: false/);
 });
 
@@ -178,7 +179,7 @@ site('F2 Rovo requires explicit all and a prerequisite has its own true reason',
   assert.equal(plan.moves[0].resolves, null);
   const prompt = await handlers.actProposeReslot({}, { principal: context });
   assert.match(prompt, /Makes room for another move.*Frees the slot for OPS-1/);
-  const apply = (moveIds) => handlers.actApplyReslot({ planId: plan.id, moveIds }, { principal: context });
+  const apply = (moveIds) => handlers.actApplyReslot({ planId: plan.id, moveIds, confirmedMoves: destinations(plan.moves) }, { principal: context });
   for (const selection of [[], '', ' ', undefined]) assert.match(await apply(selection), /Say which moves to apply, or all/);
   assert.equal(edits().length, 0);
   assert.match(await apply('all'), /Applied 2 moves/);
@@ -241,5 +242,5 @@ site('F35 pantallas-22 CAB alternatives conceal restricted members and qualify m
   assert.match(pack, /a restricted change \+ OPS-2|OPS-2 \+ a restricted change/);
   assert.match(pack, /OPS-3 \+ OPS-4|OPS-4 \+ OPS-3/);
   assert.match(pack, /Only changes marked Safe are safe as scheduled/);
-  assert.match(pack, /OPS-5[^"]* · Safe/);
+  assert.match(pack, /OPS-5[^"]* \(Safe\)/);
 });

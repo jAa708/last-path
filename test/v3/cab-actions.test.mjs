@@ -27,12 +27,13 @@ test('CAB 4 · hourly trigger keeps its own function and adds only the five Asse
       'read:cmdb-object:jira', 'read:cmdb-schema:jira', 'read:cmdb-type:jira', 'read:cmdb-attribute:jira']);
 });
 
-site('CAB 4 · no source and no demo means no Jira requests and no writes, even with manual rows', async () => {
+site('CAB 4 · manual rows without a demo get only a daily risk point and no Jira requests', async () => {
   const i = item();
   await store.putChange({ id: i.id, key: i.key, cis: ['a'], start, end: start + minute });
-  const before = structuredClone([...memory]);
+  const expected = structuredClone(memory);
+  expected.get('schedule-index').trend = [{ day: '2027-01-04', outages: 0, noSpare: 0, costAtRisk: 0 }];
   await tick();
-  assert.deepEqual([...memory], before);
+  assert.deepEqual(memory, expected);
   assert.deepEqual(jira.log, []);
 });
 
@@ -159,15 +160,25 @@ site('CAB 4 · the hourly mirror stops at the same deadline and retries the unco
 // 5. Check the words the agent actually receives, including redaction and
 // alternative causes. The real model is not part of the offline harness.
 test('CAB 5 · the prompt preserves full change lists, four check-window points, explicit consent and selected keys', () => {
-  const prompt = manifest.split('prompt: >')[1].split('conversationStarters:')[0].replace(/\s+/g, ' ');
+  const prompt = manifest.split('prompt: |')[1].split('conversationStarters:')[0].replace(/\s+/g, ' ');
   assert.match(prompt, /quote every change exactly as the action lists it.*ITC-1 \+ ITC-2.*never ITC-2 alone/);
   assert.match(prompt, /all four points.*fits the window.*collisions.*schedule already has.*exact change lists.*planned outage/);
   assert.match(prompt, /confirm explicitly.*moveIds.*whole plan/);
   assert.match(manifest, /moveIds:\s+title: Selected moves\s+type: string\s+required: true/);
   assert.match(prompt, /pass "all" in moveIds.*whole plan/i);
-  assert.match(manifest, /Return all four points including none/);
-  assert.match(manifest, /Quote every change list exactly/);
-  assert.match(manifest, /rovo:mcp:[^]*?tools:\s+- list-collisions\s+- explain-change\s+- check-window\s+- what-if-move\s+- suggest-safe-start\s+- map-health\s+- propose-reslot\s+function:/);
+  assert.match(prompt, /all four points in order, including empty results/);
+  assert.match(prompt, /including hidden placeholders.*Separate alternatives with "or". Never merge them/);
+  assert.match(manifest, /rovo:mcp:[^]*?tools:\s+- list-collisions\s+- explain-change\s+- check-window\s+- what-if-move\s+- suggest-safe-start\s+- map-health\s+- propose-reslot\s+- deployment-gate\s+- find-items\s+function:/);
+});
+
+test('CAB Prep separates a requested time from a re-slot and explains the confirmation card', () => {
+  const prompt = manifest.split('prompt: |')[1].split('conversationStarters:')[0].replace(/\s+/g, ' ');
+  assert.match(prompt, /specific time.*what-if-move first.*safe.*set-change-window.*exact key and start/);
+  assert.match(prompt, /explain why.*suggest-safe-start.*Never use propose-reslot or apply-reslot for a user-chosen time/);
+  assert.match(prompt, /each move exactly as returned \(key, from, to\).*Never describe a move outside the plan/);
+  assert.match(prompt, /confirmedMoves.*each selected key and destination.*even for "all".*confirm again/);
+  assert.match(prompt, /After apply-reslot or set-change-window.*refresh the Last Path board/);
+  assert.match(prompt, /Never offer JSON or plan ids as downloads.*plan id inline at most once/);
 });
 
 const check = (items, t = time(start)) => handlers.actCheckWindow({ configurationItems: items, start: t, durationMinutes: 60 });
@@ -180,7 +191,7 @@ const points = (answer) => {
 site('CAB 5 · the Saturday answer gives the actual Payroll pair separately from the hypothetical SAN collision', async () => {
   await svc.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
   const [fit, risk, existing, planned] = points(await check('san-b', 'Saturday 01:30'));
-  assert.match(fit, /fits inside the Saturday night window, rollback buffer included/);
+  assert.match(fit, /fits inside the Saturday night window, rollback time included/);
   assert.match(risk, /Online store, Payments API, Warehouse scanning.*This work \+ OPS-2/);
   assert.match(existing, /Payroll · OPS-1 \+ OPS-2 ·/);
   assert.doesNotMatch(existing, /Payroll · OPS-2 ·|This work \+|OPS-5/);
@@ -236,10 +247,10 @@ site('CAB 5 · a hand-off outside the buffered check interval contributes no ext
 
 // 6. Assert the rendered strings and the document actually sent to Jira.
 test('CAB 6 · setup explains the map work and the board labels the estimate', () => {
-  const setup = read('src/frontend/setup.jsx');
-  assert.match(setup, /CMDB, Assets or a spreadsheet.*team.*redundancy rules.*k of n.*about an hour.*five most critical services/);
+  const setup = read('src/frontend/setup/serviceMap.jsx');
+  assert.match(setup, /Read it from Assets, import a CSV or JSON file, or build it here[\s\S]*team adds how many members of each group must stay up[\s\S]*about an hour.*five most critical services/);
   assert.doesNotMatch(setup, /Most teams already have this map/);
-  assert.match(read('src/frontend/board.jsx'), /label="estimated cost at risk"/);
+  assert.match(read('src/frontend/board.jsx'), /at risk, at the illustrative rates in your map/);
 });
 
 site('CAB 6 · the created CAB pack states the basis of the cost estimate', async () => {

@@ -4,7 +4,7 @@ import demo from '../../src/engine/demo.js';
 import engine from '../../src/engine/index.js';
 import { importMap, exportCsv } from '../../src/engine/extras.js';
 import { site, handlers, svc, store, memory, jira, now, minute, day, context, item, enable, stored, subject, payload, config as jiraConfig } from '../v3/site.mjs';
-import { buildMap, mapDiff, MAX_OBJECTS } from '../../src/backend/assetsMap.js';
+import { buildMap, mapDiff, summarizeMapChange, MAX_OBJECTS } from '../../src/backend/assetsMap.js';
 import { attr, fakeAssets, selection, recorded } from './assets-fixture.mjs';
 const { ciMatcher } = await import('../../src/backend/fields.js');
 const { kvs } = await import('@forge/kvs');
@@ -268,6 +268,33 @@ site('Assets · local choices are preview-bound, survive renames and stop safely
   await apply(reset);
   assert.deepEqual((await store.getSettings()).assets.config.overrides, []);
   assert.ok(state.calls.every((r) => r.method === 'GET' || (r.method === 'POST' && r.ql && r.path.includes('/object/aql?'))));
+});
+
+site('Assets · with Item type mapped, direct peers need the same nonblank value and object type', async (t) => {
+  const state = fakeAssets(t);
+  const config = { ...selection, itemType: '255' };
+  const [fallback] = (await preview()).suggestions;
+  assert.deepEqual(fallback.items, ['san-b', 'dwh-1']);
+  assert.deepEqual((await preview(config)).suggestions, []);
+  const choice = { id: fallback.id, k: 1 };
+  await assert.rejects(preview({ ...config, overrides: [choice] }), /membership changed/);
+
+  const san = state.rows.find((row) => row.label === 'san-b');
+  const dwh = state.rows.find((row) => row.label === 'dwh-1');
+  const kind = (row) => row.attributes.find((a) => a.objectTypeAttributeId === '255').objectAttributeValues[0];
+  kind(dwh).value = kind(san).value;
+  const [peer] = (await preview(config)).suggestions;
+  assert.deepEqual([peer.id, peer.itemType, peer.items], [fallback.id, kind(san).value, fallback.items]);
+
+  const other = { id: '99', name: 'Other configuration item', objectSchemaId: '7' };
+  state.types.push(other);
+  state.attrs[other.id] = state.attrs['51'];
+  dwh.objectType = other;
+  assert.deepEqual((await preview(config)).suggestions, []);
+  dwh.objectType = san.objectType;
+  kind(dwh).value = kind(san).value = '';
+  assert.deepEqual((await preview(config)).suggestions, []);
+  assert.deepEqual((await preview()).suggestions, [fallback]);
 });
 
 site('Assets · malformed references, cycles, impossible votes and empty services identify the offending keys', async (t) => {
@@ -542,6 +569,44 @@ site('Assets · a late hourly read cannot reconnect a source the admin just disc
   assert.ok((await store.getTopology()).cis.some((c) => c.id === 'pay-db-1'));
 });
 
+site('Assets · only a changed automatic map appears in setup and on the board for 24 hours', async (t, advance) => {
+  const state = fakeAssets(t);
+  await connect();
+  assert.equal((await svc.setup()).settings.assets.lastChange, undefined);
+  assert.equal((await svc.board()).mapChange, undefined);
+  await tick();
+  assert.equal((await svc.board()).mapChange, undefined);
+
+  state.rows.find((row) => row.id === '16').label = 'new-array';
+  advance(60 * minute);
+  const at = Date.now();
+  await tick();
+  const update = (await svc.setup()).settings.assets.lastChange;
+  assert.deepEqual(update, { at, added: ['new-array'], removed: ['san-a'], changed: 3 });
+  assert.deepEqual((await svc.board()).mapChange, update);
+  advance(60 * minute);
+  await tick();
+  assert.deepEqual((await svc.setup()).settings.assets.lastChange, update);
+  advance(day - 60 * minute - 1);
+  assert.deepEqual((await svc.board()).mapChange, update);
+  advance(1);
+  assert.equal((await svc.board()).mapChange, undefined);
+  assert.deepEqual((await svc.setup()).settings.assets.lastChange, update);
+});
+
+test('Assets · the automatic trace bounds item ids and records dependency-only edits', () => {
+  const cis = (prefix) => Array.from({ length: 12 }, (_, i) => ({ id: `${prefix}-${String(i).padStart(2, '0')}` }));
+  const previous = { cis: cis('before'), services: [], groups: [{ id: 'pair', k: 1, of: ['ci:a', 'ci:b'] }] };
+  const next = { ...previous, cis: cis('after'), groups: [{ id: 'pair', k: 2, of: ['ci:b', 'ci:a'] }] };
+  assert.deepEqual(summarizeMapChange(previous, next, now), {
+    at: now,
+    added: cis('after').slice(0, 10).map(({ id }) => id),
+    removed: cis('before').slice(0, 10).map(({ id }) => id),
+    changed: 1,
+  });
+  assert.equal(summarizeMapChange(previous, { ...previous, groups: [{ ...previous.groups[0], of: ['ci:b', 'ci:a'] }] }, now), undefined);
+});
+
 site('Assets · a Jira item matched by key rebinds atomically and a failed publication changes neither map nor change', async (t) => {
   fakeAssets(t);
   const c = item();
@@ -608,9 +673,12 @@ site('Assets · an orphan requires explicit confirmation bound to that preview',
   group.attributes.find((a) => a.objectTypeAttributeId === '258').objectAttributeValues[0].value = '2';
   await tick();
   assert.equal((await store.getTopology()).groups.find((g) => g.id === 'RSM-54').k, 2);
+  const update = (await store.getSettings()).assets.lastChange;
+  assert.deepEqual(update, { at: now, added: [], removed: [], changed: 1 });
   state.rows.find((o) => o.id === '16').label = 'new-label';
   await tick();
   assert.match((await svc.board()).mapWarning, /1 tracked change/);
+  assert.deepEqual((await store.getSettings()).assets.lastChange, update);
   assert.ok((await store.getTopology()).cis.some((c) => c.id === 'san-a'));
 });
 
@@ -626,7 +694,7 @@ site('Editor · same parser, diff, stale draft refusal and zero off-hours round 
   assert.deepEqual(p.diff.cis.added, ['Spare']);
   assert.deepEqual(p.diff.cis.removed, ['Backup']);
   assert.deepEqual(p.diff.cis.changed, []);
-  assert.deepEqual(p.diff.groups.changed, ['Pair']);
+  assert.deepEqual(p.diff.groups.changed, ['Pair (minimum 1 → 2)']);
   assert.deepEqual(p.diff.services.changed, ['Shop']);
   await invoke('importApply', { text, previewHash: p.previewHash });
   await assert.rejects(invoke('importPreview', { text, topologyVersion: 0 }), /changed/);
@@ -659,7 +727,7 @@ test('Map diff · nested references follow changes of group ID, duplicates stay 
   assert.deepEqual(mapDiff(before, after).services, unchanged);
   assert.deepEqual(mapDiff(before, after).groups, unchanged);
   web.k = 2;
-  assert.deepEqual(mapDiff(before, after).groups.changed, ['Web']);
+  assert.deepEqual(mapDiff(before, after).groups.changed, ['Web (minimum 1 → 2)']);
   after.services[0].structure.all.push('ci:y');
   assert.deepEqual(mapDiff(before, after).services.changed, ['Shop']);
   after.groups.push({ id: 'A-4', name: 'Web', k: 1, of: ['ci:x'] });
@@ -676,6 +744,54 @@ test('Map diff · nested references follow changes of group ID, duplicates stay 
   draft.cis[0].assetKey = 'AS-1';
   assert.deepEqual(mapDiff(before, draft).cis.edits, { 'Names changed': 1, 'Assets keys added': 1 });
   assert.equal(mapDiff(draft, before).cis.edits['Assets keys removed'], 1);
+});
+
+test('Map diff · Assets details and item names are separate from changes to dependency paths', () => {
+  const before = { cis: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C', assetKey: 'AS-3' }, { id: 'd', name: 'D' }],
+    groups: [{ id: 'g', name: 'Pair', k: 1, of: ['ci:a', 'ci:b'] }],
+    services: [{ id: 's', name: 'Shop', structure: { all: ['grp:g', 'ci:d'] } }] };
+  const after = structuredClone(before);
+  after.cis[0].assetKey = 'AS-1';
+  after.cis[1].assetKey = 'AS-2';
+  after.cis[2].dc = 'DC2';
+  after.cis[3].name = 'Renamed';
+  after.groups[0].id = 'AS-5';
+  after.groups[0].of = ['ci:a', 'ci:c'];
+  after.services[0].structure.all = ['ci:d', 'grp:AS-5'];
+  const diff = mapDiff(before, after, { config: { location: '256' } });
+  assert.deepEqual(diff.services.changed, []);
+  assert.deepEqual(diff.groups.changed, ['Pair']);
+  assert.deepEqual(diff.cis.changed, ['B', 'C', 'Renamed']);
+  assert.deepEqual(diff.cis.topology, { added: [], removed: [], changed: ['B', 'C'] });
+  assert.equal(diff.cis.linked, 1);
+  assert.equal(diff.cis.detailsUpdated, 0);
+  after.groups[0].of = ['ci:b', 'ci:a'];
+  const details = mapDiff(before, after, { config: { location: '256' } }).cis;
+  assert.deepEqual(details.topology.changed, []);
+  assert.deepEqual(details.changed, ['Renamed']);
+  assert.equal(details.linked, 2);
+  assert.equal(details.detailsUpdated, 1);
+});
+
+test('Map diff · changed service and parent group links show the items reached through named groups', () => {
+  const before = {
+    cis: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    groups: [{ id: 'ga', name: 'A path', k: 1, of: ['ci:a'] }, { id: 'gb', name: 'B path', k: 1, of: ['ci:b'] },
+      { id: 'gc', name: 'C path', k: 1, of: ['ci:c'] }, { id: 'parent', k: 1, of: ['grp:ga'] }],
+    services: [{ id: 's', structure: { all: ['grp:parent'] } }],
+  };
+  const after = structuredClone(before);
+  after.groups[0].id = 'AS-1';
+  after.groups[3].of = ['grp:AS-1'];
+  const items = () => mapDiff(before, after, {}).cis.topology.changed;
+  assert.deepEqual(items(), []);
+  after.services[0].structure.all.push('grp:gc');
+  assert.deepEqual(items(), ['c']);
+  after.services[0].structure.all.shift();
+  assert.deepEqual(items(), ['a', 'c']);
+  after.services[0].structure.all = ['grp:parent'];
+  after.groups[3].of = ['grp:gb'];
+  assert.deepEqual(items(), ['a', 'b']);
 });
 
 site('Map preview · equal counts with different participants are flagged without disclosing keys or changing Jira', async () => {

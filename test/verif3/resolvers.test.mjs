@@ -134,7 +134,7 @@ inFakeSite('X5: when the plan counts a no-spare period inside its outage, the pl
   assert.deepEqual([totals.collisions, windows[0].totals.exposures, totals.exposures], [1, 1, 1]);
   assert.equal(windows[0].exposures[0].services[0].minutes, 45);
   assert.deepEqual([plan.before.collisions, plan.before.exposures], [1, 0]);
-  assert.match(boardSource, /The plan counts a period with no spare that leads straight into an outage as part of that outage/);
+  assert.match(boardSource, /A period with no spare that leads straight into an outage counts as part of that outage here/);
   assert.match(boardSource, /boardExposures=\{t\.exposures\}/);
 });
 
@@ -171,13 +171,13 @@ inFakeSite('X9: upcoming changes come first and the timeline does not call finis
   assert.deepEqual([data.totals.changes, data.totals.safe], [2, 0]);
   assert.ok(data.changes.slice(0, 30).every((c) => c.status === 'done'));
   assert.deepEqual(data.changes.slice(30).map((c) => c.status), ['red', 'red']);
-  assert.match(boardSource, /Upcoming tracked changes/);
+  assert.match(boardSource, /label="Upcoming changes"/);
   assert.match(boardSource, /\.\.\.data\.changes\.filter\(\(c\) => c\.status !== 'done'\), \.\.\.\(showDone \? finished : \[\]\)/);
-  const timeline = sourceBetween(partsSource, '  const keep = (r)', '  const toggle =');
+  const timeline = sourceBetween(partsSource, '  const risky = (r)', '  const toggle =');
   const label = partsSource.match(/`Show all changes \(\$\{hidden\} hidden\)`/)?.[0];
   assert.ok(label);
   const text = runInNewContext(`${timeline}\n${label}`, {
-    all: false, highlight: [], t: data.windows[0].timeline, plural: (n, noun) => `${n} ${noun}s`,
+    choice: null, highlight: [], t: data.windows[0].timeline, plural: (n, noun) => `${n} ${noun}s`,
   });
   assert.equal(text, 'Show all changes (30 hidden)');
 });

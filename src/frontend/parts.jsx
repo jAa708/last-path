@@ -1,10 +1,35 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Box, Button, Icon, Inline, Link, SectionMessage, SectionMessageAction, Spinner, Stack, Text, xcss,
+  Box, Button, Icon, Inline, Link, SectionMessage, SectionMessageAction, Spinner, Stack, Text, TextArea, Textfield, xcss,
 } from '@forge/react';
 import { rovo } from '@forge/bridge';
 import { batchName } from './forms';
 import { plural } from './api';
+
+// ---------------------------------------------------------------- typing
+// UI Kit sends every keystroke to the app and back. A field tied to that round trip drops letters when
+// somebody types fast, so the browser keeps the text and the field is rebuilt only when the app itself
+// changes the value (a reset, a loaded file, an example).
+// DynamicTable calls a cell's component as a plain function, so the one used in cells must not use hooks.
+// Jira puts a margin between two neighbouring paragraphs. In its own box each line keeps the Stack's spacing.
+export const Small = ({ children }) => <Box><Text size="small" color="color.text.subtle">{children}</Text></Box>;
+
+export function TypedField(props) {
+  return <TypedInput {...props} />;
+}
+
+function TypedInput({ value, onChange, isLong = false, ...rest }) {
+  const text = String(value ?? '');
+  const field = useRef({ typed: text, start: text, version: 0 });
+  if (field.current.typed !== text) field.current = { typed: text, start: text, version: field.current.version + 1 };
+  const type = (e) => {
+    field.current.typed = String(e.target.value ?? '');
+    onChange(e);
+  };
+  return isLong
+    ? <TextArea key={field.current.version} {...rest} defaultValue={field.current.start} onChange={type} />
+    : <Textfield key={field.current.version} {...rest} defaultValue={field.current.start} onChange={type} />;
+}
 
 // ---------------------------------------------------------------- shared states
 const loadingBox = xcss({ paddingBlock: 'space.600' });
@@ -105,17 +130,41 @@ function Element({ el }) {
 
 // One service as a reliability block diagram: only the parts touched by the changes are drawn; healthy dependencies
 // are listed in one line (left out in compact mode).
+function drawnElements(d, compact) {
+  // The group that fails is the answer, so it comes first.
+  const rank = { down: 0, lastPath: 1 };
+  const hot = d.elements.filter(touched).sort((a, b) => (rank[a.state] ?? 2) - (rank[b.state] ?? 2));
+  // A narrow card shows only what fails. The board draws the whole path.
+  const failing = hot.filter((e) => e.state === 'down');
+  return compact && !d.up && failing.length > 0 ? failing : hot;
+}
+
+// In a narrow card, services that go down for the same reason share one drawing.
+export function sharedDiagrams(list) {
+  const shared = new Map();
+  for (const d of list) {
+    const key = JSON.stringify([!!d.up, d.at, drawnElements(d, true)]);
+    if (shared.has(key)) shared.get(key).names.push(d.name);
+    else shared.set(key, { ...d, names: [d.name] });
+  }
+  return [...shared.values()].map(({ names, ...d }) => ({
+    ...d, many: names.length > 1, name: names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0],
+  }));
+}
+
 export function ServiceDiagram({ d, compact }) {
-  const hot = d.elements.filter(touched);
+  const drawn = drawnElements(d, compact);
   const calm = d.elements.filter((e) => !touched(e));
+  const brief = compact && !d.up && drawn.every((e) => e.state === 'down') && drawn.length > 0;
+  const verb = d.up ? (d.many ? ' stay up' : ' stays up') : d.many ? ' go down' : ' goes down';
   return (
     <Stack space="space.100">
-      <Rich><Text as="strong">{d.name}</Text>{`${d.up ? ' stays up' : ' goes down'}${d.at ? ` (as of ${d.at})` : ''}. It needs every one of these:`}</Rich>
+      <Rich>{d.scenario ? 'In this scenario, ' : ''}<Text as="strong">{d.name}</Text>{`${verb}${d.at ? ` (as of ${d.at})` : ''}. ${brief ? (drawn.length === 1 ? 'This is what fails:' : 'These fail:') : `${d.many ? 'They need' : 'It needs'} every one of these:`}`}</Rich>
       <Stack space="space.075">
-        {hot.map((el, i) => <Element key={`${el.id}-${i}`} el={el} />)}
+        {drawn.map((el, i) => <Element key={`${el.id}-${i}`} el={el} />)}
       </Stack>
       {calm.length && !compact ? (
-        <Text size="small" color="color.text.subtle">{`Also needs, all up at that moment: ${calm.map((e) => (e.kind === 'ci' ? e.label : `${e.name} (${Math.max(0, e.upCount)}/${e.n})`)).join(', ')}.`}</Text>
+        <Text size="small" color="color.text.subtle">{`Also needs, all up at that moment: ${calm.map((e) => (e.kind === 'ci' ? e.label : `${e.name} (${Math.max(0, e.upCount)} of ${e.n} up)`)).join(', ')}.`}</Text>
       ) : null}
     </Stack>
   );
@@ -125,7 +174,7 @@ export function Diagrams({ list, compact }) {
   if (!list || !list.length) return null;
   return (
     <Stack space="space.150">
-      {list.map((d) => <ServiceDiagram key={d.id} d={d} compact={compact} />)}
+      {(compact ? sharedDiagrams(list) : list).map((d) => <ServiceDiagram key={d.id} d={d} compact={compact} />)}
     </Stack>
   );
 }
@@ -134,7 +183,7 @@ export function Diagrams({ list, compact }) {
 const track = xcss({ width: '100%', backgroundColor: 'color.background.neutral', borderRadius: 'radius.small' });
 export const BAR = {
   red: 'color.background.danger.bold',
-  booked: 'color.background.accent.blue.subtle',
+  booked: 'color.background.accent.blue.subtler',
   amber: 'color.background.warning.bold',
   planned: 'color.background.discovery.bold',
   green: 'color.background.success.bold',
@@ -152,10 +201,10 @@ const SWATCH = {
   buffer: swatch(BUFFER), freeze: swatch(BAND.freeze), unchecked: swatch(BAR.unchecked), done: swatch(BAR.done),
 };
 
-function Lane({ name, parts, strong }) {
+function Lane({ name, parts, strong, link }) {
   return (
     <Inline space="space.100" alignBlock="center">
-      <Box xcss={label}><Text size="small" maxLines={1} weight={strong ? 'bold' : undefined}>{name}</Text></Box>
+      <Box xcss={label}><Text size="small" maxLines={1} weight={strong ? 'bold' : undefined}>{link ? <Link href={`/browse/${link}`}>{link}</Link> : null}{link ? name.slice(link.length) : name}</Text></Box>
       <Box xcss={lane}>
         <Box xcss={track}>
           <Inline space="space.0">
@@ -184,9 +233,11 @@ function Axis({ ticks }) {
   );
 }
 
-function Legend({ bands, unchecked, done, booked }) {
-  const items = [['red', 'Outage'], ['amber', 'No redundancy left'], ['planned', 'Planned outage'], ['green', 'Safe'], ['buffer', 'Rollback buffer']];
-  if (booked || bands.booked) items.push(['booked', 'Booked · time not fixed']);
+function Legend({ bands, statuses = [], buffer, unchecked, done, booked }) {
+  // Name only what this window draws.
+  const items = [['red', 'Outage'], ['amber', 'No redundancy left'], ['planned', 'Planned outage'], ['green', 'Safe']].filter(([k]) => statuses.includes(k));
+  if (booked || bands.booked) items.push(['booked', 'Exact time not set']);
+  if (buffer) items.push(['buffer', 'Rollback time']);
   if (unchecked) items.push(['unchecked', 'Not checked']);
   if (done) items.push(['done', 'Done']);
   if (bands.freeze) items.push(['freeze', 'Freeze']);
@@ -210,13 +261,17 @@ const rowName = (r, names) => {
 // backend already normalised to the window. `names` maps a key to its summary; `highlight` lists keys to draw even
 // when safe (the changes just moved by a re-slot).
 export function Timeline({ t, names = {}, highlight = [] }) {
-  const [all, setAll] = useState(false);
+  const [choice, setChoice] = useState(null);
   if (!t || !t.rows || !t.rows.length) return null;
-  const keep = (r) => (r.status && r.status !== 'green' && r.status !== 'done') || (r.key && highlight.includes(r.key));
+  const risky = (r) => r.status && r.status !== 'green' && r.status !== 'done';
+  const keep = (r) => risky(r) || (r.key && highlight.includes(r.key));
+  // A window where nothing is at risk draws its safe changes, also right after new times were applied: that is the
+  // picture people came to see. The reader's own choice wins.
+  const all = choice ?? (t.rows.length <= 30 && !t.rows.some(risky) && t.rows.some((r) => r.status === 'green'));
   const shown = (all ? t.rows : t.rows.filter(keep)).slice().sort((a, b) => a.leftPct - b.leftPct);
   const hidden = t.rows.length - shown.length;
   const toggle = hidden > 0 || all
-    ? <Button appearance="subtle" onClick={() => setAll(!all)}>{all ? 'Show only changes at risk' : `Show all changes (${hidden} hidden)`}</Button>
+    ? <Button appearance="subtle" onClick={() => setChoice(!all)}>{all ? 'Show only changes at risk' : `Show all changes (${hidden} hidden)`}</Button>
     : null;
   // A window with nothing at risk: no empty axis, one line and the toggle.
   if (!shown.length) return toggle ? <Inline>{toggle}</Inline> : null;
@@ -237,7 +292,7 @@ export function Timeline({ t, names = {}, highlight = [] }) {
     }
     return parts;
   };
-  const NAMES = { collision: 'Outage', booked: 'Possible overlap', exposure: 'No redundancy left', alone: 'Planned outage', freeze: 'Freeze' };
+  const NAMES = { collision: 'Outage', booked: 'Exact time not set', exposure: 'No redundancy left', alone: 'Planned outage', freeze: 'Freeze' };
   const booked = (r) => r.unfixed && r.status !== 'done' && r.status !== 'unchecked';
   return (
     <Stack space="space.075">
@@ -249,11 +304,12 @@ export function Timeline({ t, names = {}, highlight = [] }) {
         <Lane
           key={`${r.key}-${r.leftPct}-${i}`}
           name={rowName(r, names)}
+          link={r.key && !['hidden', 'unnamed'].includes(r.key) ? r.key : null}
           parts={[{ pct: r.leftPct }, { pct: r.widthPct, bg: booked(r) ? BAR.booked : BAR[r.status] || BAR.unchecked }, ...(r.bufferPct ? [{ pct: r.bufferPct, bg: BUFFER }] : [])]}
         />
       ))}
       <Inline space="space.200" alignBlock="center" spread="space-between" shouldWrap>
-        <Legend bands={bandLanes} booked={shown.some(booked)} unchecked={shown.some((r) => r.status === 'unchecked')} done={shown.some((r) => r.status === 'done')} />
+        <Legend bands={bandLanes} statuses={[...new Set([...shown.filter((r) => !booked(r)).map((r) => r.status), ...(bandLanes.collision ? ['red'] : []), ...(bandLanes.exposure ? ['amber'] : []), ...(bandLanes.alone ? ['planned'] : [])])]} buffer={shown.some((r) => r.bufferPct)} booked={shown.some(booked)} unchecked={shown.some((r) => r.status === 'unchecked')} done={shown.some((r) => r.status === 'done')} />
         {toggle}
       </Inline>
     </Stack>

@@ -1,0 +1,131 @@
+/* The path view: a signalman's track plan for services. Colours and type come from Jira's own theme tokens, with
+   light fallbacks. Two lines = a spare, one line = the last path, a broken line = nothing left. */
+:root {
+  --ink: var(--ds-text, #292a2e);
+  --soft: var(--ds-text-subtle, #505258);
+  --faint: var(--ds-text-subtlest, #6b6e76);
+  --line: var(--ds-border, #0b120e24);
+  --rail: var(--ds-icon-subtle, #505258);
+  --idle: var(--ds-background-accent-gray-subtler, #dddee1);
+  --shut: var(--ds-border-bold, #7d818a);
+  --paper: var(--ds-surface, #ffffff);
+  --wash: var(--ds-surface-sunken, #f8f8f8);
+  --pick: var(--ds-background-selected, #e9f2fe);
+  --pick-ink: var(--ds-text-selected, #1868db);
+  --cut: var(--ds-icon-danger, #c9372c);
+  --cut-wash: var(--ds-background-danger, #ffeceb);
+  --cut-ink: var(--ds-text-danger, #ae2e24);
+  --last: var(--ds-icon-warning, #e06c00);
+  --last-wash: var(--ds-background-warning, #fff5db);
+  --last-ink: var(--ds-text-warning, #9e4c00);
+  --plan: var(--ds-icon-discovery, #af59e1);
+  --plan-wash: var(--ds-background-discovery, #f8eefe);
+  --plan-ink: var(--ds-text-discovery, #803fa5);
+  --go: var(--ds-icon-success, #6a9a23);
+  --go-ink: var(--ds-text-success, #4c6b1f);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body { color: var(--ink); font: 400 14px/20px "Atlassian Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, "Helvetica Neue", sans-serif; }
+button { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+.view { border: 1px solid var(--line); border-radius: 8px; background: var(--paper); overflow: hidden; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 12px 16px 8px; }
+.tabs, .tools, .choice { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tab { border: 0; border-radius: 6px; background: none; padding: 6px 10px; color: var(--soft); cursor: pointer; }
+.tab:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
+.tab[aria-selected="true"] { background: var(--pick); color: var(--pick-ink); font-weight: 600; }
+.tab i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; background: var(--idle); vertical-align: 1px; }
+.tab i.down, .tab i.maybe { background: var(--cut); }
+.tab i.spare { background: var(--last); }
+.tab i.planned { background: var(--plan); }
+.act { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 6px; background: none; padding: 5px 12px; font-weight: 500; cursor: pointer; }
+.act:hover { background: var(--ds-background-neutral-subtle-hovered, #0515240f); }
+.act svg { width: 12px; height: 12px; fill: currentColor; }
+.calm { display: inline-flex; gap: 6px; align-items: center; padding: 5px 8px; color: var(--go-ink); font-weight: 600; }
+.calm svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.choice { border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
+.choice .tab { padding: 4px 10px; }
+:focus-visible { outline: 2px solid var(--ds-border-focused, #4688ec); outline-offset: 2px; }
+
+/* The night: one row per service, the hour runs left to right. */
+.night { position: relative; padding: 0 16px 4px; user-select: none; -webkit-user-select: none; }
+.night svg { display: block; width: 100%; touch-action: pan-y; }
+.night .hit { cursor: ew-resize; }
+.night .row { cursor: pointer; }
+.night .row rect.back { fill: transparent; }
+.night .row:hover rect.back { fill: var(--wash); }
+.night .row.on rect.back { fill: var(--pick); }
+.night text { fill: var(--ink); font-size: 13px; }
+.night text.hour { fill: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.night .on text.name { font-weight: 600; fill: var(--pick-ink); }
+.night text.note { font-size: 11.5px; font-weight: 600; }
+.night line.grid { stroke: var(--line); }
+.rail { stroke: var(--rail); stroke-width: 1.75; fill: none; }
+.rail.spare { stroke: var(--last); stroke-width: 4; }
+.rail.maybe { stroke: var(--cut); stroke-width: 4; stroke-dasharray: 9 6; }
+.gap { fill: var(--cut-wash); }
+.gap.planned { fill: var(--plan-wash); }
+.stop { stroke: var(--cut); stroke-width: 3; stroke-linecap: round; }
+.stop.planned { stroke: var(--plan); }
+.note.down { fill: var(--cut-ink) !important; }
+.note.planned { fill: var(--plan-ink) !important; }
+.cursor { stroke: var(--ink); stroke-width: 1.5; }
+.pill { fill: var(--ink); }
+text.clock { fill: var(--paper) !important; font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px !important; }
+.scrub { position: absolute; opacity: 0; pointer-events: none; height: 1px; width: 1px; }
+.scrub:focus-visible + svg .pill { stroke: var(--ds-border-focused, #4688ec); stroke-width: 3; }
+
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; padding: 4px 16px 10px; }
+.more { border: 0; border-radius: 6px; background: none; padding: 4px 8px; color: var(--ds-link, #1868db); font-size: 13px; cursor: pointer; }
+.more:hover { text-decoration: underline; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--soft); font-size: 12px; line-height: 16px; }
+.key span { display: inline-flex; gap: 6px; align-items: center; }
+.key svg { width: 26px; height: 12px; }
+
+/* The track plan of one service at one moment. */
+.plan { border-top: 1px solid var(--line); padding: 16px 16px 12px; background: var(--wash); }
+.say { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0 0 4px; }
+.say h3 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 650; letter-spacing: -0.005em; }
+.say .when { color: var(--soft); font-variant-numeric: tabular-nums; }
+.say.down h3, .say.maybe h3 { color: var(--cut-ink); }
+.say.spare h3 { color: var(--last-ink); }
+.say.planned h3 { color: var(--plan-ink); }
+.why { margin: 0 0 6px; max-width: 120ch; }
+.track { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
+.track svg { display: block; }
+.track text { fill: var(--ink); font-size: 12.5px; }
+.track text.gate { font-weight: 600; }
+.track text.need { fill: var(--faint); font-size: 12px; }
+.track .cut text.gate, .track .cut text.need { fill: var(--cut-ink); }
+.track .last text.gate, .track .last text.need { fill: var(--last-ink); }
+.track .plangate text.gate, .track .plangate text.need { fill: var(--plan-ink); }
+.track .maygate text.need { fill: var(--cut-ink); }
+.track text.end { font-weight: 600; font-size: 13px; }
+.way { fill: none; stroke: var(--rail); stroke-width: 3; stroke-linecap: round; }
+.way.idle { stroke: var(--idle); }
+.way.last { stroke: var(--last); stroke-width: 5; }
+.way.closed { stroke: var(--shut); stroke-width: 2; stroke-dasharray: 1 7; }
+.way.may { stroke: var(--cut); stroke-dasharray: 9 7; }
+.dot { fill: var(--pick-ink); stroke: var(--wash); stroke-width: 1.5; }
+.dot.lost { fill: var(--cut); }
+.knot { fill: var(--wash); stroke: var(--rail); stroke-width: 2.5; }
+.knot.idle { stroke: var(--idle); }
+.sign rect { fill: var(--paper); stroke: var(--shut); }
+.sign text { fill: var(--soft); font-weight: 600; font-size: 12px; }
+.sign.hot rect, .sign.may rect { fill: var(--cut-wash); stroke: var(--cut); }
+.sign.hot text, .sign.may text { fill: var(--cut-ink); }
+.sign.may rect { stroke-dasharray: 4 3; }
+.sign.planned rect { fill: var(--plan-wash); stroke: var(--plan); }
+.sign.planned text { fill: var(--plan-ink); }
+.sign a { cursor: pointer; }
+.sign a:hover text { text-decoration: underline; }
+.station { fill: var(--go); }
+.station.off { fill: var(--wash); stroke: var(--cut); stroke-width: 3; }
+.station.off.planned { stroke: var(--plan); }
+.station.off.maybe { stroke-dasharray: 5 4; }
+.station.warn { fill: var(--last); }
+.cross { stroke: var(--cut); stroke-width: 3; stroke-linecap: round; }
+.cross.planned { stroke: var(--plan); }
+.empty { padding: 24px 16px; color: var(--soft); }

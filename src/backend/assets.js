@@ -279,7 +279,7 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
     for (const field of TEXT_FIELDS) {
       if (missingText[field]) warnings.push(`${fieldLabels[field]} · ${missingText[field]} blank in Assets.`);
     }
-    const built = buildMap([...nodes.values()], config.overrides, deadline);
+    const built = buildMap([...nodes.values()], config.overrides, deadline, !!config.itemType);
     if (Date.now() >= deadline) throw late();
     const notRead = Object.entries(fieldLabels).filter(([field]) => !config[field]).map(([, label]) => label);
     for (const field of TEXT_FIELDS) {

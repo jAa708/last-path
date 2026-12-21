@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import * as jira from './jira.js';
 import { parseTime } from './time.js';
-import { parseWork, replaceWork, reservedPrefix, sameWork, workFields, workLabels } from './work.js';
+import { isWorkLabel, parseWork, replaceWork, reservedPrefix, sameWork, workFields, workLabels } from './work.js';
 import { literals } from './jql.js';
 
 const lower = (s) => String(s ?? '').trim().toLowerCase();
@@ -132,6 +132,10 @@ export const fieldNames = (source) => ({
 // The pin always lives in Jira's system labels, even with a custom CI field.
 export const isRolling = (labels, n = Number.MAX_SAFE_INTEGER) => parseWork(labels, n).rolling;
 export const isPinned = (labels) => Array.isArray(labels) && labels.some((label) => lower(label) === PIN);
+export function applyEditorLabels(current, rules, pinned) {
+  const labels = current.filter((label) => !isWorkLabel(label) && (pinned === undefined || lower(label) !== PIN));
+  return [...labels, ...rules, ...(pinned === true ? [PIN] : [])];
+}
 export const searchPinnedMessage = 'Pinned: Last Path will not move it (matches the keep-in-place search)';
 export const pinnedMessage = 'Pinned: Last Path will not move it';
 export const assetField = (s) => s.ciField.kind === 'assets' ? s.ciField.id : undefined;
@@ -322,7 +326,8 @@ export function parseIssue(issue, source, matcher, settings, prior) {
   const items = matcher.parse(f[source.ciField.id], source, undefined, assetRefs);
   const servicesOnly = !items.cis.length && !items.unknown.length && affectedValues(f, source).length > 0;
   const work = historical ? workFields(prior) : parseWork(labels, items.cis.length + items.unknown.length, start, end);
-  return { version, pinned, ...work, key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
+  return { version, pinned, ...work, ...(Array.isArray(f.labels) ? { labelRules: labels } : {}),
+    key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
     end: Number.isFinite(end) ? end : null, ...items, ...(servicesOnly ? { servicesOnly } : {}),
     ...(assetRefs.length ? { assetRefs } : {}), ...(problem ? { problem } : {}) };
 }
@@ -439,7 +444,7 @@ export function matchesRow(before, previous) {
 
 export async function writeIssue(source, row, topology, {
   deadline, readBy = deadline, confirmBy = deadline, previous, missing, settings = {}, demo = false, datesOnly = false, guard,
-  demoDowntimeMin, expectedKey,
+  demoDowntimeMin, expectedKey, editorLabels,
 } = {}) {
   // Include Jira's update time for the two direct reads only. A site
   // rule can inspect fields outside the mapped set. Keep this out of
@@ -489,6 +494,16 @@ export async function writeIssue(source, row, topology, {
     fields[ci.id] = demo && ci.kind === 'text' ? row.cis.join(', ') : ciValue(source, row, current.fields[ci.id], meta, matcher);
   }
   const labelEdits = [];
+  if (editorLabels) {
+    const labels = current.fields.labels;
+    if (!Array.isArray(labels)) throw new Error('Jira did not return the labels. Check the work item again.');
+    const requested = applyEditorLabels(fields.labels ?? labels, editorLabels.rules, editorLabels.pinned);
+    if (fields.labels) fields.labels = requested;
+    else {
+      labelEdits.push(...labels.filter((label) => !requested.includes(label)).map((remove) => ({ remove })));
+      labelEdits.push(...requested.filter((label) => !labels.includes(label)).map((add) => ({ add })));
+    }
+  }
   // A full demo reset owns this marker, a week rollover does not.
   // Jira accepts either a replacement or incremental edits on Labels.
   const reset = demo && !datesOnly;
@@ -534,6 +549,8 @@ export async function writeIssue(source, row, topology, {
     if (!parsed || parsed.problem || parsed.start !== row.start || parsed.end !== row.end ||
         !sameItems(parsed.cis, assetField(source) || (datesOnly && !demo) ? before.cis : row.cis) ||
         (!demo && before.unknown.some((v) => !parsed.unknown.includes(v)))) return;
+    if (editorLabels && (!parsed.labelRules || !sameItems(parsed.labelRules, editorLabels.rules) ||
+        (editorLabels.pinned !== undefined && parsed.pinned !== editorLabels.pinned))) return;
     return rowFrom(row.id, parsed, row);
   };
   const pending = (e) => Object.assign(e, { ambiguous: true, writePending: true, confirm });
@@ -543,6 +560,7 @@ export async function writeIssue(source, row, topology, {
   catch (e) {
     if (jira.uncertainWrite(e)) throw pending(e);
     if (markMoved && e.body?.errors?.labels) throw new Error('Jira refused the last-path-moved label. Check that Labels is editable before trying again.');
+    if (editorLabels && e.body?.errors?.labels) throw new Error('Jira could not update the work settings. Check that Labels is editable on this work item.');
     const field = chosen.find((d) => e.body?.errors?.[d.id]);
     if (field) {
       const message = String(e.body.errors[field.id]);

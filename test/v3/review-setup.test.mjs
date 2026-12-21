@@ -189,7 +189,7 @@ site('F12 · shared long IDs stay bounded in both setup replies and omitted deta
   assert.equal(health.data.shortened, true);
   assert.equal(setup.data.spofOmitted + setup.data.spof.length, 100);
   assert.ok(setup.data.spofOmitted > 0);
-  const render = await mount('setup', 'MapHealth', { health: health.data });
+  const render = await mount('setup/serviceMap', 'MapHealth', { health: health.data });
   assert.match(render().text, /Some health findings are omitted/);
 });
 

@@ -18,7 +18,7 @@ test('the judge tour uses the shipped schedule, off-hours rate and exact times',
     windows: demo.windows(saturday), bufferMin: 30, now: saturday - 86400000, timeZone: 'America/Bogota' };
   const result = analyze(input);
   const plan = proposeReslot(input);
-  const lead = guide.split('## Start with Assets')[0];
+  const lead = guide.split('## What you can do with it')[0];
   const counts = [result.totals.collisions, plan.after.collisions];
   // Accept the two explicit release markers or the exact figures once published.
   // A mixture of old text and new results must fail.
@@ -31,7 +31,7 @@ test('the judge tour uses the shipped schedule, off-hours rate and exact times',
   assert.equal(after.totals.collisions, plan.after.collisions);
   assert.deepEqual(after.alone.flatMap((e) => e.services.map((s) => s.name)), ['Reporting']);
   const tour = guide.split('## Try it')[1].split('## Use it')[0];
-  assert.match(tour, /Load demo.*Payroll.*Outage check.*Plan re-slot.*Set an exact time.*SSO.*rollback.*Apply.*Reset demo.*Remove demo/);
+  assert.match(tour, /Load demo.*Payroll.*Outage check.*Find safe times for 3 outages.*Set an exact time.*SSO.*rollback.*Apply.*Reset demo.*Remove demo/);
   assert.ok(result.collisions.some((c) => c.services.some((s) => s.name === 'Payroll')));
   const clock = (t) => new Date(t - saturday).toISOString().slice(11, 16);
   const reboots = input.changes.filter((c) => c.downtimeMin);
@@ -104,7 +104,7 @@ test('the two evidence lines compare both cohorts at the same setting and distin
 });
 
 test('the onboarding, changelog and privacy policy describe the same update', () => {
-  assert.match(guide, /docs\/assets-starter-schema.md.*same object type.*every item.*2,000 objects.*hourly refresh.*Affected services.*Not checked/);
+  assert.match(guide, /same type.*every item.*docs\/assets-starter-schema.md.*2,000 objects.*hourly refresh.*Affected services.*Not checked/);
   assert.match(guide, /docs\/mcp.md.*skills\/last-path-cab\/SKILL.md.*cannot edit Jira/);
   const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
   assert.match(changelog, /Forge production versions.*count deployments[\s\S]*?major number.*scopes\./);

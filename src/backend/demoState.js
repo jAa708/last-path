@@ -432,7 +432,7 @@ export async function seed({ projectKey, tz, confirmReplace, recoverMissing, can
     if (!perm.CREATE_ISSUES || !perm.BROWSE_PROJECTS) throw new Error(`You need permission to create work items in ${projectKey}.`);
   }
   const result = await store.withClaim('demo-operation', async () => {
-    const { settings, topology, changes, windows, rolling, revision } = await store.readState();
+    const { settings, topology, changes, windows, rolling, revision, seenEpoch } = await store.readState();
     if (rolling || settings.removal) throw new Error('Finish the update in Last Path setup before loading the demo.');
     if (settings.seeded) return { alreadySeeded: true, projectKey: settings.projectKey, count: (settings.demoIds || []).length };
     const previous = settings.pendingDemo;
@@ -487,6 +487,7 @@ export async function seed({ projectKey, tz, confirmReplace, recoverMissing, can
       await store.stageDemo(topology, demo.topology(), rows);
       await store.commitMap(undefined, next, demoWindows(sat, zone));
     }, { maintenance: true });
+    await store.discardSeen(seenEpoch);
     return { alreadySeeded: false, projectKey, count: rows.length, issueType: pending.issueType, adopted: rows.length - missing.length, retained, priorityIds: ids };
   });
   const { priorityIds, ...response } = result;
@@ -549,7 +550,7 @@ export async function resetDemo({ confirmDrops } = {}) {
   const deadline = Date.now() + 20_000;
   await requireAdmin();
   const result = await store.withClaim('demo-operation', async () => {
-    const { settings, changes, revision } = await store.readState({ allowReset: true });
+    const { settings, changes, revision, seenEpoch } = await store.readState({ allowReset: true });
     if (!settings.seeded) throw new Error('Load the demo first.');
     const { resetting, ...prior } = settings;
     const membership = resetting || resetMembership(prior, changes);
@@ -577,6 +578,7 @@ export async function resetDemo({ confirmDrops } = {}) {
       await store.checkRevision(revision);
       await store.publish(target, op.drop, local, { topology: map, windows, missing: unreadable.filter((id) => rows.some((c) => c.id === id)) });
     }, { resumeReset: true });
+    await store.discardSeen(seenEpoch);
     let labelFailures = 0;
     if (!source) {
       const restore = new Map(declarations(next).map((entry) => [entry.id, entry]));
@@ -675,7 +677,7 @@ export async function removeDemo({ deleteIssues }) {
   const jiraDeadline = deadline - 1000;
   await requireAdmin();
   return store.withClaim('demo-operation', async () => {
-    const { settings, changes, rolling, revision, topology, windows } = await store.readState({ allowReset: true });
+    const { settings, changes, rolling, revision, topology, windows, seenEpoch } = await store.readState({ allowReset: true });
     if (rolling) throw new Error('The demo week is updating. Refresh in a moment.');
     if (settings.pendingDemo?.inFlight?.length && deleteIssues !== false) {
       throw new Error('Click Load demo to check the last request or cancel the pending load before deleting work items.');
@@ -729,6 +731,7 @@ export async function removeDemo({ deleteIssues }) {
       op.unconfirmed = op.started.length + (op.abandoned || 0);
       await store.setSettings({ ...clean, removal: op });
     };
+    const clearing = !op.cleared;
     await store.withWriter(async () => {
       await store.checkRevision(revision);
       await save();
@@ -742,6 +745,7 @@ export async function removeDemo({ deleteIssues }) {
           previous ? team.windows : keepMap ? windows : null);
       }
     }, { maintenance: true, resumeReset: true });
+    if (clearing) await store.discardSeen(seenEpoch);
 
     // Rotate each attempted batch before dispatch. Even a request that consumes the entire
     // time allowance leaves the next invoker able to reach other items. Only send a second

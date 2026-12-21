@@ -4,7 +4,8 @@
 // property current never rewrites a change record (a stale copy could otherwise undo someone's edit).
 // Plans live under plan:<id> with a one-hour TTL; locks use FAIL_IF_EXISTS keys with a TTL.
 import { kvs, WhereConditions } from '@forge/kvs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { upsertTrend } from './trend.js';
 
 const KEYS = { topology: 'topology', windows: 'windows', settings: 'settings' };
 const CHANGE_PREFIX = 'chg:';
@@ -99,6 +100,41 @@ async function batchDeleteChecked(keys, checkTime) {
 // https://developer.atlassian.com/platform/forge/storage-reference/kvs/#data-consistency
 const schedule = async () => await kvs.get(SCHEDULE) || { revision: 0, ids: [] };
 export const getRevision = async () => (await schedule()).revision;
+
+// One private read per signed-in board. The epoch switches in the same
+// transaction as the demo schedule. A late board write or a lagging prefix
+// query cannot bring a previous schedule's news back into view.
+const seenKey = (epoch, accountId) => 'seen:' + epoch + ':' + createHash('sha256').update(accountId).digest('hex');
+export const getSeen = (epoch, accountId) => kvs.get(seenKey(epoch, accountId));
+export async function saveSeen(epoch, accountId, snapshot, { first = false, remainingSeconds } = {}) {
+  const ttl = remainingSeconds === undefined ? { value: 60, unit: 'DAYS' } : { value: remainingSeconds, unit: 'SECONDS' };
+  await kvs.set(seenKey(epoch, accountId), bounded(snapshot), { ttl, ...(first && { keyPolicy: 'FAIL_IF_EXISTS' }) });
+}
+function resetMonitoring(index) {
+  index.seenEpoch = index.revision;
+  delete index.trend;
+}
+export async function discardSeen(epoch) {
+  // Expiry also takes care of any stragglers. Cleanup is best effort once
+  // the new epoch has committed, so a slow scan cannot fail a demo reset.
+  const until = Date.now() + 1000;
+  try {
+    const rows = await listPrefix('seen:' + epoch + ':', until);
+    await batchDeleteChecked(rows.map((r) => r.key), () => {
+      if (Date.now() >= until) throw new Error('Cleanup time limit');
+    });
+  } catch { console.warn('Earlier board snapshots will expire.'); }
+}
+
+// Written only under withWriter. Preserve the schedule revision and all
+// plan guards. The board already reads this index, even on empty sites.
+export async function recordTrend(revision, point) {
+  const index = await schedule();
+  if (index.revision !== revision) return;
+  const trend = upsertTrend(index.trend, point);
+  if (JSON.stringify(trend) !== JSON.stringify(index.trend)) await kvs.set(SCHEDULE, bounded({ ...index, trend }));
+}
+
 // Installations upgraded with existing rows have no aliases. Fill gaps under the same writer as edits.
 // This is bookkeeping only, so it must not invalidate a reviewed plan or add a stale issue to the index.
 export async function ensureAliases(ids, revision) {
@@ -170,6 +206,7 @@ export async function readState({ allowReset = false } = {}) {
       topology, windows: shift?.windows || windows, settings: shift?.settings ? defaults(shift.settings) : settings,
       changes: index.seeding ? changes.filter((c) => !index.seeding.includes(c.id)) : changes,
       revision: index.revision, localRevision: index.localRevision ?? index.revision, rolling: !!shift,
+      seenEpoch: index.seenEpoch ?? 0, trend: index.trend,
     };
   }
   throw new Error('The schedule is updating. Refresh in a moment.');
@@ -252,6 +289,7 @@ export async function publish(rows, drop, settings, options = {}) {
   const reset = options.topology ? options : null;
   const ids = rows.map((row) => row.id);
   const index = nextIndex(await schedule(), ids, drop, options.fromSync);
+  if (reset) resetMonitoring(index);
   delete index.resetting;
   const stage = !!reset || !!options.mapImport || rows.length + drop.length > 23 || Buffer.byteLength(JSON.stringify(rows)) > 3400000;
   if (stage) {
@@ -351,6 +389,7 @@ export async function cancelSeed(previous, settings) {
 export async function commitMap(topology, settings, windows, importedTeam) {
   const index = nextIndex(await schedule());
   const staged = index.seeding;
+  if ((staged && settings.seeded) || settings.removal) resetMonitoring(index);
   delete index.resetting;
   delete index.seeding;
   delete index.rollover;
@@ -453,7 +492,7 @@ export async function applyMoves(changes, planId, guard) {
   const index = nextIndex(await schedule(), changes.map((c) => c.id));
   let tx = kvs.transact().set(SCHEDULE, index);
   for (const c of changes) tx = tx.set(CHANGE_PREFIX + c.id, bounded(c));
-  tx = tx.delete(`plan:${planId}`);
+  if (planId) tx = tx.delete(`plan:${planId}`);
   if (guard) guard();
   await tx.execute();
 }

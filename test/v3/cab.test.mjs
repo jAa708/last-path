@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { api, config, context, day, edits, enable, fields, from, handlers, item, jira, map, memory, minute,
+import { api, config, context, day, destinations, edits, enable, fields, from, handlers, item, jira, map, memory, minute,
   now, payload, site, start, store, stored, subject, svc, time, to } from './site.mjs';
 import { moveNotice } from '../../src/frontend/forms.js';
 import { proposeReslot } from '../../src/engine/index.js';
@@ -75,15 +75,15 @@ for (const manual of [false, true]) {
     assert.deepEqual(plan.moves.map((m) => m.key), [b.key]);
     assert.match(await handlers.actExplainChange({ issueKey: a.key }), /Pinned: Last Path will not move it/);
     const hypothetical = await handlers.actWhatIfMove({ issueKey: a.key, newStart: time(start + day) });
-    assert.match(hypothetical, /is pinned: the re-slot will not move it[\s\S]*Nothing was saved/);
+    assert.match(hypothetical, /is pinned: Last Path will not move it[\s\S]*Nothing was saved/);
     assert.match(hypothetical, /^What-if/); // a what-if saves nothing, so it also answers for a pinned change
     pin(b); // The plan and the last search both predate this label.
-    assert.match(await handlers.actApplyReslot({ planId: plan.id, moveIds: b.key }, principal), /Pinned/);
+    assert.match(await handlers.actApplyReslot({ planId: plan.id, moveIds: b.key, confirmedMoves: destinations(plan.moves) }, principal), /Pinned/);
     assert.equal(stored(b).pinned, true);
     assert.equal(stored(b).start, start);
     assert.equal(edits().length, 0);
     assert.equal(b.comments.length, 0);
-    assert.match(await handlers.actProposeReslot({}, principal), /No re-slot.*2 pinned changes stay where they are/);
+    assert.match(await handlers.actProposeReslot({}, principal), /No safe plan.*2 pinned changes stay where they are/);
     b.labels.pop();
     const fresh = await svc.propose(context);
     assert.equal(fresh.pinnedCount, 1);
@@ -201,9 +201,9 @@ site('CAB 1 · a hidden Labels field does not lock every change, and a known pin
 });
 
 test('CAB 1 · the sidebar and board render the pin on the actual change', () => {
-  assert.match(panel, /view\.pinned[^\n]*Pinned: Last Path will not move it/);
+  assert.match(panel, /view\.pinned[^\n]*This change is kept in place/);
   assert.match(panel, /fixedWindow = view\.pinned && view\.tracked/);
-  assert.match(panel, /view\.pinned \? 'Edit items and rollback time' : 'Edit window'/);
+  assert.match(panel, /view\.pinned \? 'Edit items and rollback time' : 'Edit planned time'/);
   assert.match(board, /c\.pinned.*Pinned/);
   assert.match(board, /plan\.pinnedCount.*pinned changes stay where they are/);
 });
@@ -298,7 +298,7 @@ site('CAB 2 · the Jira key named to Rovo must still belong to the reviewed chan
   const p = await twoPairs();
   const move = p.moves[0];
   work(move).key = 'OPS-88';
-  assert.match(await handlers.actApplyReslot({ planId: p.id, moveIds: move.key }, principal), /key changed/);
+  assert.match(await handlers.actApplyReslot({ planId: p.id, moveIds: move.key, confirmedMoves: destinations([move]) }, principal), /key changed/);
   assert.equal(edits().length, 0);
 });
 
@@ -394,7 +394,7 @@ for (const manual of [true, false]) {
 
 site('CAB 2 · Rovo accepts only the named keys and never silently expands a bad selection', async () => {
   const p = await twoPairs();
-  const run = (moveIds) => handlers.actApplyReslot({ planId: p.id, moveIds }, principal);
+  const run = (moveIds) => handlers.actApplyReslot({ planId: p.id, moveIds, confirmedMoves: destinations([p.moves[1]]) }, principal);
   for (const selection of ['OPS-99', p.moves[0].key + ',bogus']) assert.match(await run(selection), /Select/);
   assert.equal(edits().length, 0);
   const result = await run(p.moves[1].key.toLowerCase());
@@ -415,7 +415,7 @@ site('F2 · Rovo needs an explicit all or confirmed keys, even for a valid plan'
     assert.match(await handlers.actApplyReslot({ planId: p.id, moveIds }, principal), /Select/);
   }
   assert.equal(edits().length, 0);
-  const result = await handlers.actApplyReslot({ planId: p.id, moveIds: ' all ' }, principal);
+  const result = await handlers.actApplyReslot({ planId: p.id, moveIds: ' all ', confirmedMoves: destinations(p.moves) }, principal);
   assert.match(result, /Applied 2 moves.*2 outages → 0/);
   assert.equal(edits().length, 2);
   assert.equal(memory.has('plan:' + p.id), false);
@@ -425,14 +425,16 @@ test('CAB 2 · each new card selects every public move id, disables empty Apply 
   assert.match(board, /<Plan key=\{plan.id\}/);
   assert.match(board, /useState\(\(\) => plan\.moves\.map\(\(m\) => m\.id\)\)/);
   assert.match(board, /<Checkbox label=\{m\.key\} isChecked=\{moveIds\.includes\(m\.id\)\}.*toggle\(m\.id\)/);
-  assert.match(board, /isDisabled=\{!selected \|\| applying\}.*onApply\(moveIds\).*Apply .*plural\(selected, 'move'\)/);
+  assert.match(board, /isLoading=\{applying\} isDisabled=\{!selected\} onClick=\{\(\) => \{ if \(applying\) return;.*setAsking\(true\).*Apply .*plural\(selected, 'move'\)/);
+  assert.match(board, /const confirm = \(\) => \{ setAsking\(false\); onApply\(moveIds\); \};/);
   assert.match(board, /call\('apply', \{ planId: plan.id, moveIds \}\)/);
   assert.match(board, /estimates cover the full plan/);
   assert.doesNotMatch(board, /Apply all moves/);
 });
 
-test('CAB 3 · plan carries a single owner and approval reminder in a separate Box', () => {
-  const notice = '<Box><Text>Apply when the owners of these changes agree. Moving an approved change in Jira does not re-run its approval.</Text></Box>';
+test('CAB 3 · nothing is applied before one owner and approval reminder, and an explicit yes', () => {
+  const notice = 'Moving an approved change does not re-run its approval.';
   assert.equal(board.split(notice).length, 2);
-  assert.ok(board.indexOf(notice) < board.indexOf('onClick={() => onApply(moveIds)}'));
+  assert.ok(board.indexOf(notice) < board.indexOf('<Button appearance="primary" isDisabled={!agreed} onClick={confirm}>'));
+  assert.equal(board.split('onApply(moveIds)').length, 2);
 });

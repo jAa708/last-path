@@ -13,11 +13,12 @@ const connect = screen('connect');
 const panel = screen('panel');
 const seed = () => svc.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
 
-test('V1, V2, V3 · steps isolate paragraph margins, upcoming times wrap, rollback uses the same card', () => {
-  assert.match(connect, /<Stack space="space\.0"><Rich weight="medium">\{title\}<\/Rich><Box><Small>\{text\}<\/Small><\/Box>/);
+test('V1, V2, V3 · steps isolate paragraph margins, upcoming times are in a table, rollback uses the same card', () => {
+  assert.match(screen('setup/steps'), /<Stack space="space\.050">\s*<Inline[\s\S]*?\{title\}[\s\S]*?<Small>\{text\}<\/Small>/);
+  assert.match(screen('parts'), /Small = [^\n]*<Box><Text size="small" color="color\.text\.subtle">/);
   const list = connect.slice(connect.indexOf('Coming up'), connect.indexOf('export function BufferSetting'));
-  assert.doesNotMatch(list, /Lozenge|truncate/i);
-  assert.match(list, /<Text>.*freeze.*Freeze.*w\.name.*when\(w.start, tz\).*when\(w.end, tz\)/);
+  assert.doesNotMatch(list, /truncate/i);
+  assert.match(list, /<DynamicTable[\s\S]*?content: w\.name[\s\S]*?<Lozenge appearance=\{w\.type === 'freeze' \? 'removed' : 'default'\}[\s\S]*?range\(w\.start, w\.end, draftZone/);
   assert.match(list, /showAll \? upcoming/);
   assert.match(connect, /<Box xcss=\{card\}>\s*<Stack space="space.150">\s*<Heading size="medium">Rollback time/);
 });
@@ -31,10 +32,10 @@ test('N3, V5 · summary refresh leaves editors mounted, full reload replaces all
   assert.equal(reloadEditors(prior, demo, true), true);
   assert.equal(reloadEditors(demo, demo, false), true);
   assert.equal(reloadEditors(demo, prior, true), true);
-  assert.match(setup, /if \(reloadEditors\(.*keepDrafts\)\) setGeneration\(n\)/);
+  assert.match(setup, /if \(!keepDrafts \|\| !setup \|\| setup.settings.seeded !== s.settings.seeded\) setLifecycleGeneration\(n\)/);
   assert.match(setup, /refreshSummary = \(\) => load\(true\)/);
   for (const card of ['ChangeSource', 'WindowsEditor', 'BufferSetting']) {
-    assert.match(setup, new RegExp('<' + card + ' key=.*generation.*on(?:Changed|Saved)=\\{refreshSummary\\}'));
+    assert.match(setup, new RegExp('<' + card + ' key=.*lifecycleGeneration.*on(?:Changed|Saved)=\\{refreshSummary\\}'));
   }
   const sync = connect.slice(connect.indexOf('const syncNow'), connect.indexOf('const dateOptions'));
   assert.match(sync, /setMsg.*syncLine/);

@@ -1394,7 +1394,7 @@ function classifySpan(services, active, t0, t1, checkBudget, fallback, markLimit
 }
 
 // Main analysis. changes: [{ key, summary, start, end, cis: [ciId] }] with epoch-ms times.
-// Per service and time slice (changes plus rollback buffer):
+// Per service and time slice (changes plus rollback time):
 //   - service down and some single change causes it      -> 'alone'     (a planned outage)
 //   - service down and only a combination of changes does -> 'collision' (red: the case Last Path exists for)
 //   - service up but a combination of changes leaves a new single point of failure -> 'exposure' (amber)
@@ -1564,7 +1564,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
   // verdicts or a downtime bill. Avoid building those large, unused views.
   if (planning) return { collisions, coveredCollisions, alone, exposures, runUps, rollingFallback, rollingTimedOut };
 
-  // What a plain change calendar flags: pairs of changes whose planned windows overlap (no rollback buffer: a calendar
+  // What a plain change calendar flags: pairs of changes whose planned windows overlap (no rollback time: a calendar
   // only knows planned times) and that touch a common service.
   const svcOf = new Map(list.map((c) => [c.key, services.filter((s) => c.cis.some((ci) => s.cis.has(ci))).map((s) => s.id)]));
   const naive = [];
@@ -1582,7 +1582,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
   }
 
   // Does a plain calendar warn about this finding at all? Only if two of its changes overlap in planned time. A
-  // collision that exists only through the rollback buffer is invisible to it.
+  // collision that exists only through the rollback time is invisible to it.
   const naiveKeys = new Set(naive.map((n) => n.changes.join('|')));
   const calendarSees = (ev) => ev.changes.some((a, i) => ev.changes.slice(i + 1).some((b) => naiveKeys.has([a, b].sort().join('|'))));
   for (const ev of [...collisions, ...coveredCollisions, ...exposures]) ev.calendarFlags = calendarSees(ev);
@@ -2217,10 +2217,31 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     }
     const names = risk.services.map((s) => s.name).join(', ');
     const jobs = risk.changes.map(displayKey);
-    const effect = outage ? `take down ${names}` : `leave ${names} without redundancy`;
+    let earlier;
+    let inSequence = '';
+    if (index && risk.alternativesComplete && !risk.rollingAlternatives) {
+      const causes = new Map(risk.services.map((s) => [s.id, new Set(s.alternatives.map((keys) => JSON.stringify(keys)))]));
+      // An event's id can change when a larger finding splits. Compare
+      // actual service causes, including run-ups and coincident outages.
+      const present = (state) => (outage ? [...live(state), ...state.coveredCollisions.filter((e) => !e.past)] : amber(state))
+        .some((e) => e.services.some((s) => {
+          const sets = causes.get(s.id);
+          return sets && (!s.alternativesComplete || s.alternatives.some((keys) => sets.has(JSON.stringify(keys))));
+        }));
+      if (!present(before)) {
+        let introduced = index;
+        while (introduced > 1 && present(steps[introduced - 2].after)) introduced--;
+        earlier = steps[introduced - 1];
+        if (introduced > 1) inSequence = ' in this sequence';
+      }
+    }
+    const lead = earlier ? `Once ${displayKey(earlier.key)} ${earlier.exact ? 'has an exact time' : 'moves'}${inSequence}, ` : '';
+    const effect = outage ? `take down ${names}` : `leave ${names} ${earlier ? 'with no spare' : 'without redundancy'}`;
+    const finding = earlier ? `the plan shows ${outage ? 'an outage' : 'no redundancy left'}`
+      : outage ? 'Outage' : 'No redundancy left';
     const context = risk.alternativesComplete && risk.alternatives.length === 1 && !risk.rollingAlternatives
-      ? `${jobs.join(' + ')} together ${effect}`
-      : `${outage ? 'Outage' : 'No redundancy left'} on ${names} during work by ${jobs.join(', ')}`;
+      ? `${lead}${jobs.join(' + ')} ${earlier ? '' : 'together '}${effect}`
+      : `${lead}${finding} on ${names} during work by ${jobs.join(', ')}`;
     const change = partial ? 'changes the overlap, but some of this risk remains'
       : outage ? 'removes the overlap' : 'restores redundancy';
     const action = step.exact ? 'Setting an exact time for' : 'Moving';

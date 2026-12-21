@@ -58,6 +58,8 @@ site('Workflow · an administrator opts in from the actual checkbox, with stale-
   render().label(label).onChange();
   assert.equal(render().label(label).isChecked, true);
   await render().button('Save comment setting').onClick();
+  assert.match(render().text, /Comment setting saved\./);
+  assert.equal(render().button('Save comment setting').isDisabled, true);
   assert.deepEqual(reloads, [true]);
   assert.equal((await getSettings()).workflowComments, true);
   assert.match((await save()).error, /Reload/);

@@ -1,0 +1,15 @@
+{
+  "cis": [
+    {"id": "fw-main", "name": "Main firewall", "type": "Firewall", "dc": "DC1"},
+    {"id": "app-1", "name": "Shop app server 1", "type": "App server", "dc": "DC1"},
+    {"id": "app-2", "name": "Shop app server 2", "type": "App server", "dc": "DC2"},
+    {"id": "db-primary", "name": "Shop database primary", "type": "Database", "dc": "DC1"},
+    {"id": "db-replica", "name": "Shop database replica", "type": "Database", "dc": "DC2"}
+  ],
+  "groups": [
+    {"id": "g-db", "name": "Shop database", "k": 1, "kAssumed": true, "of": ["ci:db-primary", "ci:db-replica"]}
+  ],
+  "services": [
+    {"id": "shop", "name": "Web shop", "users": 5000, "costPerHour": 12000, "offHoursCostPerHour": 8000, "structure": {"all": ["ci:fw-main", "ci:app-1", "ci:app-2", "grp:g-db"]}}
+  ]
+}

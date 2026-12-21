@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mount } from './review-ui.cjs';
+import { mount, text } from './review-ui.cjs';
 import { context, edits, enable, handlers, item, minute, payload, site, start, stored, subject, svc, to } from './v3/site.mjs';
 
 // Same resolver boundary and envelope as the Forge bridge; only Jira/KVS are fakes.
@@ -21,7 +21,7 @@ site('F1/F41 · a rendered Jira editor cannot write shifted dates, even if its p
   await svc.setTimeZone({ previous: 'UTC', tz: 'America/Bogota' });
   const newer = await call('issueView');
   render({ view: newer, onSaved: assert.fail }).id('lp-buffer').onChange({ value: 45 });
-  await render().button('Save and check').onClick();
+  await render().button('Save').onClick();
   assert.match(render().text, /time zone changed/);
   assert.equal(edits().length, 0);
   assert.equal(stored(issue).start, Date.parse('2027-01-05T02:00Z'));
@@ -39,11 +39,11 @@ site('F12/F41 · manual checkbox persists through the resolver and another edito
   assert.equal(fresh().label(label).isChecked, false);
   fresh().label(label).onChange();
   assert.equal(fresh().label(label).isChecked, true);
-  await fresh().button('Save and check').onClick();
+  await fresh().button('Save').onClick();
   assert.equal(saved?.rolling, true);
   assert.equal(saved.status, 'green');
   old().id('lp-buffer').onChange({ value: 60 });
-  await old().button('Save and check').onClick();
+  await old().button('Save').onClick();
   assert.match(old().text, /edited/);
   assert.equal(stored(issue).rolling, true);
 });
@@ -103,15 +103,19 @@ site('F11/F23/F38/F41 · freeze gap, impossible date, two fold choices, reload a
   assert.ok(save().isDisabled);
 });
 
-test('pantallas-19/20 · read-only Assets has no orphan label or separator and Jira rolling is discoverable', async () => {
-  const view = { origin: 'jira', assets: true, cis: [], initialCis: [], fromFields: { start: 'Start', end: 'End' } };
+test('pantallas-19/20 · read-only Assets has no orphan label or separator and the Jira work mode can be edited', async () => {
+  const view = { origin: 'jira', assets: true, cis: [], initialCis: [], fromFields: { start: 'Start', end: 'End' },
+    workLabels: { mode: 'all', downtimeMin: null, pinned: false } };
   const render = await mount('panel', 'Editor', { view });
-  assert.match(render().text, /add the Jira label last-path-rolling/);
+  assert.equal(render().id('lp-work-mode').value.value, 'all');
+  assert.doesNotMatch(render().text, /last-path-/);
   assert.match(render().text, /Items come from the Assets field. Edit them in Jira\./);
   assert.doesNotMatch(render().text, /Jira\. ·/);
   assert.equal(render().nodes.some(({ props }) => props.labelFor === 'lp-cis' || props.id === 'lp-cis'), false);
-  const rolling = await mount('panel', 'Editor', { view: { ...view, initialCis: ['a'], rolling: true } });
-  assert.match(rolling().text, /Rolling \(one item at a time\).* · a/);
+  const rolling = await mount('panel', 'Editor', { view: { ...view, initialCis: ['a'], rolling: true,
+    workLabels: { ...view.workLabels, mode: 'rolling' } } });
+  assert.equal(rolling().id('lp-work-mode').value.value, 'rolling');
+  assert.match(rolling().text, /Items come from the Assets field\. Edit them in Jira\..*\ba\b/);
 });
 
 test('F9/F29 · board has no last-path counter, shows search warnings and retires a recovered warning', async () => {
@@ -135,8 +139,9 @@ test('F9/F29 · board has no last-path counter, shows search warnings and retire
     const sidebar = await mount('panel', 'App', {}, async () => ({
       tracked, pinned: true, searchPinned: true, warning: pinWarning, cis: ['a'], sourceHint: 'missing-dates',
     }));
-    assert.match(sidebar().text, /Pinned: Last Path will not move it \(matches the keep-in-place search\).*Pin lookup failed/);
-    assert.doesNotMatch(sidebar().text, /Add to change schedule/);
+    const screen = tracked ? (await mount('panel', 'Verdict', sidebar().child('Verdict')))() : sidebar();
+    assert.match(screen.text, /This change matches the keep-in-place search\..*Pin lookup failed/);
+    assert.doesNotMatch(screen.text, /Add to change schedule/);
   }
 });
 
@@ -148,15 +153,17 @@ test('F7/F14/F17 · grouped notes follow the solo verdict, separate from rolling
   };
   const card = await mount('board', 'Collision', { ev });
   assert.match(card().child('CardTitle').title, /can go down in different rolling phases/);
-  assert.match(card().text, /worst single scenario.*\$900/);
+  assert.match(text(card().child('StatusLabel').children), /\$900 at risk/);
+  card().child('RowActions').onToggle();
+  assert.match(card().text, /worst single scenario/);
   const view = {
     key: 'OPS-1', change: { when: 'Sat', cis: ['a', 'c'] }, status: 'red',
     servicesTouched: ['Shop'], rolling: true, aloneVerdict: { safe: true },
-    lastPaths: [{ text: 'On its last path, on its own.' }], lastPathsOmitted: 2,
+    lastPaths: [{ text: 'While this change runs alone, Shop needs b to stay up.' }], lastPathsOmitted: 2,
     exposures: [], collisions: [ev],
   };
   const panel = await mount('panel', 'Verdict', { view, links: {} });
-  assert.match(panel().text, /Takes down.*On its own.*safe.*On its last path.*2 more last-path notes.*Billing loses c and d\./);
+  assert.match(panel().text, /Billing loses c and d\..*On its own.*safe.*While this change runs alone.*2 more last-path notes.*Takes down/);
   const fallback = await mount('board', 'RollingNote', { ev: { rollingFallback: true } });
   assert.match(fallback().text, /checked as all items down: too many rolling combinations/);
   assert.match(fallback({ ev: { rollingFallback: true, rollingTimedOut: true } }).text, /time limit was reached/);
@@ -173,13 +180,23 @@ test('F6/F34 · re-checking the prerequisite keeps the validated order and purpo
   assert.equal(purpose().text, 'Frees a slot');
   const notes = await mount('board', 'PlanNotes', render().child('PlanNotes'));
   assert.match(notes().text, /Check the prefix/);
-  assert.match(render().text, /last-path-pinned.*keep-in-place search.*Frees the slot for OPS-1/);
+  assert.match(render().text, /Frees the slot for OPS-1/);
+  render().button('How this plan was made').onClick();
+  assert.match(render().text, /last-path-pinned.*keep-in-place search/);
   render().label('OPS-3').onChange();
   assert.match(render().text, /estimates cover the full plan/);
+  // Apply asks first. Nothing moves until the person says the owners agreed.
   render().button('Apply 1 move').onClick();
+  assert.equal(applied, undefined);
+  assert.equal(render().button('Move 1 change').isDisabled, true);
+  render().label('The owners of these changes agreed').onChange();
+  render().button('Move 1 change').onClick();
   assert.deepEqual(applied, ['1']);
   render().label('OPS-3').onChange();
   render().button('Apply 2 moves').onClick();
+  assert.equal(render().button('Move 2 changes').isDisabled, true);
+  render().label('The owners of these changes agreed').onChange();
+  render().button('Move 2 changes').onClick();
   assert.deepEqual(applied, ['3', '1']);
 });
 
@@ -192,22 +209,28 @@ site('F38/F24 · submit a subset on the board, keep the refused plan and retry j
     if (name === 'apply') requests.push(args);
     return send(name, args);
   });
-  await app().button('Plan re-slot').onClick();
+  await app().button('Find safe times for 2 outages').onClick();
   const props = app().child('Plan');
   const card = await mount('board', 'Plan', props);
   const [skip, move] = props.plan.moves;
   const row = issues.find((i) => i.key === move.key);
   row.blocked = [to];
+  const applyOne = async (next) => {
+    card(next).button('Apply 1 move').onClick();
+    card().label('The owners of these changes agreed').onChange();
+    await card().button('Move 1 change').onClick();
+    await new Promise((resolve) => setImmediate(resolve));
+  };
   card().label(skip.key).onChange();
-  await card().button('Apply 1 move').onClick();
+  await applyOne(props);
   assert.equal(app().child('Plan').plan.id, props.plan.id);
   assert.match(app().text, /No moves were applied/);
   delete row.blocked;
-  await card(app().child('Plan')).button('Apply 1 move').onClick();
+  await applyOne(app().child('Plan'));
   assert.deepEqual(requests, [1, 2].map(() => ({ planId: props.plan.id, moveIds: [move.id] })));
   assert.deepEqual(edits().map((r) => r.path), [1, 2].map(() => '/rest/api/3/issue/' + row.id));
   assert.match(app().text, /2 outages → 1/);
-  assert.ok(app().text.includes('Moved ' + move.key));
+  assert.ok(app().text.includes(move.key + ': ' + move.fromLabel + ' → '));
   assert.equal(app().nodes.some((n) => n.type === 'Plan'), false);
   assert.equal(issues.find((i) => i.key === skip.key).comments.length, 0);
 });
@@ -234,9 +257,9 @@ test('F9 · editor prevents another Save after a PUT whose result could not be v
     attempts++;
     return { committed: false, unconfirmed: true, jiraError: 'Check Jira first.' };
   });
-  await card().button('Save and check').onClick();
+  await card().button('Save').onClick();
   assert.match(card().text, /Check Jira first/);
-  assert.equal(card().button('Save and check').isDisabled, true);
-  await card().button('Save and check').onClick();
+  assert.equal(card().button('Save').isDisabled, true);
+  await card().button('Save').onClick();
   assert.equal(attempts, 1);
 });

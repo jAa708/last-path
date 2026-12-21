@@ -148,7 +148,7 @@ site('CAB period · callers without Link can update the body and a later authori
   const updated = await request();
   assert.deepEqual([updated.updated, updated.linksOutdated, updated.linkPermission], [true, 2, false]);
   assert.equal(pack.links.length, 2);
-  assert.match(JSON.stringify(pack.description), /0 predicted outages/);
+  assert.match(JSON.stringify(pack.description), /finds no joint outage/);
   jira.users.admin.perms.OPS.push('LINK_ISSUES');
   assert.equal((await request()).linksOutdated, 0);
   assert.deepEqual(pack.links, []);

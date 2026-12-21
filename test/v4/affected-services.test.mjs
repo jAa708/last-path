@@ -66,6 +66,7 @@ site('Affected services · a real CI id in the service field never becomes a CI 
   assert.match(text, /Add the items it takes down to Affected hardware/);
   assert.match(text, /Affected services in Jira.*Shop.*Unmapped service.*no unique match/);
   assert.doesNotMatch(text, /Takes down|\(no configuration items\)|outside the service map/);
+  assert.match(await svc.changeText(i.key), /Tue, Jan 5, 02:00 – 03:00 UTC, plus 30 minutes for rollback\./);
   assert.equal((await features.issueStatus(i.id)).status.value.label, 'Not checked');
   const data = await svc.board();
   assert.equal(data.totals.unchecked, 1);
@@ -89,7 +90,7 @@ site('Affected services · real items and unmapped items retain their own verdic
   assert.equal(view.status, 'red');
   assert.deepEqual(view.change.cis, ['a']);
   assert.equal(view.servicesOnly, undefined);
-  assert.match(await panel(view), /External label.*Shop.*Takes down.*a/);
+  assert.match(await panel(view), /Takes down\s+a\b.*Affected services in Jira.*External label.*Shop/);
   const second = await svc.issueView(subject(unknown));
   assert.equal(second.status, 'unchecked');
   assert.deepEqual(second.change.unknownCis, ['missing-item']);
@@ -106,7 +107,7 @@ site('Affected services · the administrator sees only the count with confirmed 
   await enable();
   const result = await health();
   assert.equal(result.servicesOnlyCount, 2);
-  const render = await mount('setup', 'MapHealth', { health: result });
+  const render = await mount('setup/serviceMap', 'MapHealth', { health: result });
   assert.match(render().text, /2 changes Last Path cannot check yet/);
   const responses = [result, await svc.board(), await svc.sourceOptions(), await svc.sourcePreview(config)];
   const internal = await source.readCurrent(hidden.id, await store.readState(), undefined, { asAppIdentity: true });

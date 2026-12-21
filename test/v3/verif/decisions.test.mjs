@@ -248,9 +248,9 @@ test('8, 13 · Setup, empty board, field names and partial receipts use shared s
   const screen = (name) => readFileSync(new URL(`../../../src/frontend/${name}.jsx`, import.meta.url), 'utf8');
   const setup = screen('setup');
   for (const component of ['ChangeSource', 'WindowsEditor', 'BufferSetting']) {
-    assert.match(setup, new RegExp(`<${component} key=.*generation`));
+    assert.match(setup, new RegExp(`<${component} key=.*lifecycleGeneration`));
   }
-  assert.match(screen('connect'), /Steps 2 and 3 apply after you remove the demo/);
+  assert.match(screen('setup/steps'), /Steps 2 and 3 switch to your team's setup when you remove the demo/);
   assert.match(screen('connect'), /Impacted Configuration Items.*Affected hardware or labels/);
   assert.match(screen('connect'), /ciPrefix: base.ciPrefix \|\| 'ci:'/);
   assert.match(screen('board'), /if \(data.empty\)[\s\S]*?<SourceLine[\s\S]*?<EmptyState/);

@@ -222,9 +222,9 @@ site('Rovo text and what-if cite the actual buffer in use', async () => {
   const i = item();
   await svc.setBuffer({ minutes: 11 });
   await svc.saveChange(subject(i), { ...payload, bufferMin: 42 });
-  assert.match(await svc.changeText(i.key), /42-minute/);
-  assert.match(await features.whatIfMoveText({ issueKey: i.key, newStart: time(start) }), /42-minute/);
-  assert.match(await features.checkWindowText({ cis: 'a', start: time(start) }), /11-minute/);
+  assert.match(await svc.changeText(i.key), /42 minutes for rollback/);
+  assert.match(await features.whatIfMoveText({ issueKey: i.key, newStart: time(start) }), /42 minutes for rollback/);
+  assert.match(await features.checkWindowText({ cis: 'a', start: time(start) }), /11 minutes for rollback/);
 });
 
 test('the engine respects a zero override even when the default is longer', () => {

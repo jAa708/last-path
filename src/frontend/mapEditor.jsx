@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Box, Button, DynamicTable, Heading, Inline, LoadingButton, Select, Stack, Text, Textfield,
+  Box, Button, DynamicTable, Heading, Inline, Label, LoadingButton, Select, Stack, Text, xcss,
 } from '@forge/react';
+import { Small, TypedField } from './parts';
 
 // Edit the actual map, including ids and nested expressions that would be
 // lost by rebuilding it from the abbreviated tables in the setup summary.
 // The editor never writes a map. It hands the exact JSON to the import card.
 const PAGE = 6;
+const EMPTY_ITEMS = [];
+const searchWidth = xcss({ maxWidth: '360px' });
 const labels = { cis: 'items', groups: 'groups', services: 'services' };
 const title = (row) => row.name && row.name !== row.id ? `${row.name} (${row.id})` : row.id;
 const head = (...columns) => ({ cells: columns.map(([key, content, width]) => ({ key, content, width })) });
@@ -14,21 +17,29 @@ const cell = (key, content) => ({ key, content });
 const pathLabel = (node) => {
   if (typeof node === 'string') return node.replace(/^(ci|grp):/, '');
   if (node.all) return node.all.map(pathLabel).join(' + ');
-  return `(${node.k} of ${node.of.map(pathLabel).join(' | ')})`;
+  return `(minimum ${node.k} running: ${node.of.map(pathLabel).join(', ')})`;
 };
 
 // Keep existing references stable. Removing an item that's inside a
 // database + storage path must never turn that path into just a database.
 function dependents(map) {
   const used = new Map();
-  const visit = (node, parent) => {
+  const visit = (node, parent, kind) => {
     if (typeof node === 'string') {
-      if (!used.has(node)) used.set(node, title(parent));
-    } else (node.all || node.of).forEach((child) => visit(child, parent));
+      if (!used.has(node)) used.set(node, new Map());
+      used.get(node).set(`${kind}:${parent.id}`, parent.name || parent.id);
+    } else (node.all || node.of).forEach((child) => visit(child, parent, kind));
   };
-  map.groups.forEach((group) => group.of.forEach((node) => visit(node, group)));
-  map.services.forEach((service) => visit(service.structure, service));
+  map.services.forEach((service) => visit(service.structure, service, 'service'));
+  map.groups.forEach((group) => group.of.forEach((node) => visit(node, group, 'group')));
   return used;
+}
+
+function addDraftItems(map, ids) {
+  const known = new Set(map.cis.map((item) => item.id));
+  const added = [...new Set(ids)].filter((id) => !known.has(id))
+    .map((id) => ({ id, name: '', type: '', dc: '', newItem: true }));
+  return added.length ? { ...map, cis: [...map.cis, ...added] } : map;
 }
 
 function newRow(kind, map, original) {
@@ -60,10 +71,20 @@ function draftText(map) {
   return JSON.stringify({ ...map, cis, services });
 }
 
-export function MapEditor({ topology, topologyVersion, locked, readOnly, loading, onEdit, onPreview }) {
+export function MapEditor({ topology, topologyVersion, locked, readOnly, loading, onEdit, onPreview, draftItems = EMPTY_ITEMS }) {
   const [map, setMap] = useState(() => topology || { cis: [], groups: [], services: [] });
   const [pages, setPages] = useState({ cis: 0, groups: 0, services: 0 });
+  const [search, setSearch] = useState('');
+  const [baseVersion] = useState(topologyVersion);
+  useEffect(() => {
+    const next = addDraftItems(map, draftItems);
+    if (next === map) return;
+    setMap(next);
+    setSearch('');
+    setPages((old) => ({ ...old, cis: Math.floor(map.cis.length / PAGE) }));
+  }, [draftItems]);
   const disabled = !!(locked || readOnly);
+  const term = search.trim().toLowerCase();
   const used = dependents(map);
   const change = (kind, update) => {
     if (disabled || !onEdit()) return;
@@ -74,12 +95,12 @@ export function MapEditor({ topology, topologyVersion, locked, readOnly, loading
     v != null && (!Number.isFinite(Number(v)) || Number(v) < 0)));
   const preview = () => {
     if (disabled || invalid) return;
-    return onPreview({ text: draftText(map), topologyVersion });
+    return onPreview({ text: draftText(map), topologyVersion: baseVersion });
   };
   const choices = [
     ...map.cis.filter((c) => !c.newItem || /^[A-Za-z0-9._-]+$/.test(c.id))
-      .map((c) => ({ label: `Item · ${title(c)}`, value: `ci:${c.id}` })),
-    ...map.groups.map((g) => ({ label: `Group · ${title(g)}`, value: `grp:${g.id}` })),
+      .map((c) => ({ label: title(c), value: `ci:${c.id}` })),
+    ...map.groups.map((g) => ({ label: `${g.name || g.id} (group)`, value: `grp:${g.id}` })),
   ];
   const indexed = new Map(choices.map((o) => [o.value, o]));
 
@@ -99,19 +120,23 @@ export function MapEditor({ topology, topologyVersion, locked, readOnly, loading
       onChange={(selected) => update((selected || []).map((o) => o.value.startsWith('path:') ? nodes[Number(o.value.slice(5))] : o.value))} />;
   };
   const input = (kind, i, key, label, placeholder = '') => (
-    <Textfield aria-label={`${label} ${i + 1}`} isDisabled={disabled} value={String(map[kind][i][key] ?? '')}
+    <TypedField aria-label={`${label} ${i + 1}`} isDisabled={disabled} value={String(map[kind][i][key] ?? '')}
       placeholder={placeholder} onChange={(e) => edit(kind, i, { [key]: e.target.value })} />
   );
   const name = (kind, i, label) => (
     <Stack space="space.050">
       {input(kind, i, 'name', label, map[kind][i].id)}
-      <Box><Text size="small" color="color.text.subtle">{map[kind][i].id}</Text></Box>
+      <Small>{map[kind][i].id}</Small>
     </Stack>
   );
   const remove = (kind, i, ref) => {
     if (readOnly) return null;
-    const owner = used.get(ref);
-    return owner ? <Text size="small" color="color.text.subtle">{`Used by ${owner}`}</Text> : (
+    const owners = used.get(ref);
+    if (owners?.size) {
+      const first = owners.values().next().value;
+      return <Small>{`In use by ${first}${owners.size > 1 ? ` and ${owners.size - 1} more` : ''}`}</Small>;
+    }
+    return (
       <Button appearance="subtle" isDisabled={disabled} onClick={() => change(kind, (rows) => rows.filter((_, j) => i !== j))}>Remove</Button>
     );
   };
@@ -124,7 +149,7 @@ export function MapEditor({ topology, topologyVersion, locked, readOnly, loading
     return [
       cell('id', fixed ? <Stack space="space.050">
         <Text>{c.id}</Text>
-        {c.assetKey && c.assetKey !== c.id ? <Box><Text size="small" color="color.text.subtle">{c.assetKey}</Text></Box> : null}
+        {c.assetKey && c.assetKey !== c.id ? <Small>{c.assetKey}</Small> : null}
       </Stack> : input('cis', i, 'id', 'Item ID')),
       cell('name', input('cis', i, 'name', 'Item name', c.id)),
       cell('type', input('cis', i, 'type', 'Item type')),
@@ -134,7 +159,7 @@ export function MapEditor({ topology, topologyVersion, locked, readOnly, loading
   };
   const group = (g, i) => {
     const ref = `grp:${g.id}`;
-    const opts = Array.from({ length: g.of.length }, (_, n) => ({ label: `${n + 1} of ${g.of.length}`, value: n + 1 }));
+    const opts = Array.from({ length: g.of.length }, (_, n) => ({ label: `${n + 1} must stay up`, value: n + 1 }));
     // Never lower a minimum silently when members are removed. The same
     // invalid k goes to preview and the server explains the validation error.
     const choose = (k) => edit('groups', i, { k, kAssumed: undefined, unconfirmed: undefined });
@@ -145,7 +170,7 @@ export function MapEditor({ topology, topologyVersion, locked, readOnly, loading
         <Select aria-label={`Minimum running ${i + 1}`} isDisabled={disabled || !opts.length} options={opts}
           value={opts[g.k - 1] || null} placeholder={opts.length ? 'Choose minimum' : 'Add members'} onChange={(o) => choose(o.value)} />
         {!readOnly && opts[g.k - 1] && (g.kAssumed || g.unconfirmed)
-          ? <Button isDisabled={disabled} appearance="subtle" onClick={() => choose(g.k)}>{`Confirm ${g.k} of ${g.of.length}`}</Button> : null}
+          ? <Button isDisabled={disabled} appearance="subtle" onClick={() => choose(g.k)}>{`Confirm minimum of ${g.k}`}</Button> : null}
       </Stack>),
       cell('remove', remove('groups', i, ref)),
     ];
@@ -168,21 +193,23 @@ export function MapEditor({ topology, topologyVersion, locked, readOnly, loading
   // Construct controls only for visible rows. A full-size map can have
   // thousands of choices for each member and dependency picker.
   const section = (kind, heading, columns, cells, addLabel) => {
-    const rows = map[kind];
+    const rows = map[kind].map((row, index) => ({ row, index })).filter(({ row }) =>
+      !term || [row.id, row.name, row.assetKey].some((value) => value?.toLowerCase().includes(term)));
     const page = Math.max(0, Math.min(pages[kind], Math.ceil(rows.length / PAGE) - 1));
     const start = page * PAGE;
     const go = (n) => setPages((p) => ({ ...p, [kind]: n }));
-    const shown = rows.slice(start, start + PAGE).map((row, i) => ({
-      key: `${kind}-${start + i}`, cells: cells(row, start + i),
+    const shown = rows.slice(start, start + PAGE).map(({ row, index }) => ({
+      key: `${kind}-${index}`, cells: cells(row, index),
     }));
     const add = () => {
       change(kind, (all) => [...all, newRow(kind, { ...map, [kind]: all }, topology)]);
-      go(Math.floor(rows.length / PAGE));
+      setSearch('');
+      go(Math.floor(map[kind].length / PAGE));
     };
     return (
       <Stack space="space.100">
         <Heading size="small">{`${heading} (${rows.length})`}</Heading>
-        {shown.length ? <DynamicTable head={columns} rows={shown} /> : null}
+        {shown.length ? <DynamicTable head={columns} rows={shown} /> : term ? <Text>No matches.</Text> : null}
         <Inline space="space.100" alignBlock="center" shouldWrap>
           {!readOnly ? <Button isDisabled={disabled} onClick={add}>{addLabel}</Button> : null}
           {rows.length > PAGE ? (
@@ -198,11 +225,24 @@ export function MapEditor({ topology, topologyVersion, locked, readOnly, loading
   };
   return (
     <Stack space="space.200">
-      {!readOnly ? <Box><Text>Use the item ID in Jira. New IDs can contain A–Z, a–z, digits, dots, underscores and hyphens. Remove dependencies before removing an item or group.</Text></Box> : null}
+      <Box xcss={searchWidth}>
+        <Stack space="space.050">
+          <Label labelFor="lp-map-search">Find in the map</Label>
+          <TypedField id="lp-map-search" aria-label="Find in the map" isDisabled={locked}
+            placeholder="Item, group or service id or name" value={search} onChange={(e) => {
+              setSearch(e.target.value); setPages({ cis: 0, groups: 0, services: 0 });
+            }} />
+        </Stack>
+      </Box>
+      {!readOnly ? <Stack space="space.050">
+        <Text>Use the item ID in Jira. New IDs can contain A–Z, a–z, digits, dots, underscores and hyphens. Remove dependencies before removing an item or group.</Text>
+        {draftItems.length ? <Box><Text>Link the draft items to groups or services, then preview the map.</Text></Box> : null}
+      </Stack> : null}
       {section('cis', 'Configuration items', head(['id', 'Item ID'], ['name', 'Name'], ['type', 'Type'], ['dc', 'Data centre'], ['remove', '']), item, 'Add item')}
       {section('groups', 'Redundancy groups', head(['name', 'Name', 24], ['of', 'Members'], ['k', 'Minimum running', 20], ['remove', '', 16]), group, 'Add group')}
-      <Box><Text size="small" color="color.text.subtle">A path such as a + b counts as one member and needs both items. Leave the off-hours rate blank to use the ordinary rate.</Text></Box>
+      <Small>A member written a + b is one path that needs both.</Small>
       {section('services', 'Business services', head(['name', 'Name', 19], ['all', 'Depends on'], ['users', 'Users', 11], ['cost', 'Cost per hour', 13], ['off', 'Off-hours cost per hour', 15], ['remove', '', 11]), service, 'Add service')}
+      {!readOnly ? <Small>Leave the off-hours rate blank to use the ordinary rate.</Small> : null}
       {invalid ? <Box><Text color="color.text.danger">{`Use non-negative numbers for users and rates in ${title(invalid)}.`}</Text></Box> : null}
       {!readOnly ? <Inline><LoadingButton isLoading={loading} isDisabled={disabled || !!invalid} onClick={preview}>Preview</LoadingButton></Inline> : null}
     </Stack>

@@ -3,6 +3,7 @@ import Resolver from '@forge/resolver';
 import * as svc from './backend/service.js';
 import * as feat from './backend/features.js';
 import * as assets from './backend/assetsSync.js';
+import { pathView } from './backend/pathView.js';
 import { toolAction } from './backend/toolReport.js';
 import { cabDestination, cabTypes, saveCabDestination } from './backend/cabSettings.js';
 import { handleIssue, retryWorkflow, saveWorkflow } from './backend/workflow.js';
@@ -25,7 +26,8 @@ const ctxOf = (context) => ({
 
 // Resolver for the change board (global page) and the issue sidebar. Writes check the caller's Jira permissions.
 const ui = new Resolver();
-ui.define('board', wrap(() => svc.board({ persist: true, deferRolloverSync: true })));
+ui.define('board', wrap(({ context }) => svc.board({ accountId: ctxOf(context).accountId, persist: true, deferRolloverSync: true })));
+ui.define('markSeen', wrap(({ payload, context }) => svc.markSeen(ctxOf(context), payload?.revision)));
 ui.define('demoMaintenance', wrap(() => svc.demoMaintenance()));
 ui.define('boardMaintenance', wrap(() => svc.boardMaintenance()));
 ui.define('issueView', wrap(async ({ context }) => {
@@ -34,11 +36,16 @@ ui.define('issueView', wrap(async ({ context }) => {
   return svc.issueView(c, { persist: true });
 }));
 ui.define('saveChange', wrap(({ payload, context }) => svc.saveChange(ctxOf(context), payload || {}, { editor: true })));
+ui.define('safeStarts', wrap(async ({ context }) => (await import('./backend/panelActions.js')).safeStarts(ctxOf(context))));
+ui.define('moveToSafeStart', wrap(async ({ payload, context }) => (await import('./backend/panelActions.js')).moveToSafeStart(ctxOf(context), payload || {})));
+ui.define('whatIf', wrap(async ({ payload, context }) => (await import('./backend/panelActions.js')).whatIf(ctxOf(context), payload || {})));
 ui.define('removeChange', wrap(({ context }) => svc.removeChange(ctxOf(context))));
 ui.define('propose', wrap(({ context }) => svc.propose(ctxOf(context))));
 ui.define('apply', wrap(({ payload, context }) => svc.apply(ctxOf(context), payload?.planId, payload?.moveIds)));
-ui.define('cabPack', wrap(({ payload, context }) => feat.cabPack(ctxOf(context), payload?.windowName, { deferLinks: true })));
+ui.define('cabPack', wrap(({ payload, context }) => feat.cabPack(ctxOf(context), payload?.windowName,
+  { deferLinks: true, force: payload?.force === true })));
 ui.define('linkCabPack', wrap(({ payload, context }) => feat.linkCabPack(ctxOf(context), payload?.linkToken)));
+ui.define('pathView', wrap(({ payload, context }) => pathView(ctxOf(context), payload || {})));
 export const uiHandler = ui.getDefinitions();
 
 // Only a Forge product event may start an app-identity check. Never accept
@@ -111,7 +118,7 @@ const actionText = (fn) => async (payload, context) => {
   try { return svc.boundedText(await fn(payload || {}, context)); }
   catch (e) {
     console.error('action error', e && e.message);
-    return svc.boundedText(`Last Path could not do that: ${(e && e.message) || 'unexpected error'}`);
+    return svc.boundedText(`Last Path could not do that: ${(e && e.message) || 'unexpected error'}`.replace(/[\r\n]+/g, ' '));
   }
 };
 export const actListCollisions = toolAction('list-collisions', (payload, _, report) => svc.collisionsText(payload.scope, report));
@@ -121,18 +128,31 @@ export const actExplainChange = toolAction('explain-change', (payload, _, report
   return svc.changeText(key, report);
 });
 export const actProposeReslot = toolAction('propose-reslot', (payload, context, report) =>
-  svc.proposeText({ accountId: accountOf(payload, context) }, report));
+  svc.proposeText({ accountId: accountOf(payload, context) }, report, payload.scope));
 export const actApplyReslot = actionText((payload, context) => {
   const planId = String(payload.planId || '').trim();
   if (!/^plan-[a-z0-9]+$/.test(planId)) return 'I need the plan id from propose-reslot (it starts with "plan-"), and the user must confirm first.';
-  return svc.applyText({ accountId: accountOf(payload, context) }, planId, payload.moveIds);
+  return svc.applyText({ accountId: accountOf(payload, context) }, planId, payload.moveIds, payload.confirmedMoves);
+});
+export const actSetChangeWindow = actionText((payload, context) => {
+  const key = typeof payload.key === 'string' && issueKeyFrom(payload.key);
+  if (!key) return 'Give one Jira work item key, for example ITC-5.';
+  return feat.setChangeWindowText({ accountId: accountOf(payload, context) }, { key, start: payload.start, end: payload.end });
 });
 export const actCheckWindow = toolAction('check-window', (payload, _, report) =>
   feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes,
     rolling: payload.rolling, batchSize: payload.batchSize }, report));
-export const actSuggestSafeStart = toolAction('suggest-safe-start', (payload, _, report) =>
-  feat.suggestSafeStartText({ cis: payload.configurationItems, start: payload.earliestStart,
+export const actDeploymentGate = toolAction('deployment-gate', (payload, _, report) =>
+  feat.deploymentGateText({ cis: payload.configurationItems, start: payload.start,
     durationMinutes: payload.durationMinutes, batchSize: payload.batchSize }, report));
+export const actFindItems = toolAction('find-items', (payload, _, report) => feat.findItemsText(payload.query, report));
+export const actSuggestSafeStart = toolAction('suggest-safe-start', (payload, _, report) => {
+  const issueKey = typeof payload.issueKey === 'string' && issueKeyFrom(payload.issueKey);
+  if (payload.issueKey !== undefined && !issueKey) return 'Give one visible Jira work item key, for example ITC-1.';
+  return feat.suggestSafeStartText({ issueKey, cis: payload.configurationItems, start: payload.earliestStart,
+    durationMinutes: payload.durationMinutes, rolling: payload.rolling, batchSize: payload.batchSize,
+    acceptPlannedOutage: payload.acceptPlannedOutage }, report);
+});
 export const actMapHealth = toolAction('map-health', (payload, _, report) => feat.mapHealthText(payload.service, report));
 export const actWhatIfMove = toolAction('what-if-move', (payload, _, report) => {
   const key = issueKeyFrom(payload.issueKey);

@@ -1,9 +1,9 @@
 # Last Path benchmark · full run
 
-Ran `node bench\run_bench.js` on 2026-12-21T20:04:01.715Z with Node v26.15.1 (win32 x64).
-Source commit `3f8b0dfa177fac37fe9f6f85e32842346b34a327`. Match the measured files by the SHA-256
+Ran `node bench\run_bench.js` on 2026-12-21T22:37:25.819Z with Node v26.15.1 (win32 x64).
+Source commit `c708055102a30639019653579377d5aefbaf2d71`. Match the measured files by the SHA-256
 hashes in `results.json` (computed with LF line endings, as the repository serves them).
-Measurement time was 78.48 s. The rollback buffer was 30 min.
+Measurement time was 79.87 s. The rollback buffer was 30 min.
 
 | Question | Result | Criterion | Verdict |
 |:--|:--|:--|:--|
@@ -11,7 +11,7 @@ Measurement time was 78.48 s. The rollback buffer was 30 min.
 | B. Planned calendar warnings per joint outage | 4.50 (2.20–9.00) median (p10–p90) | Descriptive | — |
 | B. Calendar warnings per joint outage with 30 min rollback | 5.75 (3.00–11.25) median (p10–p90) | Descriptive | — |
 | C. Planner clearance where bounded search succeeds | 99.14% (231/233) | Descriptive | — |
-| D. analyze p95 with 250 changes | 0.05157 s | < 2 s | Pass |
+| D. analyze p95 with 250 changes | 0.04755 s | < 2 s | Pass |
 | E. Demo as registered (SSO reboots at 02:00 and 02:20) | 28 warnings, 3 joint outages | 28 and 3 respectively | Pass |
 | Shipped demo (both SSO reboots booked 00:00–05:30, 40 minutes declared each) | 38 warnings, 3 joint outages | Descriptive | — |
 
@@ -49,9 +49,9 @@ A covered cause is checked during planned downtime without adding minutes. Each 
 
 | Shape | Cases | Span × service checks | analyze p50 (ms) | analyze p95 (ms) |
 |:--|--:|--:|--:|--:|
-| repeat | 100 | 1,800 | 3.880 | 7.109 |
-| nested | 100 | 1,800 | 3.287 | 5.672 |
-| pool | 20 | 100 | 0.957 | 1.518 |
+| repeat | 100 | 1,800 | 4.339 | 6.343 |
+| nested | 100 | 1,800 | 3.890 | 5.368 |
+| pool | 20 | 100 | 0.727 | 1.278 |
 
 ## B. What the calendar flags
 
@@ -109,9 +109,9 @@ Times include compilation. Machine load and the available slots affect these num
 
 | Changes | Median CIs | analyze p50 (ms) | analyze p95 (ms) | proposeReslot p50 (ms) | proposeReslot p95 (ms) |
 |--:|--:|--:|--:|--:|--:|
-| 25 | 208.0 | 1.563 | 2.699 | 19.750 | 187.873 |
-| 100 | 208.0 | 7.798 | 11.817 | 185.626 | 322.090 |
-| 250 | 208.0 | 34.891 | 51.571 | 1,254.038 | 1,809.616 |
+| 25 | 208.0 | 1.992 | 3.149 | 22.949 | 207.822 |
+| 100 | 208.0 | 6.731 | 10.511 | 159.011 | 290.580 |
+| 250 | 208.0 | 32.452 | 47.553 | 1,207.983 | 2,050.581 |
 
 ## E. Demo service impact
 

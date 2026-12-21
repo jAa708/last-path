@@ -18,7 +18,7 @@ async function checkLabel(props, expected, tone) {
 test('Window header keeps all five counts readable together, including singular and plural amber', async () => {
   const totals = { changes: 1000, naive: 2345, collisions: 3, exposures: 1, alone: 2, unchecked: 12, coveredCollisions: 23 };
   const w = { label: 'Saturday night', totals, collisions: [], exposures: [], alone: [] };
-  const render = await mount('board', 'WindowSection', { w });
+  const render = await mount('board', 'WindowHeader', { w });
   const header = render().child('Inline');
   assert.ok(header.shouldWrap);
   const labels = header.children.filter((n) => n.type === 'StatusLabel');
@@ -52,10 +52,9 @@ test('Plan purposes fit narrow cells and before/after values wrap as a unit', as
   const to = '$1,000';
   const render = await mount('board', 'Delta', { label: 'At risk', from, to, good: true });
   const group = render().find((p, n) => n.type === 'Inline' && p.shouldWrap, 'wrapping delta');
-  const values = group.children.find((n) => n.type === 'Inline').props.children;
-  assert.equal(values[1].props.glyph, 'arrow-right');
-  await checkLabel(values[0].props, from, 'danger');
-  await checkLabel(values[2].props, to, 'success');
+  assert.deepEqual(group.children.map((n) => n.type), ['Heading', 'Icon', 'Heading']);
+  assert.equal(group.children[1].props.glyph, 'arrow-right');
+  assert.deepEqual([text(group.children[0]), text(group.children[2])], [from, to]);
 });
 
 test('Board table and sidebar use the same wrapping verdict beside a long date', async () => {
@@ -86,9 +85,10 @@ site('An extended rollback still shows its continuation and explains the shared 
   const saturday = await section('w-sat');
   const outside = await section('other');
   const tail = outside.child('Collision');
+  const counts = () => app().nodes.filter((n) => n.type === 'Step').map((n) => n.props.value);
   const original = saturday.find((p, n) => n.type === 'Collision' && p.ev.id === tail.ev.id, 'SSO outage');
   const card = await mount('board', 'Collision', original);
-  assert.match(app().text, /38 warnings.*3 combinations/);
+  assert.deepEqual(counts(), [38, 3]);
   assert.equal(original.ev.end, tail.ev.start);
   assert.match(card().text, /each need only 40 minutes of their booked windows/);
   assert.doesNotMatch(card().text, /counts it once/);
@@ -97,11 +97,24 @@ site('An extended rollback still shows its continuation and explains the shared 
   assert.ok(!card(tail).text.includes(tail.ev.id));
 });
 
+test('A window that becomes safe draws its changes at once, and a busy or finished one stays short', async () => {
+  const row = (key, status) => ({ key, status, leftPct: 0, widthPct: 10 });
+  const render = await mount('parts', 'Timeline', { t: { rows: [row('A-1', 'red'), row('A-2', 'green')], bands: [], ticks: [] } });
+  const drawn = (view) => view.nodes.filter((n) => n.type === 'Lane').map((n) => n.props.link);
+  assert.deepEqual(drawn(render()), ['A-1']);
+  // The same mounted component, after the new times were applied.
+  const calm = { t: { rows: [row('A-1', 'green'), row('A-2', 'green')], bands: [], ticks: [] }, highlight: ['A-1'] };
+  assert.deepEqual(drawn(render(calm)), ['A-1', 'A-2']);
+  render(calm).button('Show only changes at risk').onClick();
+  assert.deepEqual(drawn(render(calm)), ['A-1']);
+  assert.deepEqual(drawn(render({ t: { rows: [row('A-3', 'done')], bands: [], ticks: [] } })), []);
+});
+
 site('Demo shows the SSO outage once on Saturday and explains both exact-time steps in order', async () => {
   await svc.seed({ projectKey: 'OPS', tz: 'America/Bogota', confirmReplace: true });
   const data = await svc.board();
   const app = await mount('board', 'App', {}, async () => data);
-  assert.match(app().text, /38 warnings.*3 combinations/);
+  assert.deepEqual(app().nodes.filter((n) => n.type === 'Step').map((n) => n.props.value), [38, 3]);
   assert.ok(!app().nodes.some((n) => n.type === 'WindowSection' && n.props.w.id === 'other'));
   const props = app().find((p, n) => n.type === 'WindowSection' && p.w.id === 'w-sat', 'Saturday');
   const saturday = (await mount('board', 'WindowSection', props))();
@@ -111,18 +124,20 @@ site('Demo shows the SSO outage once on Saturday and explains both exact-time st
   const card = (await mount('board', 'Collision', sso))();
   assert.doesNotMatch(card.text, /counts it once|needs only/);
   assert.equal(card.text.match(/each need only 40 minutes/g)?.length, 1);
-  assert.match(card.text, /up to 70 min · times inside the booking are not fixed yet/);
-  const timeline = (await mount('parts', 'Timeline', saturday.child('Timeline')))();
+  assert.match(card.text, /up to 70 min each\./);
+  assert.equal(card.child('CardTitle').tag.text, 'Exact times not set');
+  const schedule = (await mount('board', 'WindowSchedule', app().find((p, n) => n.type === 'WindowSchedule' && p.w.id === 'w-sat', 'Saturday schedule')))();
+  const timeline = (await mount('parts', 'Timeline', schedule.child('Timeline')))();
   const lanes = timeline.nodes.filter((n) => n.type === 'Lane').map((n) => n.props);
-  const band = lanes.find((row) => row.name === 'Possible overlap');
+  const band = lanes.find((row) => row.name === 'Exact time not set');
   assert.equal(band.parts[0].pct, 100);
   const booked = band.parts[0].bg;
-  assert.equal(booked, 'color.background.accent.blue.subtle');
+  assert.equal(booked, 'color.background.accent.blue.subtler');
   assert.ok(lanes.find((row) => row.name === 'Outage').parts.every((part) => part.pct < 100));
   for (const c of sso.ev.changes) {
     assert.equal(lanes.find((row) => row.name.startsWith(c.key + ' · ')).parts[1].bg, booked);
   }
-  assert.match((await mount('parts', 'Legend', timeline.child('Legend')))().text, /Booked · time not fixed/);
+  assert.match((await mount('parts', 'Legend', timeline.child('Legend')))().text, /Exact time not set/);
   const plan = await svc.propose(context);
   const proposal = await mount('board', 'Plan', { plan });
   const rows = proposal().child('DynamicTable').rows.filter((_, i) => plan.moves[i].kind === 'exact');
@@ -131,10 +146,11 @@ site('Demo shows the SSO outage once on Saturday and explains both exact-time st
     [0, '00:00 – 00:40', 'Partial improvement'], [1, '01:10 – 01:50', 'Removes an outage'],
   ]) {
     const cell = (key) => rows[i].cells.find((c) => c.key === key).content;
-    assert.equal(text(cell('k')), 'Set an exact time');
+    assert.equal(cell('k').type, 'Checkbox');
+    assert.equal(text(cell('why')), 'Set an exact time');
     assert.ok(text(cell('f')).includes('00:00 – 05:30'));
     assert.ok(text(cell('t')).includes(slot));
-    const purpose = await mount('board', 'Purpose', cell('why').props);
+    const purpose = await mount('board', 'Purpose', cell('why').props.children.find((n) => n.type === 'Purpose').props);
     await checkLabel(purpose().child('StatusLabel'), effect);
   }
 });

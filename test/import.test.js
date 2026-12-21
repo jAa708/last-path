@@ -26,11 +26,11 @@ function accept(input) {
 }
 
 test('import rejects empty maps and requires both a service and a CI in each format', () => {
-  for (const empty of ['{}', { topology: {} }, header]) reject(empty, /at least one service/i, /at least one CI/i);
+  for (const empty of ['{}', { topology: {} }, header]) reject(empty, /at least one service/i, /at least one configuration item/i);
   reject({ cis: [{ id: 'a' }] }, /at least one service/i);
   reject(csv('ci,a,A'), /at least one service/i);
-  reject({ services: [{ id: 's', structure: 'ci:a' }] }, /at least one CI/i);
-  reject(csv('service,s,S', 'depends,s,a'), /at least one CI/i);
+  reject({ services: [{ id: 's', structure: 'ci:a' }] }, /at least one configuration item/i);
+  reject(csv('service,s,S', 'depends,s,a'), /at least one configuration item/i);
 });
 
 test('equivalent member paths cannot vote twice, including nested and inline groups', () => {

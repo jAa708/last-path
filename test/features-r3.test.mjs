@@ -189,7 +189,7 @@ test('X24 L10 — candidate run-up includes its actual interval, failed visibili
   assert.doesNotMatch(reply, /cannot see|OPS-\d+/);
   J.bulkFails = false;
   intercept(t, 'asUser', () => resp(503, {}));
-  assert.match(await actWhatIfMove({ issueKey: 'OPS-1', newStart: start }), /could not confirm visibility/i);
+  assert.match(await actWhatIfMove({ issueKey: 'OPS-1', newStart: start }), /could not confirm what you can see.*Open Last Path once in Jira/i);
 });
 
 test('X29 X42 — check-window defaults only omitted durations and requests an offset for a repeated time', async () => {
@@ -321,17 +321,17 @@ test('X8 X22 X53 U26 D24 — scope, date, concise names, ADF panel and independe
   assert.equal(J.issues.size, 2);
   const result = await cabPack(ctx, 'this Saturday');
   const pack = issue(result.key);
-  assert.match(pack.summary, /^CAB pack · Jan 9, 2027 – Jan 9, 2027 \(prepared /);
+  assert.match(pack.summary, /^CAB pack for Saturday night window, Jan 9, 2027, 00:00 – 06:00 UTC \(prepared /);
   assert.equal(pack.description.content[0].type, 'panel');
   const content = adfText(pack.description);
-  assert.match(content, /shows 1 overlap warning .*finds 1 predicted outage /);
+  assert.match(content, /finds 1 predicted outage .*shows 1 overlap warning /);
   assert.match(content, /OPS-1 Maintenance on a/);
   assert.match(content, /partial: more groups may matter/);
   assert.doesNotMatch(content, /\(s\)/);
   KV.get('windows').push({ id: 'w-sun', name: 'Sunday night window', start: sat + 86400_000, end: sat + 2 * 86400_000 });
   const sunday = await cabPack({ accountId: 'reviewer' }, 'Sunday');
   const empty = adfText(issue(sunday.key).description);
-  assert.match(empty, /finds 0 predicted outages.*No changes are scheduled in this window/);
+  assert.match(empty, /finds no joint outage\..*No changes are scheduled in this window/);
   assert.doesNotMatch(empty, /Every change.*safe|OPS-1/);
 });
 
