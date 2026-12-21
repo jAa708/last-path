@@ -178,7 +178,7 @@ function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) 
     cells: [
       { key: 'why', content: <Purpose m={m} /> },
       { key: 'k', content: <Rich><Item c={m} /></Rich> },
-      { key: 's', content: <Stack space="space.025"><Text>{m.summary}</Text>{m.reason ? <Small>{m.reason}</Small> : null}</Stack> },
+      { key: 's', content: <Stack space="space.025"><Text>{m.summary}</Text>{m.reason ? <Box><Small>{m.reason}</Small></Box> : null}</Stack> },
       { key: 'f', content: <Text as="strike" color="color.text.subtle">{m.fromLabel}</Text> },
       { key: 't', content: <Text weight="bold">{m.toLabel}</Text> },
       { key: 'w', content: <Text>{m.window}</Text> },
@@ -226,7 +226,7 @@ function Facts({ facts, truncated, pending, failed, onRetry }) {
   const rows = facts.map((f, i) => ({
     key: `${f.groupId}-${f.variantK}-${i}`,
     cells: [
-      { key: 'g', content: <Stack space="space.025"><Text weight="bold">{f.groupName || f.groupId}</Text>{f.k && f.n ? <Small>{`map says ${f.k} of ${f.n}`}</Small> : null}</Stack> },
+      { key: 'g', content: <Stack space="space.025"><Text weight="bold">{f.groupName || f.groupId}</Text>{f.k && f.n ? <Box><Small>{`map says ${f.k} of ${f.n}`}</Small></Box> : null}</Stack> },
       { key: 's', content: <Text>{factConsequence(f)}</Text> },
     ],
   }));
