@@ -1,7 +1,7 @@
 // Function handlers referenced from manifest.yml.
 import Resolver from '@forge/resolver';
 import * as svc from './backend/service.js';
-import { listProjects } from './backend/jira.js';
+import * as feat from './backend/features.js';
 
 const wrap = (fn) => async (req) => {
   try {
@@ -12,45 +12,81 @@ const wrap = (fn) => async (req) => {
   }
 };
 
-const issueKeyOf = (context) => context && context.extension && context.extension.issue && context.extension.issue.key;
+// Resolver context is provided by Forge and cannot be altered by the caller, so it is safe for authorization.
+const ctxOf = (context) => ({
+  accountId: context && context.accountId,
+  issueId: context && context.extension && context.extension.issue && String(context.extension.issue.id),
+  issueKey: context && context.extension && context.extension.issue && context.extension.issue.key,
+});
 
-// Resolver for the change board (global page) and the issue panel: read, plan and apply. No setup operations here.
+// Resolver for the change board (global page) and the issue sidebar. Writes check the caller's Jira permissions.
 const ui = new Resolver();
-ui.define('board', wrap(() => svc.board()));
-ui.define('issueView', wrap(({ context }) => svc.issueView(issueKeyOf(context))));
-ui.define('saveChange', wrap(({ payload, context }) => svc.saveChange(issueKeyOf(context), payload)));
-ui.define('removeChange', wrap(({ context }) => svc.removeChange(issueKeyOf(context))));
-ui.define('propose', wrap(() => svc.propose()));
-ui.define('apply', wrap(({ payload, context }) => svc.apply(payload.planId, context.accountId)));
+ui.define('board', wrap(() => svc.board({ persist: true })));
+ui.define('issueView', wrap(async ({ context }) => {
+  const c = ctxOf(context);
+  await svc.requireBrowse(c.issueId);
+  return svc.issueView(c, { persist: true });
+}));
+ui.define('saveChange', wrap(({ payload, context }) => svc.saveChange(ctxOf(context), payload || {})));
+ui.define('removeChange', wrap(({ context }) => svc.removeChange(ctxOf(context))));
+ui.define('propose', wrap(({ context }) => svc.propose(ctxOf(context))));
+ui.define('apply', wrap(({ payload, context }) => svc.apply(ctxOf(context), payload && payload.planId)));
+ui.define('cabPack', wrap(({ payload, context }) => feat.cabPack(ctxOf(context), payload && payload.windowName)));
 export const uiHandler = ui.getDefinitions();
 
-// Resolver for the admin page only (Jira shows admin pages to Jira admins only).
+// Resolver for the admin page. Every operation re-checks that the caller is a Jira administrator.
 const admin = new Resolver();
 admin.define('setup', wrap(() => svc.setup()));
-admin.define('projects', wrap(() => listProjects()));
-admin.define('seed', wrap(({ payload }) => svc.seed(payload)));
+admin.define('projects', wrap(() => svc.projects()));
+admin.define('seed', wrap(({ payload }) => svc.seed(payload || {})));
 admin.define('reset', wrap(() => svc.resetDemo()));
-admin.define('setGroupK', wrap(({ payload }) => svc.setGroupK(payload.groupId, payload.k)));
+admin.define('remove', wrap(({ payload }) => svc.removeDemo(payload || {})));
+admin.define('setGroupK', wrap(({ payload }) => svc.setGroupK(payload && payload.groupId, payload && payload.k)));
+admin.define('mapHealth', wrap(() => feat.mapHealth()));
+admin.define('untrackMissing', wrap(() => svc.untrackMissing()));
+admin.define('sampleCsv', wrap(({ payload }) => feat.sampleCsv(payload && payload.kind)));
+admin.define('importPreview', wrap(({ payload }) => feat.importPreview(payload && payload.text)));
+admin.define('importApply', wrap(({ payload }) => feat.importApply(payload && payload.text, payload && payload.accept, payload && payload.force)));
 export const adminHandler = admin.getDefinitions();
 
-// Rovo agent actions. Inputs may be missing or invented by the model, so each one validates what it gets.
-const issueKeyFrom = (payload) => {
-  const raw = (payload && (payload.issueKey || (payload.context && payload.context.jira && payload.context.jira.issueKey))) || '';
-  const m = String(raw).toUpperCase().match(/[A-Z][A-Z0-9_]+-\d+/);
+// Sidebar lozenge for jira:issueContext (dynamic properties). Never throws: no status is better than an error.
+export const issueContextStatus = async (payload) => {
+  try {
+    const issue = payload && payload.extension && payload.extension.issue;
+    return await feat.issueStatus(issue && issue.id);
+  } catch (e) {
+    console.warn('status failed', e && e.message);
+    return {};
+  }
+};
+
+// Rovo agent actions (some also exposed as MCP tools). Inputs are extracted by the model and may be missing or
+// invented, so they are validated and never used for authorization; identity comes from the invocation context.
+const issueKeyFrom = (raw) => {
+  const m = String(raw || '').toUpperCase().match(/[A-Z][A-Z0-9_]+-\d+/);
   return m ? m[0] : null;
 };
-const actionText = (fn) => async (payload) => {
-  try { return await fn(payload); } catch (e) { console.error('action error', e && e.message); return `Last Path could not do that: ${(e && e.message) || 'unexpected error'}`; }
+// Identity comes only from the invocation context Forge provides, never from the payload the model filled in.
+const accountOf = (payload, context) => (context && context.principal && context.principal.accountId) || null;
+const actionText = (fn) => async (payload, context) => {
+  try { return await fn(payload || {}, context); } catch (e) { console.error('action error', e && e.message); return `Last Path could not do that: ${(e && e.message) || 'unexpected error'}`; }
 };
-export const actListCollisions = actionText(() => svc.collisionsText());
+export const actListCollisions = actionText((payload) => svc.collisionsText(payload.scope));
 export const actExplainChange = actionText((payload) => {
-  const key = issueKeyFrom(payload);
+  const key = issueKeyFrom(payload.issueKey || (payload.context && payload.context.jira && payload.context.jira.issueKey));
   if (!key) return 'Tell me which work item (for example KAN-12) you want explained.';
   return svc.changeText(key);
 });
-export const actProposeReslot = actionText(() => svc.proposeText());
-export const actApplyReslot = actionText((payload) => {
-  const planId = payload && String(payload.planId || '').trim();
-  if (!planId || !planId.startsWith('plan-')) return 'I need the plan id from propose-reslot (it starts with "plan-"), and the user must confirm first.';
-  return svc.applyText(planId, payload.context && payload.context.accountId);
+export const actProposeReslot = actionText((payload, context) => svc.proposeText({ accountId: accountOf(payload, context) }));
+export const actApplyReslot = actionText((payload, context) => {
+  const planId = String(payload.planId || '').trim();
+  if (!/^plan-[a-z0-9]+$/.test(planId)) return 'I need the plan id from propose-reslot (it starts with "plan-"), and the user must confirm first.';
+  return svc.applyText({ accountId: accountOf(payload, context) }, planId);
 });
+export const actCheckWindow = actionText((payload) => feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes }));
+export const actWhatIfMove = actionText((payload) => {
+  const key = issueKeyFrom(payload.issueKey);
+  if (!key) return 'Tell me which work item (for example KAN-12) to try at another time, and the new start.';
+  return feat.whatIfMoveText({ issueKey: key, newStart: payload.newStart });
+});
+export const actCabPack = actionText((payload, context) => feat.cabPackText({ accountId: accountOf(payload, context) }, payload.window));

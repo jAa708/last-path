@@ -1,0 +1,138 @@
+// Stub of @forge/api with a fake Jira for the offline security harness.
+// asApp sees everything. asUser sees only projects where J.user has BROWSE_PROJECTS.
+// JQL `id in (...)`: strictNonexistent -> 400 if an id does not exist (reported by Jira users);
+// strictHidden -> 400 if an id exists but the searcher cannot see it (inferred, not confirmed).
+const J = {
+  user: null,
+  asUserFails: false,
+  strictNonexistent: true,
+  strictHidden: false,
+  users: {},
+  projects: {},
+  issues: new Map(),
+  nextId: 10000,
+  counters: {},
+  log: [],
+};
+globalThis.__jira = J;
+
+J.createIssue = (project, summary, labels = [], description = null) => {
+  const id = String(J.nextId++);
+  J.counters[project] = (J.counters[project] || 0) + 1;
+  const issue = { id, key: `${project}-${J.counters[project]}`, project, summary, labels, description, props: {}, comments: [], links: [] };
+  J.issues.set(id, issue);
+  return issue;
+};
+const find = (idOrKey) => J.issues.get(String(idOrKey)) || [...J.issues.values()].find((i) => i.key === idOrKey) || null;
+const perms = (who, project) => (who === 'app' ? new Set(['BROWSE_PROJECTS', 'EDIT_ISSUES', 'CREATE_ISSUES', 'DELETE_ISSUES', 'LINK_ISSUES', 'ADD_COMMENTS']) : new Set(((J.users[who] || {}).perms || {})[project] || []));
+// An issue with a security level is visible only to users listed in issue.securityUsers (and to the app).
+const canSee = (who, issue) => perms(who, issue.project).has('BROWSE_PROJECTS') && (!issue.security || who === 'app' || (issue.securityUsers || []).includes(who));
+
+const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, text: async () => (body == null ? '' : JSON.stringify(body)) });
+const err = (status, msg) => resp(status, { errorMessages: [msg] });
+
+function handle(who, path, options = {}) {
+  J.log.push({ who, method: options.method || 'GET', path });
+  if (who !== 'app' && J.asUserFails) return err(401, 'User consent required');
+  const url = new URL(path, 'http://jira.local');
+  const p = url.pathname;
+  const method = (options.method || 'GET').toUpperCase();
+  const body = options.body ? JSON.parse(options.body) : null;
+  let m;
+
+  if (p === '/rest/api/3/mypermissions') {
+    const keys = (url.searchParams.get('permissions') || '').split(',');
+    const user = J.users[who] || {};
+    let set = new Set();
+    if (url.searchParams.get('issueId')) {
+      const issue = find(url.searchParams.get('issueId'));
+      if (!issue) return err(404, 'Issue does not exist or you do not have permission to see it.');
+      set = canSee(who, issue) ? perms(who, issue.project) : new Set();
+    } else if (url.searchParams.get('projectKey')) {
+      set = perms(who, url.searchParams.get('projectKey'));
+    } else if (user.admin) set = new Set(['ADMINISTER']);
+    const out = {};
+    for (const k of keys) out[k] = { key: k, havePermission: set.has(k) };
+    return resp(200, { permissions: out });
+  }
+  if (p === '/rest/api/3/project/search') {
+    const values = Object.values(J.projects).filter((pr) => perms(who, pr.key).has('CREATE_ISSUES')).map((pr) => ({ id: pr.id, key: pr.key, name: pr.name, projectTypeKey: pr.projectTypeKey }));
+    return resp(200, { values, isLast: true });
+  }
+  if ((m = p.match(/^\/rest\/api\/3\/issue\/createmeta\/([^/]+)\/issuetypes$/))) {
+    return resp(200, { issueTypes: [{ id: '3', name: 'Task', untranslatedName: 'Task', subtask: false }] });
+  }
+  if (p === '/rest/api/3/issue/bulk' && method === 'POST') {
+    const issues = body.issueUpdates.map((u) => J.createIssue(u.fields.project.key, u.fields.summary, u.fields.labels || [], u.fields.description || null)).map((i) => ({ id: i.id, key: i.key }));
+    return resp(201, { issues, errors: [] });
+  }
+  if (p === '/rest/api/3/issue' && method === 'POST') {
+    const i = J.createIssue(body.fields.project.key, body.fields.summary, body.fields.labels || [], body.fields.description || null);
+    return resp(201, { id: i.id, key: i.key });
+  }
+  if (p === '/rest/api/3/issue/bulkfetch' && method === 'POST') {
+    if (J.bulkFails) return err(500, 'bulk fetch failed');
+    const issues = [];
+    const issueErrors = [];
+    for (const id of body.issueIdsOrKeys) {
+      const issue = find(id);
+      if (issue && canSee(who, issue)) issues.push({ id: issue.id, key: issue.key, fields: { summary: issue.summary, project: { key: issue.project }, security: issue.security ? { id: '1', name: 'Confidential' } : null } });
+      else issueErrors.push({ id, error: 'not found' });
+    }
+    return resp(200, { issues, issueErrors });
+  }
+  if (p === '/rest/api/3/issueLink' && method === 'POST') {
+    const a = find(body.inwardIssue.key);
+    if (a) a.links.push(body.outwardIssue.key);
+    return resp(201, null);
+  }
+  if (p === '/rest/api/3/search/jql' && method === 'POST') {
+    const jql = body.jql;
+    if ((m = jql.match(/^id in \(([\d,]+)\)$/))) {
+      const ids = m[1].split(',');
+      for (const id of ids) {
+        const issue = J.issues.get(id);
+        if ((!issue && J.strictNonexistent) || (issue && !canSee(who, issue) && J.strictHidden)) return err(400, `A value with ID '${id}' does not exist for the field 'id'.`);
+      }
+      const found = ids.map((id) => J.issues.get(id)).filter((i) => i && canSee(who, i));
+      return resp(200, { issues: found.map((i) => ({ id: i.id, key: i.key, fields: { summary: i.summary, labels: i.labels } })), isLast: true });
+    }
+    if ((m = jql.match(/^project = "([^"]+)" AND labels = last-path-demo/))) {
+      const found = [...J.issues.values()].filter((i) => i.project === m[1] && i.labels.includes('last-path-demo') && canSee(who, i));
+      return resp(200, { issues: found.map((i) => ({ id: i.id, key: i.key, fields: { summary: i.summary, labels: i.labels } })), isLast: true });
+    }
+    return err(400, `fake jira: unsupported JQL ${jql}`);
+  }
+  if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)\/comment$/)) && method === 'POST') {
+    const issue = find(decodeURIComponent(m[1]));
+    if (!issue) return err(404, 'no issue');
+    issue.comments.push(body);
+    return resp(201, { id: String(issue.comments.length) });
+  }
+  if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)\/properties\/([^/]+)$/))) {
+    const issue = find(decodeURIComponent(m[1]));
+    if (!issue || !canSee(who, issue)) return err(404, 'no issue');
+    const k = decodeURIComponent(m[2]);
+    if (method === 'PUT') { issue.props[k] = body; return resp(200, null); }
+    if (method === 'DELETE') { if (!(k in issue.props)) return err(404, 'no property'); delete issue.props[k]; return resp(204, null); }
+    if (!(k in issue.props)) return err(404, 'no property');
+    return resp(200, { key: k, value: issue.props[k] });
+  }
+  if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)$/))) {
+    const issue = find(decodeURIComponent(m[1]));
+    if (!issue || !canSee(who, issue)) return err(404, 'Issue does not exist or you do not have permission to see it.');
+    if (method === 'DELETE') {
+      if (!perms(who, issue.project).has('DELETE_ISSUES')) return err(403, 'You do not have permission to delete issues in this project.');
+      J.issues.delete(issue.id); return resp(204, null);
+    }
+    return resp(200, { id: issue.id, key: issue.key, fields: { summary: issue.summary } });
+  }
+  return err(400, `fake jira: unsupported ${method} ${p}`);
+}
+
+export const route = (strings, ...vals) => strings.reduce((a, s, i) => a + s + (i < vals.length ? encodeURIComponent(String(vals[i])) : ''), '');
+const api = {
+  asUser: () => ({ requestJira: async (path, options) => handle(J.user, path, options) }),
+  asApp: () => ({ requestJira: async (path, options) => handle('app', path, options) }),
+};
+export default api;

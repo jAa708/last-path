@@ -1,0 +1,165 @@
+# Last Path service map. Lines that start with # are comments. In a member row, a+b is one path (both needed).
+type,id,name,extra
+# Services (users, cost per hour of downtime)
+service,payroll,Payroll,users=2400;costPerHour=18000
+service,login,Customer login (SSO),users=85000;costPerHour=42000
+service,store,Online store,users=120000;costPerHour=65000
+service,payments,Payments API,users=40000;costPerHour=50000
+service,email,Email,users=3100;costPerHour=9000
+service,warehouse,Warehouse scanning,users=600;costPerHour=26000
+service,reporting,Reporting,users=300;costPerHour=1500
+service,hr,HR portal,users=3100;costPerHour=3000
+# Configuration items (type, data centre)
+ci,core-sw-1,core-sw-1,type=Core switch;dc=DC1
+ci,core-sw-2,core-sw-2,type=Core switch;dc=DC2
+ci,fw-1,fw-1,type=Firewall;dc=DC1
+ci,fw-2,fw-2,type=Firewall;dc=DC2
+ci,lb-1,lb-1,type=Load balancer;dc=DC1
+ci,lb-2,lb-2,type=Load balancer;dc=DC2
+ci,isp-a,isp-a,type=Internet uplink;dc=DC1
+ci,isp-b,isp-b,type=Internet uplink;dc=DC2
+ci,dns-1,dns-1,type=DNS server;dc=DC1
+ci,dns-2,dns-2,type=DNS server;dc=DC2
+ci,ad-dc-1,ad-dc-1,type=Domain controller;dc=DC1
+ci,ad-dc-2,ad-dc-2,type=Domain controller;dc=DC2
+ci,ad-dc-3,ad-dc-3,type=Domain controller;dc=DC2
+ci,sso-1,sso-1,type=SSO server;dc=DC1
+ci,sso-2,sso-2,type=SSO server;dc=DC2
+ci,san-a,san-a,type=Storage array;dc=DC1
+ci,san-b,san-b,type=Storage array;dc=DC2
+ci,pay-app-1,pay-app-1,type=Payroll app server;dc=DC1
+ci,pay-app-2,pay-app-2,type=Payroll app server;dc=DC1
+ci,pay-app-3,pay-app-3,type=Payroll app server;dc=DC2
+ci,pay-db-1,pay-db-1,type=Payroll database;dc=DC1
+ci,pay-db-2,pay-db-2,type=Payroll database;dc=DC2
+ci,web-1,web-1,type=Store web server;dc=DC1
+ci,web-2,web-2,type=Store web server;dc=DC1
+ci,web-3,web-3,type=Store web server;dc=DC2
+ci,web-4,web-4,type=Store web server;dc=DC2
+ci,cache-1,cache-1,type=Store cache;dc=DC1
+ci,cache-2,cache-2,type=Store cache;dc=DC2
+ci,store-db-1,store-db-1,type=Store database;dc=DC1
+ci,store-db-2,store-db-2,type=Store database;dc=DC2
+ci,pay-api-1,pay-api-1,type=Payments API node;dc=DC1
+ci,pay-api-2,pay-api-2,type=Payments API node;dc=DC2
+ci,mx-1,mx-1,type=Mail gateway;dc=DC1
+ci,mx-2,mx-2,type=Mail gateway;dc=DC2
+ci,mail-1,mail-1,type=Mailbox server;dc=DC1
+ci,mail-2,mail-2,type=Mailbox server;dc=DC2
+ci,wms-app-1,wms-app-1,type=Warehouse app server;dc=DC1
+ci,wms-app-2,wms-app-2,type=Warehouse app server;dc=DC2
+ci,wms-db-1,wms-db-1,type=Warehouse database;dc=DC1
+ci,wms-db-2,wms-db-2,type=Warehouse database;dc=DC2
+ci,wifi-ctrl-1,wifi-ctrl-1,type=Warehouse Wi-Fi controller;dc=DC1
+ci,wifi-ctrl-2,wifi-ctrl-2,type=Warehouse Wi-Fi controller;dc=DC2
+ci,dwh-1,dwh-1,type=Data warehouse;dc=DC2
+ci,hr-app-1,hr-app-1,type=HR portal server;dc=DC1
+ci,hr-app-2,hr-app-2,type=HR portal server;dc=DC2
+# Redundancy groups (k = how many members must stay up) and their members
+group,g-core,Core switches,k=1
+member,g-core,core-sw-1
+member,g-core,core-sw-2
+group,g-fw,Firewalls,k=1
+member,g-fw,fw-1
+member,g-fw,fw-2
+group,g-lb,Load balancers,k=1
+member,g-lb,lb-1
+member,g-lb,lb-2
+group,g-isp,Internet uplinks,k=1
+member,g-isp,isp-a
+member,g-isp,isp-b
+group,g-dns,DNS servers,k=1
+member,g-dns,dns-1
+member,g-dns,dns-2
+group,g-ad,Domain controllers,k=1
+member,g-ad,ad-dc-1
+member,g-ad,ad-dc-2
+member,g-ad,ad-dc-3
+group,g-sso,SSO servers,k=1
+member,g-sso,sso-1
+member,g-sso,sso-2
+group,g-pay-app,Payroll app cluster,k=2
+member,g-pay-app,pay-app-1
+member,g-pay-app,pay-app-2
+member,g-pay-app,pay-app-3
+group,g-pay-db,Payroll database (primary / replica),k=1
+member,g-pay-db,pay-db-1+san-a
+member,g-pay-db,pay-db-2+san-b
+group,g-web,Store web farm,k=2
+member,g-web,web-1
+member,g-web,web-2
+member,g-web,web-3
+member,g-web,web-4
+group,g-cache,Store cache,k=1
+member,g-cache,cache-1
+member,g-cache,cache-2
+group,g-store-db,Store database (primary / replica),k=1
+member,g-store-db,store-db-1+san-a
+member,g-store-db,store-db-2+san-b
+group,g-pay-api,Payments API nodes,k=1
+member,g-pay-api,pay-api-1
+member,g-pay-api,pay-api-2
+group,g-mx,Mail gateways,k=1
+member,g-mx,mx-1
+member,g-mx,mx-2
+group,g-mail,Mailbox servers,k=1
+member,g-mail,mail-1
+member,g-mail,mail-2
+group,g-wms-app,Warehouse app servers,k=1
+member,g-wms-app,wms-app-1
+member,g-wms-app,wms-app-2
+group,g-wms-db,Warehouse database (primary / replica),k=1
+member,g-wms-db,wms-db-1+san-a
+member,g-wms-db,wms-db-2+san-b
+group,g-wifi,Warehouse Wi-Fi controllers,k=1
+member,g-wifi,wifi-ctrl-1
+member,g-wifi,wifi-ctrl-2
+group,g-hr-app,HR portal servers,k=1
+member,g-hr-app,hr-app-1
+member,g-hr-app,hr-app-2
+# What each service needs, in series
+depends,payroll,g-core
+depends,payroll,g-fw
+depends,payroll,g-dns
+depends,payroll,g-ad
+depends,payroll,g-pay-app
+depends,payroll,g-pay-db
+depends,login,g-core
+depends,login,g-lb
+depends,login,g-dns
+depends,login,g-ad
+depends,login,g-sso
+depends,store,g-isp
+depends,store,g-core
+depends,store,g-fw
+depends,store,g-lb
+depends,store,g-dns
+depends,store,g-web
+depends,store,g-cache
+depends,store,g-store-db
+depends,payments,g-isp
+depends,payments,g-core
+depends,payments,g-fw
+depends,payments,g-lb
+depends,payments,g-pay-api
+depends,payments,g-store-db
+depends,email,g-isp
+depends,email,g-core
+depends,email,g-fw
+depends,email,g-dns
+depends,email,g-ad
+depends,email,g-mx
+depends,email,g-mail
+depends,warehouse,g-core
+depends,warehouse,g-dns
+depends,warehouse,g-wifi
+depends,warehouse,g-wms-app
+depends,warehouse,g-wms-db
+depends,reporting,g-core
+depends,reporting,dwh-1
+depends,reporting,san-b
+depends,hr,g-core
+depends,hr,g-lb
+depends,hr,g-dns
+depends,hr,g-sso
+depends,hr,g-hr-app

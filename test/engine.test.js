@@ -45,7 +45,7 @@ test('cut sets agree with direct evaluation on every outage pattern of the demo 
     for (let size = 1; size <= 3; size += 1) subsets.push(...E.combinations(cis, size));
     for (const sub of subsets) {
       const down = new Set(sub);
-      const byCuts = svc.cuts.some((c) => c.every((x) => down.has(x)));
+      const byCuts = E.cutSets(svc.structure).some((c) => c.every((x) => down.has(x)));
       assert.equal(!E.isUp(svc.structure, down), byCuts, `${svc.id} down=${sub.join(',')}`);
     }
   }
@@ -84,9 +84,18 @@ test('demo: re-slot clears every collision within the allowed windows', () => {
   const plan = E.proposeReslot({ topology: demo.topology(), changes: demoChanges(), windows: demo.windows(sat), bufferMin: 30, now: sat - 24 * H });
   assert.equal(plan.before.collisions, 3);
   assert.equal(plan.after.collisions, 0);
-  assert.ok(plan.moves.length >= 3 && plan.moves.length <= 4, `moves: ${plan.moves.length}`);
+  assert.equal(plan.moves.filter((m) => m.kind === 'outage').length, 3);
+  assert.ok(plan.moves.filter((m) => m.kind === 'redundancy').length <= 3);
+  assert.equal(plan.after.exposures, 0, 'the optional moves should restore redundancy on the demo');
   const freeze = demo.windows(sat).find((w) => w.type === 'freeze');
   for (const m of plan.moves) assert.ok(!(m.to.start < freeze.end && freeze.start < m.to.end), 'move lands in the freeze');
+});
+
+test('what-if: domain controllers needing 2 of 3 turns the amber pair into an outage', () => {
+  const topo = demo.topology();
+  topo.groups.find((g) => g.id === 'g-ad').k = 2;
+  const res = E.analyze({ topology: topo, changes: demoChanges(), bufferMin: 30 });
+  assert.ok(res.collisions.some((c) => c.changes.join('+') === 'D08+D09'));
 });
 
 test('what-if: making the web farm 1-of-4 removes the triple collision', () => {
@@ -103,7 +112,113 @@ test('a new change on SAN-B during the SAN-A firmware takes several services dow
   const res = E.analyze({ topology: demo.topology(), changes: ch, bufferMin: 30 });
   const hit = res.collisions.find((c) => c.changes.join('+') === 'D02+NEW');
   assert.ok(hit, 'SAN-A + SAN-B collision expected');
-  assert.deepEqual(hit.services.map((s) => s.id).sort(), ['payments', 'payroll', 'reporting', 'store', 'warehouse'].filter((x) => x !== 'reporting').sort());
+  assert.deepEqual(hit.services.map((s) => s.id).sort(), ['payments', 'store', 'warehouse']);
+  // Payroll is one outage with two alternative causes (pay-db-2 or san-b, each with san-a), priced once.
+  const pay = res.collisions.find((c) => c.services.some((s) => s.id === 'payroll'));
+  assert.equal(pay.changes.join('+'), 'D01+D02+NEW');
+  assert.deepEqual(pay.alternatives.map((a) => a.join('+')).sort(), ['D01+D02', 'D02+NEW']);
+  // On its own the SAN-B change takes Reporting down (a planned outage), and the board must not call it safe alone.
+  assert.ok(res.alone.some((a) => a.changes[0] === 'NEW' && a.services.some((s) => s.id === 'reporting')));
+});
+
+const at = (h) => Date.UTC(2027, 0, 2, 5, 0) + h * H;
+const topoWith = (mutate) => { const t = demo.topology(); mutate(t); return t; };
+
+test('one outage is priced once even with several alternative causes (web farm 3 of 4)', () => {
+  const topo = topoWith((t) => { t.groups.find((g) => g.id === 'g-web').k = 3; });
+  const res = E.analyze({ topology: topo, changes: demoChanges(), bufferMin: 30 });
+  const store = res.collisions.filter((c) => c.services.some((s) => s.id === 'store'));
+  assert.equal(store.length, 1);
+  assert.equal(store[0].changes.join('+'), 'D05+D06+D07');
+  assert.equal(store[0].alternatives.length, 3);
+  assert.equal(store[0].services.find((s) => s.id === 'store').minutes, 90);
+  assert.equal(store[0].costAtRisk, 97500);
+});
+
+test('big groups are exact: 1 of 4 web servers left is amber, all 4 down is red', () => {
+  const topo = topoWith((t) => { t.groups.find((g) => g.id === 'g-web').k = 1; });
+  const ch = demoChanges();
+  const res = E.analyze({ topology: topo, changes: ch, bufferMin: 30 });
+  assert.ok(!res.collisions.some((c) => c.services.some((s) => s.id === 'store')));
+  const amber = res.exposures.find((e) => e.services.some((s) => s.id === 'store'));
+  assert.ok(amber, 'store must be amber with only web-4 left');
+  assert.equal(amber.changes.join('+'), 'D05+D06+D07');
+  assert.deepEqual(amber.services.find((s) => s.id === 'store').singlePoints, ['web-4']);
+  const d05 = ch.find((c) => c.key === 'D05');
+  ch.push({ key: 'W4', summary: 'web-4', cis: ['web-4'], start: d05.start + 15 * 60000, end: d05.end });
+  const res2 = E.analyze({ topology: topo, changes: ch, bufferMin: 30 });
+  const red = res2.collisions.find((c) => c.services.some((s) => s.id === 'store'));
+  assert.equal(red.changes.join('+'), 'D05+D06+D07+W4');
+});
+
+test('a change that takes a service down alone is a planned outage, not also a collision partner', () => {
+  const ch = [
+    { key: 'A', cis: ['pay-db-1', 'pay-db-2'], start: at(1), end: at(2) },
+    { key: 'B', cis: ['san-a'], start: at(1), end: at(2) },
+  ];
+  const res = E.analyze({ topology: demo.topology(), changes: ch, bufferMin: 0 });
+  assert.deepEqual(res.alone.map((e) => e.changes.join('+')), ['A']);
+  assert.equal(res.collisions.filter((c) => c.services.some((s) => s.id === 'payroll')).length, 0);
+});
+
+test('every reported collision really takes its services down, and no single member does', () => {
+  const topo = demo.topology();
+  const services = E.compileServices(topo);
+  const ch = demoChanges();
+  const res = E.analyze({ topology: topo, changes: ch, bufferMin: 30 });
+  for (const c of res.collisions) {
+    for (const s of c.services) {
+      const svc = services.find((x) => x.id === s.id);
+      for (const alt of s.alternatives) {
+        const down = new Set(alt.flatMap((k) => ch.find((x) => x.key === k).cis));
+        assert.equal(E.isUp(svc.structure, down), false, `${c.id} ${s.id}`);
+        for (const k of alt) assert.equal(E.isUp(svc.structure, new Set(ch.find((x) => x.key === k).cis)), true, `${k} alone`);
+      }
+    }
+  }
+});
+
+test('past events do not count as live risk', () => {
+  const res = E.analyze({ topology: demo.topology(), changes: demoChanges(), bufferMin: 30, now: at(24 * 8) });
+  assert.equal(res.collisions.length, 3);
+  assert.ok(res.collisions.every((c) => c.past));
+  assert.equal(res.totals.collisions, 0);
+  assert.equal(res.totals.costAtRisk, 0);
+});
+
+test('re-slot never moves a change that has started or starts within the lead time', () => {
+  const sat = Date.UTC(2027, 0, 2, 5, 0);
+  const now = at(1) + 10 * 60000; // Saturday 01:10: D01 (01:00) has started, D02 (01:30) is inside the 30-min lead
+  const plan = E.proposeReslot({ topology: demo.topology(), changes: demoChanges(), windows: demo.windows(sat), bufferMin: 30, now });
+  for (const m of plan.moves) assert.ok(m.from.start > now + 30 * 60000, `${m.key} had already started`);
+  for (const m of plan.moves) assert.ok(m.to.start >= now, `${m.key} moved into the past`);
+});
+
+test('re-slot skips a collision it cannot fix and still fixes the others', () => {
+  const sat = Date.UTC(2027, 0, 2, 5, 0);
+  const ch = demoChanges();
+  ch.push({ key: 'ISPA', cis: ['isp-a'], start: at(0), end: at(8) }, { key: 'ISPB', cis: ['isp-b'], start: at(0), end: at(8) });
+  const plan = E.proposeReslot({ topology: demo.topology(), changes: ch, windows: demo.windows(sat), bufferMin: 30, now: sat - 24 * H });
+  assert.ok(plan.after.collisions <= 1, `left ${plan.after.collisions}`);
+  assert.ok(plan.moves.length >= 3);
+  assert.ok(plan.unsolved.length >= 1);
+});
+
+test('re-slot moves land on the 30-minute grid of a window', () => {
+  const sat = Date.UTC(2027, 0, 2, 5, 0);
+  const wins = demo.windows(sat);
+  const plan = E.proposeReslot({ topology: demo.topology(), changes: demoChanges(), windows: wins, bufferMin: 30, now: sat - 24 * H });
+  for (const m of plan.moves) {
+    const w = wins.find((x) => x.type !== 'freeze' && m.to.start >= x.start && m.to.start < x.end);
+    assert.ok(w, `${m.key} outside windows`);
+    assert.equal((m.to.start - w.start) % (30 * 60000), 0);
+  }
+});
+
+test('single points of failure: Reporting depends on dwh-1 and san-b alone', () => {
+  const spof = E.singlePointsOfFailure(demo.topology());
+  assert.deepEqual(spof.find((s) => s.id === 'reporting').singlePoints, ['dwh-1', 'san-b']);
+  assert.deepEqual(spof.find((s) => s.id === 'payroll').singlePoints, []);
 });
 
 test('suggested groups from names', () => {

@@ -1,0 +1,15 @@
+# Tiny Last Path map: one web shop. g-db has no k= (you confirm it); app-1 and app-2 come back as a suggested pair.
+type,id,name,extra
+service,shop,Web shop,users=5000;costPerHour=12000
+ci,fw-main,Main firewall,type=Firewall;dc=DC1
+ci,app-1,Shop app server 1,type=App server;dc=DC1
+ci,app-2,Shop app server 2,type=App server;dc=DC2
+ci,db-primary,Shop database primary,type=Database;dc=DC1
+ci,db-replica,Shop database replica,type=Database;dc=DC2
+group,g-db,Shop database
+member,g-db,db-primary
+member,g-db,db-replica
+depends,shop,fw-main
+depends,shop,app-1
+depends,shop,app-2
+depends,shop,g-db

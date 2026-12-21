@@ -97,21 +97,25 @@ const CHANGES = [
   ['Index rebuild on store-db-2', ['store-db-2'], 22.5, 60, 5],
 ];
 
-function changes(saturdayMs) {
+// `localAt(day, hour)` returns the instant of local wall-clock time `hour` (fractional) on Saturday + `day` days.
+// The backend passes a time-zone aware version so demo times read right in every zone, even across DST changes;
+// the default is plain UTC-offset arithmetic from `saturdayMs` (used by the tests).
+const utcLocalAt = (saturdayMs) => (day, hour) => saturdayMs + day * 24 * HOUR + Math.round(hour * 60) * MIN;
+
+function changes(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
   return CHANGES.map(([summary, cis, startHour, durMin, day], i) => {
-    const start = saturdayMs + day * 24 * HOUR + Math.round(startHour * 60) * MIN;
+    const start = localAt(day, startHour);
     return { ref: `D${String(i + 1).padStart(2, '0')}`, summary, cis, start, end: start + durMin * MIN };
   });
 }
 
-function windows(saturdayMs) {
-  const day = 24 * HOUR;
+function windows(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
   return [
-    { id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: saturdayMs, end: saturdayMs + 6 * HOUR },
-    { id: 'w-sun', name: 'Sunday night window', type: 'maintenance', start: saturdayMs + day, end: saturdayMs + day + 6 * HOUR },
-    { id: 'w-tue', name: 'Tuesday evening window', type: 'maintenance', start: saturdayMs + 3 * day + 22 * HOUR, end: saturdayMs + 4 * day + 2 * HOUR },
-    { id: 'w-thu', name: 'Thursday evening window', type: 'maintenance', start: saturdayMs + 5 * day + 22 * HOUR, end: saturdayMs + 6 * day + 2 * HOUR },
-    { id: 'f-qe', name: 'Quarter-end freeze', type: 'freeze', start: saturdayMs + 2 * day + 8 * HOUR, end: saturdayMs + 3 * day + 20 * HOUR },
+    { id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: localAt(0, 0), end: localAt(0, 6) },
+    { id: 'w-sun', name: 'Sunday night window', type: 'maintenance', start: localAt(1, 0), end: localAt(1, 6) },
+    { id: 'w-tue', name: 'Tuesday evening window', type: 'maintenance', start: localAt(3, 22), end: localAt(4, 2) },
+    { id: 'w-thu', name: 'Thursday evening window', type: 'maintenance', start: localAt(5, 22), end: localAt(6, 2) },
+    { id: 'f-qe', name: 'Quarter-end freeze', type: 'freeze', start: localAt(2, 8), end: localAt(3, 20) },
   ];
 }
 

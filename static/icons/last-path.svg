@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <title>Last Path</title>
+  <rect width="24" height="24" rx="5" fill="#1D7AFC"/>
+  <path d="M4.5 8h5l4.5 4h4" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4.5 16h5l1.6-1.4" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+  <circle cx="18.5" cy="12" r="2.2" fill="#FFFFFF"/>
+</svg>

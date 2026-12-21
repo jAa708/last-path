@@ -6,15 +6,18 @@ modules:
         function: ui
       render: native
       title: Last Path
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
-  jira:issuePanel:
-    - key: last-path-issue-panel
+      icon: resource:icons;last-path.svg
+  jira:issueContext:
+    - key: last-path-context
       resource: panel
       resolver:
         function: ui
       render: native
       title: Last Path
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      label: Last Path
+      icon: resource:icons;last-path.svg
+      dynamicProperties:
+        function: context-status
   jira:adminPage:
     - key: last-path-setup
       resource: setup
@@ -22,6 +25,20 @@ modules:
         function: admin
       render: native
       title: Last Path setup
+  jira:entityProperty:
+    - key: last-path-verdict
+      entityType: issue
+      propertyKey: last-path
+      values:
+        - path: verdict
+          type: string
+          searchAlias: lastPathVerdict
+        - path: startIso
+          type: date
+          searchAlias: lastPathStart
+        - path: services
+          type: text
+          searchAlias: lastPathServices
   rovo:agent:
     - key: cab-prep
       name: CAB Prep (Last Path)
@@ -35,29 +52,42 @@ modules:
 
         Always ground your answers in the actions; never invent changes, services, times or numbers.
         - To prepare a CAB, review a window, or answer "what is risky", call list-collisions and report: the real outages
-          first (which changes, which services, when, minutes, money at risk, the last path that is cut), then changes
-          that leave a service without redundancy, then planned single-change outages, then how many changes are safe.
-          Mention how many overlap warnings a plain calendar would show compared with the real ones.
+          first (which changes, which services, when, minutes, money at risk, the items down together), then changes
+          that leave a service without redundancy, then planned single-change outages, then the facts the CAB should
+          verify, then how many changes are safe. Mention how many overlap warnings a plain calendar shows compared with
+          the real ones.
         - To explain one work item, call explain-change with its key (for example KAN-12).
+        - To check whether some work would be safe before anyone schedules it ("can we patch san-b on Saturday at
+          01:30 for an hour?"), call check-window with the configuration items, the start and the duration.
+        - To test a different time for a scheduled change ("what if KAN-12 runs on Sunday at 02:00?"), call
+          what-if-move. Nothing is saved by these two. Pass weekday names and times as the user wrote them (for
+          example "Saturday 01:30"); do not turn them into calendar dates yourself, because the demo week may differ.
+        - When asked to find a safe time, try a few starts inside the maintenance windows with these tools and
+          suggest the first one that is safe and inside a window.
         - To fix collisions, call propose-reslot and present each proposed move with its reason. Do NOT apply anything
           yet. Ask the user to confirm explicitly. Only after the user clearly says yes, call apply-reslot with the plan
-          id from propose-reslot, then report what moved. If the user declines, do nothing.
+          id from propose-reslot, then report what moved. If the user declines, do nothing. Do not show the plan id or
+          action names to the user unless they ask.
+        - To write the CAB pack as a Jira work item, call create-cab-pack (the user confirms it first).
         Keep answers short, use the work item keys, and use the user's language.
       conversationStarters:
-        - Prepare Thursday's CAB
-        - Which changes take a service down together?
+        - Prepare this week's CAB
+        - Can we patch san-b on Saturday at 01:30 for an hour?
         - Fix the collisions in the change schedule
       actions:
         - list-collisions
         - explain-change
+        - check-window
+        - what-if-move
         - propose-reslot
         - apply-reslot
+        - create-cab-pack
   action:
     - key: list-collisions
       name: List change collisions
       function: act-list
       actionVerb: GET
-      description: Lists the scheduled changes that together take a business service down, those that leave a service without redundancy, planned single-change outages, and the count of plain calendar overlap warnings.
+      description: Lists the scheduled changes that together take a business service down, those that leave a service without redundancy, planned single-change outages, the facts to verify before the CAB, and the count of plain calendar overlap warnings.
       inputs:
         scope:
           title: Scope
@@ -75,21 +105,58 @@ modules:
           type: string
           required: false
           description: The key of the change work item, for example KAN-12.
+    - key: check-window
+      name: Check a maintenance window
+      function: act-check
+      actionVerb: GET
+      description: Checks, without saving anything, whether taking some configuration items down at a given time would take a business service down together with the changes already scheduled, or leave it without redundancy.
+      inputs:
+        configurationItems:
+          title: Configuration items
+          type: string
+          required: false
+          description: Comma-separated configuration item ids from the service map, for example san-b or db-node-2, web-3.
+        start:
+          title: Start
+          type: string
+          required: false
+          description: Start time as YYYY-MM-DD HH:mm in the site time zone, an ISO time with a zone, or a weekday and time such as Saturday 01:30.
+        durationMinutes:
+          title: Duration in minutes
+          type: number
+          required: false
+          description: How long the work keeps the items down, in minutes. Defaults to 60.
+    - key: what-if-move
+      name: Try a change at another time
+      function: act-whatif
+      actionVerb: GET
+      description: Checks, without saving anything, what would happen if a scheduled change work item ran at a different start time.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The key of the scheduled change, for example KAN-12.
+        newStart:
+          title: New start
+          type: string
+          required: false
+          description: New start as YYYY-MM-DD HH:mm in the site time zone, an ISO time with a zone, or a weekday and time such as Sunday 02:00.
     - key: propose-reslot
       name: Propose a re-slot
       function: act-propose
       actionVerb: GET
-      description: Proposes the smallest set of moves into allowed maintenance windows that removes the collisions. Returns a plan id. Does not change anything.
+      description: Proposes a short set of moves into allowed maintenance windows that removes the collisions in the whole upcoming schedule (one change at a time, smallest delay first), and keeps the plan for one hour under a plan id. It does not move any change.
       inputs:
         scope:
           title: Scope
           type: string
           required: false
-          description: Optional note about what to fix. Leave empty to fix all collisions.
+          description: Optional note; the plan always covers the whole upcoming schedule.
     - key: apply-reslot
       name: Apply a re-slot
       function: act-apply
-      actionVerb: GET
+      actionVerb: UPDATE
       description: Applies a proposed re-slot plan by plan id, moving the changes and commenting on each work item. Only call after the user explicitly confirms.
       inputs:
         planId:
@@ -97,19 +164,46 @@ modules:
           type: string
           required: false
           description: The plan id returned by propose-reslot (starts with plan-).
+    - key: create-cab-pack
+      name: Create the CAB pack
+      function: act-cabpack
+      actionVerb: CREATE
+      description: Creates one Jira work item with the CAB pack (outages, cases with no spare left, planned outages and facts to verify), linked to the changes involved.
+      inputs:
+        window:
+          title: Window
+          type: string
+          required: false
+          description: Optional maintenance window name to focus on, for example Saturday. Leave empty for all upcoming windows.
+  rovo:mcp:
+    - key: last-path-mcp
+      name: Last Path
+      tools:
+        - list-collisions
+        - explain-change
+        - check-window
+        - what-if-move
   function:
     - key: ui
       handler: index.uiHandler
     - key: admin
       handler: index.adminHandler
+    - key: context-status
+      handler: index.issueContextStatus
     - key: act-list
       handler: index.actListCollisions
     - key: act-explain
       handler: index.actExplainChange
+    - key: act-check
+      handler: index.actCheckWindow
+    - key: act-whatif
+      handler: index.actWhatIfMove
     - key: act-propose
       handler: index.actProposeReslot
     - key: act-apply
       handler: index.actApplyReslot
+    - key: act-cabpack
+      handler: index.actCabPack
 resources:
   - key: board
     path: src/frontend/board.jsx
@@ -117,6 +211,8 @@ resources:
     path: src/frontend/panel.jsx
   - key: setup
     path: src/frontend/setup.jsx
+  - key: icons
+    path: static/icons
 permissions:
   scopes:
     - read:jira-work
@@ -128,3 +224,11 @@ app:
     memoryMB: 512
     architecture: arm64
   id: ari:cloud:ecosystem::app/beab026c-3b77-4029-bd1b-0fed859c32bd
+  rovo:
+    tag: lastpath
+    description: Finds scheduled IT changes that together take a business service down, and re-slots them.
+    keywords:
+      - change
+      - cab
+      - outage
+      - redundancy
