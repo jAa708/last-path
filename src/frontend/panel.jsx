@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, Checkbox, DatePicker, Inline, Label, LinkButton, LoadingButton, Lozenge, SectionMessage, SectionMessageAction, Select, Stack, Text,
+  Box, Button, Checkbox, DatePicker, Inline, Label, LinkButton, LoadingButton, SectionMessage, SectionMessageAction, Select, Stack, Text,
   Textfield, TimePicker, xcss,
 } from '@forge/react';
-import { acceptSave, replacementEnd, rollingMessage } from './forms';
-import { call, appLinks, goTo, verdictOf, MODULES, SETUP_PATH } from './api';
+import { batchName, rateNote, acceptSave, replacementEnd, rollingMessage } from './forms';
+import { money, call, appLinks, goTo, verdictOf, MODULES, SETUP_PATH } from './api';
 import { Changes, Diagrams, Failure, Loading, Rich, useRovo, AskCabPrep } from './parts';
+import { StatusLabel } from './statusLabel';
 
 const card = xcss({ padding: 'space.150', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
 const BASE_DURATIONS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720];
@@ -38,7 +39,7 @@ function Editor({ view: opened, onSaved, onCancel }) {
   const known = new Set(view.cis.map((c) => c.id));
   const initial = (view.change && view.change.cis) || view.initialCis || [];
   const [cis, setCis] = useState(jira ? initial.filter((id) => known.has(id)) : initial);
-  const [rolling, setRolling] = useState(!!view.rolling);
+  const [rolling, setRolling] = useState(view.manualRolling ?? !!view.rolling);
   const [buffer, setBuffer] = useState(view.bufferOverride == null ? DEFAULT_BUFFER : view.bufferOverride);
   const [err, setErr] = useState(null);
   const [offsets, setOffsets] = useState([]);
@@ -58,7 +59,7 @@ function Editor({ view: opened, onSaved, onCancel }) {
     setErr(null); setOffsets([]);
     if (!date || !time) { setErr('Pick a date and a start time.'); return; }
     const minutes = useCustom ? Number(custom.current) : dur;
-    if (!keepEnd && (!Number.isInteger(minutes) || minutes < 5 || minutes > 10080)) { setErr('The duration must be a whole number of minutes from 5 to 10,080 (7 days).'); return; }
+    if (!keepEnd && !(view.tracked && minutes === d.durationMin) && (!Number.isInteger(minutes) || minutes < 5 || minutes > 10080)) { setErr('The duration must be a whole number of minutes from 5 to 10,080 (7 days).'); return; }
     if (!cis.length && !(jira && !initial.some((id) => known.has(id)))) { setErr('Pick at least one configuration item.'); return; }
     if (!jira && unknown.length) { setErr(`Remove or replace the items that are not in the map: ${unknown.join(', ')}.`); return; }
     setSaving(true);
@@ -115,8 +116,8 @@ function Editor({ view: opened, onSaved, onCancel }) {
         ) : null}
         {!fixedWindow && !keepEnd && useCustom ? (
           <Stack space="space.050">
-            <Label labelFor="lp-min">Minutes (5 to 10,080)</Label>
-            <Textfield id="lp-min" type="number" min={5} max={10080} defaultValue={custom.current} onChange={(e) => {
+            <Label labelFor="lp-min">{view.tracked && d.durationMin < 5 ? 'Minutes (keep the exact time or enter 5 to 10,080)' : 'Minutes (5 to 10,080)'}</Label>
+            <Textfield id="lp-min" type="number" min={view.tracked ? Math.min(5, d.durationMin) : 5} max={10080} defaultValue={custom.current} onChange={(e) => {
               custom.current = e.target.value;
               if (replaceEnd) setPreviewMinutes(Number(custom.current));
             }} />
@@ -124,8 +125,9 @@ function Editor({ view: opened, onSaved, onCancel }) {
         ) : null}
         {newEnd ? <Text>{`New planned end · ${newEnd}`}</Text> : null}
         <Stack space="space.050">
-          {!jira ? <Checkbox label="Rolling: one item at a time" isChecked={rolling} onChange={() => setRolling(!rolling)} />
-            : <Box><Text>{rolling ? 'Rolling (one item at a time)' : 'To mark it rolling, add the Jira label last-path-rolling.'}</Text></Box>}
+          {!jira && !view.batchSize ? <Checkbox label="Rolling: one item at a time" isChecked={rolling} onChange={() => setRolling(!rolling)} />
+            : <Box><Text>{batchName(view) || 'To mark it rolling, add the Jira label last-path-rolling. For a batch, use last-path-batch-2 or last-path-batch-25pct.'}</Text></Box>}
+          <Text size="small">For a shorter interruption inside the booking, add a label such as last-path-downtime-20m in Jira.</Text>
           {view.assets ? (
             <Box><Text>{`Items come from the Assets field. Edit them in Jira.${initial.length ? ' · ' + initial.join(', ') : ''}`}</Text></Box>
           ) : (
@@ -193,12 +195,14 @@ function Verdict({ view, rovo, links }) {
   return (
     <Stack space="space.150">
       <Inline space="space.100" alignBlock="center" shouldWrap>
-        <Lozenge appearance={v.appearance}>{v.text}</Lozenge>
+        <StatusLabel appearance={v.appearance}>{v.text}</StatusLabel>
         <Text>{`${ch.when}${ch.past ? ' · already happened' : ''}`}</Text>
       </Inline>
       {fromJira(view) ? <Text size="small" color="color.text.subtle">{`From Jira: ${view.fromFields.start} and ${view.fromFields.end}${view.fromFields.ci ? ` · ${view.fromFields.ci}` : ''}${view.bufferOverride != null ? ` · ${view.bufferMin}-minute rollback time` : ''}.`}</Text> : null}
       {view.assets ? <Box><Text>Items come from the Assets field. Edit them in Jira.</Text></Box> : null}
-      <Rich>{view.rolling ? 'Rolling (one item at a time) · ' : ''}{ch.cis.length ? 'Takes down ' : ''}<Text as="strong">{ch.cis.join(', ') || 'No items listed'}</Text>{` · services depending on it: ${view.servicesTouched.join(', ') || 'none'}`}</Rich>
+      <Rich>{batchName(view) ? batchName(view) + ' · ' : ''}{ch.cis.length ? 'Takes down ' : ''}<Text as="strong">{ch.cis.join(', ') || 'No items listed'}</Text>{` · services depending on it: ${view.servicesTouched.join(', ') || 'none'}`}</Rich>
+      {view.labelWarning ? <Text color="color.text.warning">{view.labelWarning}</Text> : null}
+      {view.downtimeMin ? <Text>{`Declared downtime · ${view.downtimeMin} min. The full booking counts until an exact time is set.`}</Text> : null}
       {ch.unknownCis && ch.unknownCis.length ? (
         <SectionMessage appearance="warning" title="Not checked">
           <Text>{`Not in the current service map, so Last Path cannot check ${ch.unknownCis.length === 1 ? 'it' : 'them'}: ${ch.unknownCis.join(', ')}.`}</Text>
@@ -208,7 +212,7 @@ function Verdict({ view, rovo, links }) {
       {alone.completed ? <Text>On its own: this change has already happened (its rollback time has passed).</Text> : null}
       {!alone.completed && alone.safe ? <Rich>On its own: <Text as="strong">safe</Text>. Every affected service keeps a working path.</Rich> : null}
       {!alone.completed && alone.services && alone.services.length ? <Rich>On its own: <Text as="strong">{view.rolling && alone.services.length > 1
-        ? `can take down ${alone.services.join(', ')} depending on which item is down`
+        ? `can take down ${alone.services.join(', ')} depending on the batch`
         : `takes ${alone.services.join(', ')} down`}</Text> (a planned outage).</Rich> : null}
       {!alone.completed && !alone.safe && alone.unchecked && !(alone.services && alone.services.length) ? <Rich>On its own: <Text as="strong">not checked</Text>, because part of it is outside the service map.</Rich> : null}
       {(view.lastPaths || []).map((p, i) => <Box key={i}><Text>{p.text}</Text></Box>)}
@@ -218,6 +222,8 @@ function Verdict({ view, rovo, links }) {
           <Stack space="space.100">
             <Changes list={others(c, view.key)} />
             <AltLines c={c} />
+            {!c.coveredByPlanned && c.costAtRisk != null ? <Text>{`About ${money(c.costAtRisk)} at risk${rateNote(c)}, from illustrative service rates.`}</Text> : null}
+            {c.downtimeText ? <Text>{c.downtimeText}</Text> : null}
             {c.rollingFallback ? <Box><Text color="color.text.warning">{rollingMessage(c)}</Text></Box> : null}
             <Text>{c.rollingCuts ? `${c.when}. ${c.rollingCuts}` : c.lastPath && c.lastPath.length
               ? `${c.when}. Every working path is cut: ${c.lastPath.join(' and ')} are down at the same time.`
@@ -229,6 +235,8 @@ function Verdict({ view, rovo, links }) {
       {view.exposures.map((e) => (
         <SectionMessage key={e.id} appearance="warning" title={`Together ${partnersTitle(e, view.key)}: ${e.services.map((s) => s.name).join(', ')} left with no spare`}>
           <Stack space="space.100">
+            <Changes list={others(e, view.key)} />
+            {e.downtimeText ? <Text>{e.downtimeText}</Text> : null}
             {e.rollingFallback ? <Box><Text color="color.text.warning">{rollingMessage(e)}</Text></Box> : null}
             <Text>{`${e.when}. ${e.phaseText || 'Still up, but everything depends on ' + e.singlePoints.join(', ') + '.'}`}</Text>
             <Diagrams list={e.diagrams} compact />

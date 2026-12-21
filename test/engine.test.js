@@ -69,11 +69,12 @@ test('demo: exactly the planted red collisions, amber exposure and planned outag
   assert.deepEqual(pay.services.map((s) => s.id), ['payroll']);
   const sso = res.collisions.find((c) => c.changes.join('+') === 'D03+D04');
   assert.deepEqual(sso.services.map((s) => s.id).sort(), ['hr', 'login']);
+  assert.deepEqual(sso.services.map((s) => s.minutes), [360, 360]); // 330 booked + 30 rollback
   const web = res.collisions.find((c) => c.changes.join('+') === 'D05+D06+D07');
   assert.deepEqual(web.services.map((s) => s.id), ['store']);
   assert.deepEqual(res.exposures.map((e) => e.changes.join('+')), ['D08+D09']);
   assert.deepEqual(res.alone.map((e) => e.changes.join('+')), ['D23']);
-  assert.ok(res.naiveCount >= 20, `naive overlap warnings: ${res.naiveCount}`);
+  assert.equal(res.naiveCount, 38);
   assert.equal(res.perChange.D10.status, 'green');
   assert.equal(res.perChange.D01.status, 'red');
   assert.equal(res.perChange.D08.status, 'amber');
@@ -84,8 +85,19 @@ test('demo: re-slot clears every collision within the allowed windows', () => {
   const plan = E.proposeReslot({ topology: demo.topology(), changes: demoChanges(), windows: demo.windows(sat), bufferMin: 30, now: sat - 24 * H });
   assert.equal(plan.before.collisions, 3);
   assert.equal(plan.after.collisions, 0);
-  assert.equal(plan.moves.filter((m) => m.kind === 'outage').length, 3);
-  assert.ok(plan.moves.filter((m) => m.kind === 'redundancy').length <= 3);
+  assert.equal(plan.moves.length, 6);
+  assert.equal(plan.moves.filter((m) => m.kind === 'outage').length, 2);
+  assert.equal(plan.moves.filter((m) => m.kind === 'redundancy').length, 2);
+  const exact = plan.moves.filter((m) => m.kind === 'exact');
+  assert.deepEqual(exact.map((m) => m.key), ['D03', 'D04']);
+  assert.deepEqual(exact.map((m) => m.partial), [true, false]);
+  for (const m of exact) {
+    assert.deepEqual(m.from, { start: sat, end: sat + 330 * 60000 });
+    assert.equal(m.to.end - m.to.start, 40 * 60000);
+    assert.ok(m.to.start >= sat && m.to.end + 30 * 60000 <= sat + 6 * H);
+  }
+  assert.equal(exact[0].to.start, sat);
+  assert.equal(exact[1].to.start, exact[0].to.end + 30 * 60000);
   assert.equal(plan.after.exposures, 0, 'the optional moves should restore redundancy on the demo');
   const freeze = demo.windows(sat).find((w) => w.type === 'freeze');
   for (const m of plan.moves) assert.ok(!(m.to.start < freeze.end && freeze.start < m.to.end), 'move lands in the freeze');
@@ -96,6 +108,12 @@ test('what-if: domain controllers needing 2 of 3 turns the amber pair into an ou
   topo.groups.find((g) => g.id === 'g-ad').k = 2;
   const res = E.analyze({ topology: topo, changes: demoChanges(), bufferMin: 30 });
   assert.ok(res.collisions.some((c) => c.changes.join('+') === 'D08+D09'));
+  assert.equal(res.collisions.length, 5);
+  // Login now has an alternative cause while HR still depends on the
+  // SSO pair alone. Counting their outages separately does not double-bill login.
+  const login = res.collisions.find((c) => c.services.some((s) => s.id === 'login'));
+  assert.deepEqual(login.alternatives, [['D03', 'D04'], ['D08', 'D09']]);
+  assert.equal(res.totals.costAtRisk, 249600 + 4000 + 3000);
 });
 
 test('what-if: making the web farm 1-of-4 removes the triple collision', () => {
@@ -132,7 +150,11 @@ test('one outage is priced once even with several alternative causes (web farm 3
   assert.equal(store[0].changes.join('+'), 'D05+D06+D07');
   assert.equal(store[0].alternatives.length, 3);
   assert.equal(store[0].services.find((s) => s.id === 'store').minutes, 90);
-  assert.equal(store[0].costAtRisk, 97500);
+  assert.equal(store[0].costAtRisk, 90 * 45000 / 60);
+  // Existing imports without off-hours rates still use $65,000/hour.
+  for (const service of topo.services) delete service.offHoursCostPerHour;
+  const flat = E.analyze({ topology: topo, changes: demoChanges(), bufferMin: 30 });
+  assert.equal(flat.collisions.find((c) => c.id === store[0].id).costAtRisk, 97500);
 });
 
 test('big groups are exact: 1 of 4 web servers left is amber, all 4 down is red', () => {
@@ -204,14 +226,15 @@ test('re-slot skips a collision it cannot fix and still fixes the others', () =>
   assert.ok(plan.unsolved.length >= 1);
 });
 
-test('re-slot moves land on the 30-minute grid of a window', () => {
+test('ordinary re-slot moves land on the grid and exact starts can use a rollback boundary', () => {
   const sat = Date.UTC(2027, 0, 2, 5, 0);
   const wins = demo.windows(sat);
   const plan = E.proposeReslot({ topology: demo.topology(), changes: demoChanges(), windows: wins, bufferMin: 30, now: sat - 24 * H });
   for (const m of plan.moves) {
     const w = wins.find((x) => x.type !== 'freeze' && m.to.start >= x.start && m.to.start < x.end);
     assert.ok(w, `${m.key} outside windows`);
-    assert.equal((m.to.start - w.start) % (30 * 60000), 0);
+    if (m.kind === 'exact') assert.equal(m.to.end - m.to.start, 40 * 60000);
+    else assert.equal((m.to.start - w.start) % (30 * 60000), 0);
   }
 });
 

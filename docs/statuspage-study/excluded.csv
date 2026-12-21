@@ -1,0 +1,22 @@
+host,source_row,maintenance_id,name,status,scheduled_for,scheduled_until,reason
+www.traviscistatus.com,7,bdjg4kkpyhw3,Back-end maintenance 27-Feb to 6-Mar,postmortem,2024-02-27T08:00:00.000Z,2024-03-06T08:00:00.000Z,over_7_days
+status.sentry.io,17,qmh29yyv8bbv,Ingestion IP addresses updates,completed,2026-01-05T00:00:00.000Z,2026-01-14T00:00:00.000Z,over_7_days
+status.sentry.io,37,tk9cv26z8xcl,Sentry Ingestion Domains Updates,completed,2023-07-03T07:00:00.000Z,2023-09-01T07:00:00.000Z,over_7_days
+status.newrelic.com,30,xgk8mkpv99tq,Support Portal Is Undergoing Maintenance,completed,2021-12-23T23:45:00.000Z,2022-01-13T19:45:00.000Z,over_7_days
+status.fortisase.com,4,q83l1v6f7bnk,"End-of-Life Datacenter Announcement - Auckland, New Zealand (AKL-A1)",in_progress,2026-12-16T00:00:00.000Z,2027-01-15T00:00:00.000Z,over_7_days
+status.fortisase.com,5,zpsm3jwtc1rr,"End-of-Life Datacenter Announcement - Legacy Ottawa, Dubai, Sydney, Ashburn, Toronto, Frankfurt, London, Singapore, Komagome",completed,2026-11-15T00:00:00.000Z,2026-12-15T00:00:00.000Z,over_7_days
+status.fortisase.com,22,vcsrbzhhpnl8,"End-of-Life Datacenter Announcement - Dallas (DFW-F1, DFW-F2), Miami (MIA-F1, MIA-F2), Valbonne (NCE-F1), and Tokyo (TYO-F2, TYO-F3)",completed,2026-10-15T00:00:00.000Z,2026-11-01T00:00:00.000Z,over_7_days
+status.fortisase.com,47,rkkvl2t847g8,"End-of-Life Datacenter Announcement - San Jose (SJC-F1, SJC-F2, SJC-F3) & Vancouver (YVR-F2, YVR-F3)",completed,2026-09-15T00:00:00.000Z,2026-10-01T00:00:00.000Z,over_7_days
+network.status-ovhcloud.com,1,rvykzdd5d2dg,[LIM3][Infrastructure] - Electrical maintenance notification,scheduled,2027-03-08T06:00:00.000Z,2027-03-26T15:00:00.000Z,over_7_days
+status.scaleway.com,11,dtw2z6qzjxlj,[PL-WAW] Maintenance on Managed DB for PostgreSQL instances,completed,2026-11-30T17:35:00.000+01:00,2026-12-08T09:00:00.000+01:00,over_7_days
+status.scaleway.com,12,kdr5h4mxkbw3,[IT-MIL] Maintenance on Managed DB for PostgreSQL instances,completed,2026-11-30T17:35:00.000+01:00,2026-12-08T09:00:00.000+01:00,over_7_days
+status.scaleway.com,21,6m5x9f9dy4tf,[DEDIRACK][DC1] Changes to access control during building works,completed,2026-09-15T09:00:00.000+02:00,2026-11-16T08:00:00.000+01:00,over_7_days
+status.ppro.com,9,ndm46y74yy8d,paysafecard: Scheduled Maintenance | Peoples Group,scheduled,2026-12-24T17:00:00.000Z,2027-01-02T00:00:00.000Z,over_7_days
+status.sinch.com,15,dsvdbh9cccjm,Contact Pro Security Maintenance,in_progress,2026-12-17T04:00:00.000Z,2027-02-01T00:00:00.000Z,over_7_days
+vcc.statuspage.io,12,kvxgbqnsz3kd,CommsChoice Planned Maintenance (new IP addresses),completed,2020-01-06T00:00:00.000+00:00,2020-01-31T00:00:00.000+00:00,over_7_days
+status.proton.me,1,65l0fm9p5s5x,Global ProtonVPN infrastructure upgrade campaign,completed,2026-08-31T10:34:00.000+02:00,2026-11-30T09:34:00.000+01:00,over_7_days
+status.proton.me,41,l9gsq9zr45tq,Global Proton VPN infrastructure upgrade campaign,completed,2025-04-09T11:30:00.000+02:00,2025-05-31T09:30:00.000+02:00,over_7_days
+status.proton.me,42,4d00604km517,Global ProtonVPN infrastructure upgrade campaign,completed,2025-02-24T09:45:00.000+01:00,2025-03-28T11:45:00.000+01:00,over_7_days
+status.proton.me,43,2dqhyw3h3v8x,Server outage on Proton VPN servers in Pakistan,completed,2025-03-24T09:11:00.000+01:00,2025-04-14T06:11:00.000+02:00,over_7_days
+status.hootsuite.com,21,nj4xy3229fc4,Talkwalker and Hootsuite Listening Scheduled Maintenance,completed,2024-11-28T12:00:00.000-08:00,2024-12-05T22:00:00.000-08:00,over_7_days
+status.box.com,23,97zxlq8tk178,SSO Scheduled Maintenance,completed,2023-08-14T10:30:00.000-07:00,2023-08-25T16:30:00.000-07:00,over_7_days

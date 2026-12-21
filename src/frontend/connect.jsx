@@ -3,7 +3,7 @@ import {
   Box, Button, Checkbox, DatePicker, DynamicTable, Heading, Inline, Label, LoadingButton, Lozenge, SectionMessage, Select, Stack,
   Text, Textfield, TimePicker, xcss,
 } from '@forge/react';
-import { newRule, newFreeze, previewLine, sourceProblem, syncLine, syncTone } from './forms';
+import { batchName, newRule, newFreeze, previewLine, sourceProblem, syncLine, syncTone } from './forms';
 import { offsetLabel, parseTime, range, zoneLabel } from '../backend/time.js';
 import { call, plural } from './api';
 import { Failure, Loading, Rich } from './parts';
@@ -130,7 +130,7 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
       { key: 'k', content: r.key },
       { key: 's', content: r.summary || '' },
       { key: 'w', content: r.start && r.end ? range(r.start, r.end, tz) : '—' },
-      { key: 'c', content: <Stack space="space.0"><Text>{r.rolling ? 'Rolling (one item at a time) · ' : ''}{(r.cis || []).join(', ') || '—'}</Text>{r.unknown && r.unknown.length ? <Box><Text size="small" color="color.text.danger">{`Not in the map: ${r.unknown.join(', ')}`}</Text></Box> : null}</Stack> },
+      { key: 'c', content: <Stack space="space.0"><Text>{batchName(r) ? batchName(r) + ' · ' : ''}{(r.cis || []).join(', ') || '—'}</Text>{r.labelWarning ? <Text color="color.text.warning">{r.labelWarning}</Text> : null}{r.downtimeMin ? <Small>{`Declared downtime · ${r.downtimeMin} min`}</Small> : null}{r.unknown && r.unknown.length ? <Box><Text size="small" color="color.text.danger">{`Not in the map: ${r.unknown.join(', ')}`}</Text></Box> : null}</Stack> },
       { key: 'p', content: <Stack space="space.050">
         {r.problem ? <Text color="color.text.warning">{r.problem}</Text> : <Lozenge appearance="success">ready</Lozenge>}
         {r.searchPinned ? <Box><Small>Pinned by the keep-in-place search</Small></Box> : null}
@@ -180,7 +180,8 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
             <Label labelFor="lp-ci">Items the change takes down</Label>
             <Select id="lp-ci" isDisabled={saving} options={ciOptions} value={ciOptions.find((o) => o.value === form.ciField) || null} onChange={(o) => set('ciField', o.value)} placeholder="Choose a field" />
             <Box><Small>Choose the field listing the items. It can be an Assets field such as “Impacted Configuration Items”, components, options, Affected hardware or labels. Last Path never edits an Assets field.</Small></Box>
-            <Small>Add the Jira label last-path-rolling to a change that takes its items down one at a time.</Small>
+            <Small>Use last-path-rolling for one item at a time, last-path-batch-2 for two or last-path-batch-25pct for a quarter, rounded up.</Small>
+            <Small>Use last-path-downtime-20m or last-path-downtime-1h30m to let the planner set an exact time inside the booking. The full window counts until then.</Small>
           </Stack>
           {ciField && ciField.kind === 'labels' ? (
             <Stack space="space.050">
@@ -414,10 +415,11 @@ export function BufferSetting({ value, locked, onSaved }) {
 }
 
 // The three steps at the top of setup, each with where it stands.
-export function Steps({ hasMap, demo, source, rules, tz }) {
+export function Steps({ hasMap, demo, mapSource, source, rules, tz }) {
   const connected = source && source.mode === 'jira';
+  const mapLabel = mapSource === 'assets' ? 'Read from Assets.' : mapSource === 'demo' ? 'Demo map loaded.' : 'Edited in Last Path.';
   const items = [
-    [hasMap, 'Service map', hasMap ? (demo ? 'Demo map loaded.' : 'Imported.') : 'Load the demo, or import your own map below.'],
+    [hasMap, 'Service map', hasMap ? mapLabel : 'Load the demo, build a map or import one below.'],
     [connected && syncTone(source.lastSync) === 'success', 'Changes from Jira', demo ? (connected ? 'The demo reads its changes from Jira. Your own search comes after removing the demo.' : 'Connect your search after removing the demo.') : connected ? syncLine(source.lastSync) : 'Not connected: changes are added by hand from each work item’s sidebar.'],
     [(rules && rules.length > 0), 'Maintenance windows', demo ? 'The demo has its own windows and freeze.' : rules && rules.length ? `${plural(rules.length, 'weekly window')}, times in ${tz}.` : 'Set your weekly windows below.'],
   ];

@@ -3,6 +3,7 @@ import {
   Box, Button, Icon, Inline, Link, SectionMessage, SectionMessageAction, Spinner, Stack, Text, xcss,
 } from '@forge/react';
 import { rovo } from '@forge/bridge';
+import { batchName } from './forms';
 import { plural } from './api';
 
 // ---------------------------------------------------------------- shared states
@@ -42,7 +43,7 @@ export function Changes({ list }) {
     <Stack space="space.050">
       {list.map((c, i) => (
         c.key
-          ? <Rich key={`${c.key}-${i}`}>{i > 0 ? '+ ' : ''}<Item c={c} />{c.summary ? ` ${c.summary}` : ''}</Rich>
+          ? <Rich key={`${c.key}-${i}`}>{i > 0 ? '+ ' : ''}<Item c={c} />{c.summary ? ` ${c.summary}` : ''}{batchName(c) ? ' · ' + batchName(c) : ''}{c.labelWarning ? <Text color="color.text.warning">{' · ' + c.labelWarning}</Text> : null}</Rich>
           : <Text key={`hidden-${i}`}>{`${i > 0 ? '+ ' : ''}${c.summary || 'a change you cannot see'}`}</Text>
       ))}
     </Stack>

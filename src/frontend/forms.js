@@ -1,4 +1,5 @@
 // Plain UI helpers shared by the board, setup and offline screen tests.
+import { reservedPrefix } from '../backend/work.js';
 import { fmt, parseTime, safeZone, zoneLabel } from '../backend/time.js';
 
 // The storage default is UTC even before an administrator has chosen a
@@ -31,13 +32,14 @@ export function sourceProblem(form, fields) {
   if (fields.ciField?.kind === 'labels') {
     if (form.ciPrefix.length > 100) return 'Use up to 100 characters for the label prefix.';
     if (!/^\S{1,99}[:._/-]$/.test(form.ciPrefix)) return 'Enter a label prefix without spaces ending in a separator, such as ci:';
-    if (['last-path-pinned', 'last-path-rolling'].some((label) => label.startsWith(form.ciPrefix.toLowerCase()))) {
-      return 'Choose another prefix. Last Path reserves last-path-pinned and last-path-rolling.';
+    if (reservedPrefix(form.ciPrefix)) {
+      return 'Choose another prefix. Last Path reserves last-path-pinned, last-path-rolling, last-path-moved, last-path-batch-* and last-path-downtime-*.';
     }
   }
   return null;
 }
 
+export { batchName, basis as rateNote } from '../backend/work.js';
 export const rollingWarning = 'Rolling work checked as all items down: too many rolling combinations.';
 export const rollingMessage = (event) => event.rollingTimedOut
   ? 'Rolling work checked as all items down because the time limit was reached.' : rollingWarning;
@@ -123,13 +125,16 @@ export function acceptSave(result, onSaved, setError) {
 export function moveNotice(result, fields) {
   const { applied, failed = [], zone } = result;
   const named = (a) => a.key || 'a restricted item';
+  const exact = applied.filter((a) => a.kind === 'exact');
+  const moved = applied.filter((a) => a.kind !== 'exact');
   const missing = applied.filter((a) => !a.commented && !a.commentUnconfirmed).map(named);
   const unsure = applied.filter((a) => a.commentUnconfirmed).map(named);
   const deferred = failed.filter((a) => a.deferred).map(named);
   const updated = applied.filter((a) => a.jiraUpdated).length;
   return [
     result.outcome,
-    applied.length && `Moved ${applied.map((a) => `${named(a)} to ${a.toLabel}`).join(', ')} (${zone}).`,
+    exact.length && `Set an exact time for ${exact.map((a) => `${named(a)} · ${a.toLabel}`).join(', ')} (${zone}).`,
+    moved.length && `Moved ${moved.map((a) => `${named(a)} to ${a.toLabel}`).join(', ')} (${zone}).`,
     updated && `Updated ${fields?.start || 'start'} and ${fields?.end || 'end'} in Jira for ${plural(updated, 'work item')}.`,
     ...failed.filter((a) => !a.deferred).map((a) => `${named(a)} was ${a.unconfirmed ? 'not confirmed' : 'not applied'}. ${a.reason}`),
     deferred.length && `Not applied · ${deferred.join(', ')}.`,

@@ -383,6 +383,20 @@ export async function pendingCleanup(deadline) {
   const rows = await listPrefix(CLEANUP_PREFIX, deadline);
   return rows.sort((a, b) => a.value - b.value).map((r) => r.key.slice(CLEANUP_PREFIX.length));
 }
+export const WORKFLOW_RETRY = 'workflow:retry:';
+export const WORKFLOW_COMMENT = 'workflow:comment:';
+// A refusal moves to the back. Do not let one issue without permission
+// prevent the next hourly pass from attempting the other pending issues.
+export async function workflowRows(prefix, deadline) {
+  const rows = await listPrefix(prefix, deadline);
+  return rows.sort((a, b) => (a.value.at || 0) - (b.value.at || 0));
+}
+// Only a yes/no warning is public. Never send issue ids or the count of
+// pending events to the board, including when the search itself failed.
+export async function workflowPending() {
+  const page = await kvs.query().where('key', WhereConditions.beginsWith(WORKFLOW_RETRY)).limit(1).getMany();
+  return !!page.results?.length;
+}
 export async function finishCleanup(ids) {
   await batchDeleteChecked(ids.map((id) => CLEANUP_PREFIX + id));
 }

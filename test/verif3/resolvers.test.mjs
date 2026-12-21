@@ -214,7 +214,7 @@ inFakeSite('The demo tour leads to Payroll, changes k and returns the four san-b
     groupId: 'g-ad', k, topologyVersion: (await adminHandler.setup({})).data.settings.topologyVersion,
   } });
   assert.equal((await vote(2)).ok, true);
-  assert.equal((await uiHandler.board({})).data.totals.collisions, 4);
+  assert.equal((await uiHandler.board({})).data.totals.collisions, 5);
   assert.equal((await vote(1)).ok, true);
   assert.equal((await uiHandler.board({})).data.totals.collisions, 3);
   const action = await actCheckWindow({ configurationItems: 'san-b', start: 'Saturday 01:30', durationMinutes: 60 });

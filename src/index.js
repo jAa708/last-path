@@ -2,6 +2,9 @@
 import Resolver from '@forge/resolver';
 import * as svc from './backend/service.js';
 import * as feat from './backend/features.js';
+import * as assets from './backend/assetsSync.js';
+import { cabDestination, cabTypes, saveCabDestination } from './backend/cabSettings.js';
+import { handleIssue, retryWorkflow, saveWorkflow } from './backend/workflow.js';
 
 const wrap = (fn) => async (req) => {
   try {
@@ -37,20 +40,34 @@ ui.define('cabPack', wrap(({ payload, context }) => feat.cabPack(ctxOf(context),
 ui.define('linkCabPack', wrap(({ payload, context }) => feat.linkCabPack(ctxOf(context), payload?.linkToken)));
 export const uiHandler = ui.getDefinitions();
 
+// Only a Forge product event may start an app-identity check. Never accept
+// an issue event (or the author of an event) from a browser resolver.
+export const changeCheck = handleIssue;
+
 // This entry point is only bound to the hourly trigger, never to a UI resolver.
-export const hourlySync = async () => { await svc.scheduledMaintenance(); };
+export const hourlySync = async () => {
+  const deadline = Date.now() + 22_000;
+  await svc.scheduledMaintenance();
+  await retryWorkflow(deadline);
+};
 
 // Resolver for the admin page. Every operation re-checks that the caller is a Jira administrator.
 const admin = new Resolver();
 admin.define('demoMaintenance', wrap(() => svc.demoMaintenance()));
 admin.define('setup', wrap(() => svc.setup()));
+admin.define('saveWorkflow', wrap(({ payload }) => saveWorkflow(payload || {})));
 admin.define('projects', wrap(() => svc.projects()));
+admin.define('cabDestination', wrap(() => cabDestination()));
+admin.define('cabTypes', wrap(({ payload }) => cabTypes(payload || {})));
+admin.define('saveCabDestination', wrap(({ payload }) => saveCabDestination(payload || {})));
 admin.define('sourceOptions', wrap(() => svc.sourceOptions()));
 admin.define('sourcePreview', wrap(({ payload }) => svc.sourcePreview(payload || {})));
 admin.define('sourceSave', wrap(({ payload }) => svc.sourceSave(payload || {})));
 admin.define('syncNow', wrap(() => svc.syncNow()));
 admin.define('setTimeZone', wrap(({ payload }) => svc.setTimeZone(payload || {})));
 admin.define('setBuffer', wrap(({ payload }) => svc.setBuffer(payload || {})));
+admin.define('businessHoursGet', wrap(() => svc.businessHoursGet()));
+admin.define('businessHoursSave', wrap(({ payload }) => svc.businessHoursSave(payload || {})));
 admin.define('windowsGet', wrap(() => svc.windowsGet()));
 admin.define('windowsSave', wrap(({ payload }) => svc.windowsSave(payload || {})));
 admin.define('seed', wrap(({ payload }) => svc.seed(payload || {})));
@@ -60,7 +77,12 @@ admin.define('setGroupK', wrap(({ payload }) => svc.setGroupK(payload?.groupId, 
 admin.define('mapHealth', wrap(() => feat.mapHealth()));
 admin.define('untrackMissing', wrap(() => svc.untrackMissing()));
 admin.define('sampleCsv', wrap(({ payload }) => feat.sampleCsv(payload && payload.kind)));
-admin.define('importPreview', wrap(({ payload }) => feat.importPreview(payload && payload.text)));
+admin.define('assetsSchemas', wrap(() => assets.assetsSchemas()));
+admin.define('assetsOptions', wrap(({ payload }) => assets.assetsOptions(payload?.schemaId)));
+admin.define('assetsPreview', wrap(({ payload }) => assets.assetsPreview(payload || {})));
+admin.define('assetsApply', wrap(({ payload }) => assets.assetsApply(payload || {})));
+admin.define('switchMapSource', wrap(({ payload }) => assets.switchMapSource(payload?.topologyVersion)));
+admin.define('importPreview', wrap(({ payload }) => feat.importPreview(payload?.text, payload?.topologyVersion)));
 admin.define('importApply', wrap(({ payload }) => feat.importApply(payload?.text, payload?.accept, payload?.force, payload?.tz, payload?.previewHash || '')));
 export const adminHandler = admin.getDefinitions();
 
@@ -102,7 +124,7 @@ export const actApplyReslot = actionText((payload, context) => {
   if (!/^plan-[a-z0-9]+$/.test(planId)) return 'I need the plan id from propose-reslot (it starts with "plan-"), and the user must confirm first.';
   return svc.applyText({ accountId: accountOf(payload, context) }, planId, payload.moveIds);
 });
-export const actCheckWindow = actionText((payload) => feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes, rolling: payload.rolling }));
+export const actCheckWindow = actionText((payload) => feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes, rolling: payload.rolling, batchSize: payload.batchSize }));
 export const actWhatIfMove = actionText((payload) => {
   const key = issueKeyFrom(payload.issueKey);
   if (!key) return 'Tell me which work item (for example KAN-12) to try at another time, and the new start.';

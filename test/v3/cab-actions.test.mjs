@@ -16,14 +16,15 @@ const appOnly = () => {
 };
 
 // 4. Invoke the exported trigger, without a user or a board load.
-test('CAB 4 · hourly trigger points at its own function and keeps the three existing scopes', () => {
+test('CAB 4 · hourly trigger keeps its own function and adds only the five Assets read scopes', () => {
   assert.match(manifest, /scheduledTrigger:\s+- key: last-path-hourly\s+function: hourly-sync\s+interval: hour\s/);
   assert.match(manifest, /- key: hourly-sync\s+handler: index\.hourlySync/);
   assert.equal(typeof handlers.hourlySync, 'function');
   assert.equal(handlers.uiHandler.hourlySync, undefined);
   assert.equal(handlers.adminHandler.hourlySync, undefined);
   assert.deepEqual(manifest.split('  scopes:')[1].split('\napp:')[0].trim().split(/\s*- /).filter(Boolean),
-    ['read:jira-work', 'write:jira-work', 'storage:app']);
+    ['read:jira-work', 'write:jira-work', 'storage:app', 'read:servicedesk-request',
+      'read:cmdb-object:jira', 'read:cmdb-schema:jira', 'read:cmdb-type:jira', 'read:cmdb-attribute:jira']);
 });
 
 site('CAB 4 · no source and no demo means no Jira requests and no writes, even with manual rows', async () => {

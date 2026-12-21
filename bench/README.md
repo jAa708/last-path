@@ -214,11 +214,20 @@ No Jira, network or hosted execution time is included.
 
 ### E. How demo money is counted
 
-The runner loads the original demo on 2027-01-02 at midnight UTC−05:00,
-matching the [engine tests](../test/engine.test.js). Each downtime amount is
-service minutes × hourly cost / 60. The engine rounds the joint cost per event
-before summing. Planned downtime is separate. Exposure means the service
-stays up, so its downtime amount is zero.
+The runner loads the demo on 2027-01-02 at midnight UTC−05:00,
+matching the [engine tests](../test/engine.test.js). It checks that all
+findings fall outside business hours in America/Bogota. Each amount is
+service minutes × illustrative off-hours rate / 60. The runner checks the
+rounded sum against the engine’s joint cost. Planned downtime is separate.
+Exposure means the service stays up, so its downtime amount is zero.
+
+E checks the registered 28 warnings and three joint outages on
+`demo.originalBookings`, with the two 40-minute SSO reboots starting at
+02:00 and 02:20. That replay determines `demo.pass`. The same engine and rates
+also measure the [current demo](RESULTS.md#e-demo-service-impact) separately.
+Both reboots book 00:00–05:30 on Saturday and declare 40 minutes each.
+Their 330 booked minutes plus 30 minutes of rollback fill the 360-minute
+maintenance window. The [real-calendar study](real-calendars/) is independent of E.
 
 ## Auditing the JSON
 

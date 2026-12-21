@@ -6,7 +6,12 @@ import ForgeReconciler, {
 import { showFlag } from '@forge/bridge';
 import { call, appLinks, goTo, money, plural, MODULES } from './api';
 import { Failure, Loading, Rich } from './parts';
+import { BusinessHours } from './businessHours';
 import { BufferSetting, ChangeSource, Steps, WindowsEditor } from './connect';
+import { AssetsPicker } from './assetsPicker';
+import { MapEditor } from './mapEditor';
+import { WorkflowSetting } from './workflow';
+import { CabDestination } from './cab';
 import { initialZone, reloadEditors, zoneOptions } from './forms';
 
 const card = xcss({ padding: 'space.200', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
@@ -16,6 +21,7 @@ const hero = xcss({
 });
 const prose = xcss({ maxWidth: '980px' });
 const TYPE = { software: 'software', service_desk: 'service management', business: 'business' };
+const keepDemoItems = 'If you keep the work items, Last Path removes last-path-downtime-40m from the demo SSO reboots with your edit permission. Other labels stay in Jira.';
 const MAX_BYTES = 450 * 1024; // the platform refuses requests over 500 KB; leave room for the rest of the call
 const bytes = (s) => {
   try { return new TextEncoder().encode(s).length; } catch (e) { return unescape(encodeURIComponent(s)).length; }
@@ -24,89 +30,197 @@ const bytes = (s) => {
 const Small = ({ children }) => <Text size="small" color="color.text.subtle">{children}</Text>;
 const Note = ({ m }) => (m ? <SectionMessage appearance={m.tone || 'success'}><Text>{m.text}</Text></SectionMessage> : null);
 
-// Bring your own service map: paste a CSV or JSON export, preview what was read, accept suggested redundancy groups,
-// then replace the map. Every verdict is recomputed.
-function MapImport({ onReplaced, demoMap, locked, onBusy, tz }) {
+function verdictLine({ before, after, same, limited, timedOut, empty }) {
+  if (timedOut) return 'The schedule comparison timed out. Preview again to check the verdicts.';
+  if (empty) return 'No upcoming changes to compare with this map.';
+  const counts = (t) => [
+    plural(t.collisions, 'outage'), `${plural(t.exposures, 'combination')} with no redundancy left`,
+    plural(t.alone, 'planned outage'),
+    t.covered && `${plural(t.covered, 'joint outage')} during planned downtime`,
+    t.unchecked && `${plural(t.unchecked, 'change')} with unmapped items`,
+  ].filter(Boolean).join(', ');
+  const current = counts(before);
+  const next = counts(after);
+  const comparison = current !== next ? `now: ${current}`
+    : same ? 'same as now' : 'same counts, different findings';
+  return `With this map: ${next} — ${comparison}.${limited ? ' Some rolling work was checked with all items down.' : ''}`;
+}
+
+// All three inputs share one review step. Keep the exact preview payload,
+// including its map revision, until the admin applies it or edits the draft.
+function MapImport({ onReplaced, demoMap, locked, onBusy, onOpen, tz, topology, topologyVersion, assets }) {
   const [text, setText] = useState('');
+  const [mode, setMode] = useState(assets || topology?.services.length ? 'summary' : 'csv');
   const [preview, setPreview] = useState(null);
-  const [previewText, setPreviewText] = useState(null);
   const [accept, setAccept] = useState([]);
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
-  const [done, setDone] = useState(null);
   const [orphansOk, setOrphansOk] = useState(false);
+  const sending = useRef(false);
+  const revision = useRef(0);
+  const disabled = !!(busy || locked);
+  const clear = () => {
+    revision.current++;
+    setPreview(null); setAccept([]); setOrphansOk(false); setErr(null);
+  };
+  // UI Kit may deliver queued control events after the write started.
+  const edit = () => {
+    if (sending.current || locked) return false;
+    clear();
+    return true;
+  };
+  const choose = (next) => {
+    if (!edit()) return;
+    onOpen?.(next !== 'summary');
+    setMode(next);
+  };
   const run = async (key, fn) => {
-    if (busy || locked) return;
+    if (sending.current || locked) return;
+    sending.current = true;
     setBusy(key); onBusy(true); setErr(null);
     try { await fn(); } catch (e) { setErr(e.message); }
-    setBusy(null); onBusy(false);
+    finally { sending.current = false; setBusy(null); onBusy(false); }
   };
-  const sample = (kind) => run(kind, async () => { const r = await call('sampleCsv', { kind }); setText(r.text); setPreview(null); setDone(null); });
+  const sample = (kind) => run(kind, async () => {
+    clear();
+    const r = await call('sampleCsv', { kind });
+    setText(r.text);
+  });
   const payloadBytes = (t) => bytes(JSON.stringify({ text: t, accept }));
   const tooBig = text && payloadBytes(text) > MAX_BYTES;
-  const check = () => run('preview', async () => {
-    if (tooBig) throw new Error(`This text is ${Math.round(payloadBytes(text) / 1024)} KB; the most Last Path can receive at once is ${Math.round(MAX_BYTES / 1024)} KB. Remove comment lines and unused columns. Each import replaces the whole map, so it has to fit in one.`);
-    const sent = text;
-    const r = await call('importPreview', { text: sent });
-    setPreview(r); setPreviewText(sent); setAccept([]); setDone(null); setOrphansOk(false);
-  });
-  const replace = (force) => run('replace', async () => {
-    let r;
-    try {
-      r = await call('importApply', { text: previewText, previewHash: preview.previewHash, accept, force: !!force, tz });
-    } catch (e) {
-      setPreview(null); setPreviewText(null); // the schedule or the map changed since the preview: review it again
-      throw e;
+  const check = (payload) => run('preview', async () => {
+    if (assets && !payload.config) return;
+    clear();
+    if (payload.text && payloadBytes(payload.text) > MAX_BYTES) {
+      throw new Error(`This map is ${Math.round(payloadBytes(payload.text) / 1024)} KB. Reduce it to ${Math.round(MAX_BYTES / 1024)} KB or less before previewing.`);
     }
-    setDone(`Service map replaced: ${plural(r.cis, 'configuration item')}, ${plural(r.groups, 'redundancy group')}, ${plural(r.services, 'business service')}.${r.rewired ? ` ${plural(r.rewired, 'service dependency', 'service dependencies')} now use the redundancy you confirmed.` : ''}${r.windowsAdded ? ' Added two night maintenance windows next weekend so Last Path has somewhere to re-slot changes.' : ''}${r.orphans ? ` ${plural(r.orphans, 'tracked change')} take down items that are not in the new map: Last Path marks them “Not checked” until you fix them.` : ''}`);
-    setPreview(null); setPreviewText(null);
-    onReplaced();
+    const result = await call(payload.config ? 'assetsPreview' : 'importPreview', payload);
+    setPreview({ ...result, payload, revision: revision.current });
   });
-  // A preview belongs to the exact text it read; editing the text hides it.
-  const current = preview && previewText === text;
-  const rep = current && preview.report;
+  const disconnect = () => run('disconnect', async () => {
+    if (!assets || mode !== 'disconnect') return;
+    clear();
+    await call('switchMapSource', { topologyVersion });
+    await onReplaced('You can now edit this map in Last Path. Hourly reads from Assets have stopped.');
+  });
+  const replace = () => run('replace', async () => {
+    if (!preview?.ok || preview.revision !== revision.current || (preview.orphans > 0 && !orphansOk)) return;
+    const { payload, previewHash } = preview;
+    if (assets && !payload.config) return;
+    const confirmation = { previewHash, force: preview.orphans > 0, tz };
+    clear(); // A failure or stale schedule always requires a fresh preview.
+    const r = payload.config
+      ? await call('assetsApply', { config: payload.config, ...confirmation })
+      : await call('importApply', { text: payload.text, accept, ...confirmation });
+    await onReplaced(`Service map replaced: ${plural(r.cis, 'configuration item')}, ${plural(r.groups, 'redundancy group')}, ${plural(r.services, 'business service')}.${r.rewired ? ` ${plural(r.rewired, 'service dependency', 'service dependencies')} now use the redundancy you confirmed.` : ''}${r.windowsAdded ? ' Added two night maintenance windows next weekend so Last Path has somewhere to re-slot changes.' : ''}${r.orphans ? ` ${plural(r.orphans, 'tracked change')} take down items that are not in the new map: Last Path marks them “Not checked” until you fix them.` : ''}`);
+  });
+  const rep = preview?.report;
+  const diff = preview?.diff && [['cis', 'Items'], ['groups', 'Groups'], ['services', 'Services']]
+    .map(([key, name]) => ({ name, ...preview.diff[key] }));
+  const names = diff?.flatMap((row) => ['added', 'removed', 'changed'].filter((key) => row[key].length)
+    .map((key) => `${row.name} ${key} · ${row[key].join(', ')}`)).join('\n');
+  const date = assets?.readAt ? new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: tz,
+  }).format(assets.readAt) : '';
   return (
     <Box xcss={card}>
       <Stack space="space.150">
         <Heading size="small">Your own service map</Heading>
-        <Box xcss={prose}><Text>The pieces usually exist in a CMDB, Assets or a spreadsheet. Your team usually adds the redundancy rules (k of n, how many paths must stay up). Allow about an hour to map your five most critical services.</Text></Box>
-        <Box xcss={prose}><Text>Use CSV columns type,id,name,extra and rows of type service, ci, group, member and depends. Paste the map here and preview it. Nothing changes until you click Replace.</Text></Box>
-        <Inline space="space.100" shouldWrap>
-          <LoadingButton appearance="subtle" isLoading={busy === 'tiny'} isDisabled={locked || (!!busy && busy !== 'tiny')} onClick={() => sample('tiny')}>Load a tiny example</LoadingButton>
-          <LoadingButton appearance="subtle" isLoading={busy === 'current'} isDisabled={locked || (!!busy && busy !== 'current')} onClick={() => sample('current')}>Load the current map as CSV</LoadingButton>
-        </Inline>
-        <Label labelFor="lp-map">Service map (CSV or JSON)</Label>
-        <TextArea id="lp-map" minimumRows={10} resize="vertical" isMonospaced value={text} isDisabled={busy === 'preview' || busy === 'replace'} onChange={(e) => { setText(e.target.value); setDone(null); }} placeholder="type,id,name,extra" />
-        {tooBig ? <Text size="small" color="color.text.danger">{`${Math.round(payloadBytes(text) / 1024)} KB: too large to send at once (limit ${Math.round(MAX_BYTES / 1024)} KB). Remove comment lines and unused columns; each import replaces the whole map.`}</Text> : null}
-        <Inline space="space.100"><LoadingButton isLoading={busy === 'preview'} isDisabled={locked || !text.trim() || !!tooBig || (!!busy && busy !== 'preview')} onClick={check}>Preview</LoadingButton></Inline>
+        {assets ? (
+          <Stack space="space.100">
+            <Text>{`Map read from Assets schema ${assets.schemaName} on ${date} ${tz}, ${plural(topology.cis.length, 'item')}, ${plural(topology.groups.length, 'group')}, ${plural(topology.services.length, 'service')}.`}</Text>
+            <Box><Text size="small" color="color.text.subtle">Edit it in Assets, then Read again</Text></Box>
+            {assets.error ? <SectionMessage appearance="warning" title="The last Assets read failed"><Text>{assets.error}</Text></SectionMessage> : null}
+          </Stack>
+        ) : <Box xcss={prose}><Text>The pieces usually exist in a CMDB, Assets or a spreadsheet. Your team usually adds the redundancy rules (k of n, how many paths must stay up). Allow about an hour to map your five most critical services.</Text></Box>}
+        {mode === 'assets' ? (
+          <AssetsPicker saved={assets?.config} locked={disabled} loading={busy === 'preview'} onEdit={edit}
+            onPreview={check} onCancel={() => choose('summary')} />
+        ) : mode === 'editor' ? (
+          <Inline><Button appearance="subtle" isDisabled={disabled} onClick={() => choose('summary')}>
+            {assets ? 'Close map' : 'Discard edits'}
+          </Button></Inline>
+        ) : mode === 'disconnect' ? (
+          <SectionMessage appearance="warning" title="Edit this map in Last Path instead?">
+            <Stack space="space.100">
+              <Text>Keep this map and stop reading it from Assets. Changes you make here stay in Last Path.</Text>
+              <Inline space="space.100">
+                <LoadingButton appearance="warning" isDisabled={disabled} isLoading={busy === 'disconnect'} onClick={disconnect}>Stop reading from Assets</LoadingButton>
+                <Button isDisabled={disabled} onClick={() => choose('summary')}>Cancel</Button>
+              </Inline>
+            </Stack>
+          </SectionMessage>
+        ) : assets ? (
+          <Inline space="space.100" shouldWrap>
+            <LoadingButton appearance="primary" isDisabled={disabled} isLoading={busy === 'preview'} onClick={() => check({ config: assets.config })}>Read again</LoadingButton>
+            <Button isDisabled={disabled} onClick={() => choose('editor')}>View the map</Button>
+            <Button isDisabled={disabled} onClick={() => choose('assets')}>Change Assets settings</Button>
+            <Button isDisabled={disabled} onClick={() => choose('disconnect')}>Edit in Last Path instead</Button>
+          </Inline>
+        ) : (
+          <Inline space="space.100" shouldWrap>
+            <Button isDisabled={disabled} onClick={() => choose('editor')}>Edit the map</Button>
+            <Button isDisabled={disabled} onClick={() => choose('assets')}>Read the map from Assets</Button>
+            <Button isDisabled={disabled} onClick={() => choose(mode === 'csv' ? 'summary' : 'csv')}>{mode === 'csv' ? 'Close CSV or JSON' : 'Import CSV or JSON'}</Button>
+          </Inline>
+        )}
+        {mode === 'editor' ? <MapEditor topology={topology} topologyVersion={topologyVersion} locked={disabled} readOnly={!!assets}
+          loading={busy === 'preview'} onEdit={edit} onPreview={check} /> : null}
+        {!assets && mode === 'csv' ? (
+          <Stack space="space.100">
+            <Box xcss={prose}><Text>Use CSV columns type,id,name,extra and rows of type service, ci, group, member and depends. For an off-hours rate, add offHoursCostPerHour to the service’s extra column. Paste the map here and preview it. Nothing changes until you click Replace.</Text></Box>
+            <Inline space="space.100" shouldWrap>
+              <LoadingButton appearance="subtle" isLoading={busy === 'tiny'} isDisabled={disabled} onClick={() => sample('tiny')}>Load a tiny example</LoadingButton>
+              <LoadingButton appearance="subtle" isLoading={busy === 'current'} isDisabled={disabled} onClick={() => sample('current')}>Load the current map as CSV</LoadingButton>
+            </Inline>
+            <Label labelFor="lp-map">Service map (CSV or JSON)</Label>
+            <TextArea id="lp-map" minimumRows={10} resize="vertical" isMonospaced value={text} isDisabled={disabled} onChange={(e) => { if (edit()) setText(e.target.value); }} placeholder="type,id,name,extra" />
+            {tooBig ? <Text size="small" color="color.text.danger">{`${Math.round(payloadBytes(text) / 1024)} KB: too large to send at once (limit ${Math.round(MAX_BYTES / 1024)} KB). Remove comment lines and unused columns; each import replaces the whole map.`}</Text> : null}
+            <Inline space="space.100"><LoadingButton isLoading={busy === 'preview'} isDisabled={disabled || !text.trim() || !!tooBig} onClick={() => check({ text })}>Preview</LoadingButton></Inline>
+          </Stack>
+        ) : null}
+        {busy === 'replace' ? <Loading text="Saving the service map…" /> : null}
         {err ? <Failure error={err} /> : null}
-        {done ? <SectionMessage appearance="success"><Text>{done}</Text></SectionMessage> : null}
         {rep ? (
           <Stack space="space.100">
-            <Text>{`Read ${plural(rep.cis, 'configuration item')}, ${plural(rep.groups, 'redundancy group')} and ${plural(rep.services, 'business service')} (${preview.format.toUpperCase()}).`}</Text>
-            {rep.errors.length ? <SectionMessage appearance="error" title="Fix these before importing"><Stack space="space.050">{rep.errors.slice(0, 12).map((x, i) => <Text key={`e${i}`}>{x}</Text>)}</Stack></SectionMessage> : null}
-            {rep.warnings.length ? <SectionMessage appearance="warning" title="Worth a look"><Stack space="space.050">{rep.warnings.slice(0, 12).map((x, i) => <Text key={`w${i}`}>{x}</Text>)}</Stack></SectionMessage> : null}
-            {preview.suggestions && preview.suggestions.length ? (
+            <Text>{`Read ${plural(rep.cis, 'configuration item')}, ${plural(rep.groups, 'redundancy group')} and ${plural(rep.services, 'business service')}.`}</Text>
+            {rep.errors.length ? <SectionMessage appearance="error" title="Fix these before importing"><Stack space="space.050">{rep.errors.slice(0, 12).map((x, i) => <Box key={`e${i}`}><Text>{x}</Text></Box>)}</Stack></SectionMessage> : null}
+            {rep.warnings.length ? <SectionMessage appearance="warning" title="Worth a look"><Stack space="space.050">{rep.warnings.slice(0, 12).map((x, i) => <Box key={`w${i}`}><Text>{x}</Text></Box>)}</Stack></SectionMessage> : null}
+            {rep.errors.length > 12 ? <TextArea aria-label="More errors" isReadOnly minimumRows={3} resize="vertical" value={rep.errors.slice(12).join('\n')} /> : null}
+            {rep.warnings.length > 12 ? <TextArea aria-label="More warnings" isReadOnly minimumRows={3} resize="vertical" value={rep.warnings.slice(12).join('\n')} /> : null}
+            {diff ? (
+              <Stack space="space.050">
+                <Heading size="small">Changes to the saved map</Heading>
+                {preview.verdicts ? <Box><Text weight="bold">{verdictLine(preview.verdicts)}</Text></Box> : null}
+                {preview.verdicts?.warning ? <Text color="color.text.warning">{preview.verdicts.warning}</Text> : null}
+                {diff.map((r) => <Box key={r.name}><Text>{`${r.name} · ${r.added.length} added · ${r.removed.length} removed · ${r.changed.length} changed`}</Text></Box>)}
+                {Object.entries(preview.diff.cis.edits || {}).map(([reason, n]) =>
+                  <Box key={reason}><Small>{`${reason} · ${plural(n, 'item')}`}</Small></Box>)}
+                {names ? <TextArea aria-label="Changed map entries" isReadOnly minimumRows={3} resize="vertical" value={names} /> : null}
+                {accept.length ? <Box><Small>These counts are before adding the suggested groups you selected.</Small></Box> : null}
+              </Stack>
+            ) : null}
+            {mode === 'csv' && preview.suggestions && preview.suggestions.length ? (
               <Stack space="space.050">
                 <Rich><Text as="strong">Possible redundancy the map does not record.</Text> These items look like copies of each other by name. Tick the ones that really back each other up; services that need all of them will then need only k of them:</Rich>
                 {preview.suggestions.map((g) => (
-                  <Checkbox key={g.id} label={`${g.name}: ${g.k} of ${g.of.length} (${g.of.map((x) => String(x).replace(/^ci:/, '')).join(', ')})`} isChecked={accept.includes(g.id)} onChange={() => setAccept(accept.includes(g.id) ? accept.filter((x) => x !== g.id) : [...accept, g.id])} />
+                  <Checkbox key={g.id} label={`${g.name}: ${g.k} of ${g.of.length} (${g.of.map((x) => String(x).replace(/^ci:/, '')).join(', ')})`} isDisabled={disabled} isChecked={accept.includes(g.id)} onChange={() => setAccept(accept.includes(g.id) ? accept.filter((x) => x !== g.id) : [...accept, g.id])} />
                 ))}
               </Stack>
             ) : null}
             {rep.unconfirmedGroups && rep.unconfirmedGroups.length ? <SectionMessage appearance="warning" title="Redundancy assumed"><Text>{`These groups have no k in the map, so Last Path assumes 1 of n (the most forgiving reading) and marks them “k assumed” until you set k: ${rep.unconfirmedGroups.join(', ')}.`}</Text></SectionMessage> : null}
-            {preview.ok && demoMap ? <SectionMessage appearance="information"><Text>The demo map is loaded now. Replacing it changes every demo verdict; “Reset demo to its starting state” brings the demo map back.</Text></SectionMessage> : null}
+            {preview.ok && demoMap ? <SectionMessage appearance="information"><Text>Replacing the demo map recalculates the verdicts. “Reset demo to its starting state” brings the demo map back.</Text></SectionMessage> : null}
             {preview.ok && preview.orphans ? (
               <SectionMessage appearance="warning" title={`${plural(preview.orphans, 'tracked change')} would not be checked`}>
                 <Stack space="space.100">
                   <Text>{`${preview.orphans === 1 ? 'It takes' : 'They take'} down items that are not in this map, so Last Path would mark ${preview.orphans === 1 ? 'it' : 'them'} “Not checked” until the changes are fixed.`}</Text>
-                  <Checkbox label="I understand: replace the map anyway" isChecked={orphansOk} onChange={() => setOrphansOk(!orphansOk)} />
+                  <Checkbox label="I understand: replace the map anyway" isDisabled={disabled} isChecked={orphansOk} onChange={() => setOrphansOk(!orphansOk)} />
                 </Stack>
               </SectionMessage>
             ) : null}
             {preview.ok ? (
               <Inline space="space.100">
-                <LoadingButton appearance="warning" isLoading={busy === 'replace'} isDisabled={locked || (!!busy && busy !== 'replace') || (preview.orphans > 0 && !orphansOk)} onClick={() => replace(preview.orphans > 0)}>{preview.orphans > 0 ? 'Replace anyway' : 'Replace the service map'}</LoadingButton>
+                <LoadingButton appearance="warning" isLoading={busy === 'replace'} isDisabled={disabled || (preview.orphans > 0 && !orphansOk)} onClick={replace}>{preview.orphans > 0 ? 'Replace anyway' : 'Replace the service map'}</LoadingButton>
               </Inline>
             ) : null}
           </Stack>
@@ -164,6 +278,7 @@ const App = () => {
   const [links, setLinks] = useState({});
   const [health, setHealth] = useState(null);
   const [importing, setImporting] = useState(false);
+  const [openMap, setOpenMap] = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmPending, setConfirmPending] = useState(null); // 'recover' | 'cancel'
@@ -191,7 +306,7 @@ const App = () => {
       if (reloadEditors(setup && setup.settings, s.settings, keepDrafts)) setGeneration(n);
       setLoadError(null);
       loadHealth();
-      if (!s.settings.seeded && !s.settings.removal) loadProjects();
+      if (!s.settings.removal) loadProjects();
     } catch (e) { if (n === request.current) setLoadError(e.message); }
   };
   useEffect(() => { load(); appLinks().then(setLinks); }, []);
@@ -237,14 +352,15 @@ const App = () => {
     setConfirmRemove(false); setConfirmLeave(false);
     setMsg({
       where: 'demo',
-      tone: unfinished || r.unconfirmed ? 'warning' : 'success',
-      text: unfinished
+      tone: unfinished || r.unconfirmed || r.labelFailures ? 'warning' : 'success',
+      text: (unfinished
         ? `${plural(r.deleted || 0, 'demo work item')} deleted so far; ${left} left.${r.notDeleted ? ` ${plural(r.notDeleted, 'item')} could not be deleted this time (no permission, or Jira refused); Continue retries ${r.notDeleted === 1 ? 'it' : 'them'}, or leave ${r.notDeleted === 1 ? 'it' : 'them'} in Jira.` : ' Click Continue to keep going.'}`
         : deleteIssues
           ? `Demo removed: ${plural(r.deleted || 0, 'demo work item')} deleted and ${plural(r.untracked || 0, 'change')} taken off the schedule.${r.notDeleted ? ` ${r.notDeleted} could not be deleted with your permissions; they keep the label last-path-demo.` : ''}${r.unconfirmed ? ` Jira did not confirm ${plural(r.unconfirmed, 'deletion')}; check the project for the label last-path-demo.` : ''}`
           : r.deleted
             ? `Demo removed from Last Path; deleting stopped. ${plural(r.deleted, 'demo work item')} ${r.deleted === 1 ? 'was' : 'were'} deleted.${r.unconfirmed ? ` For ${r.unconfirmed}, Jira did not confirm whether an earlier deletion happened; check the project.` : ''} Demo work items that were not deleted stay in Jira (label last-path-demo).`
-            : `Demo removed from Last Path: ${plural(r.untracked || 0, 'change')} taken off the schedule.${r.unconfirmed ? ` For ${r.unconfirmed}, Jira did not confirm whether an earlier deletion happened; check the project.` : ''}${r.deleted || r.unconfirmed ? ' Demo work items that were not deleted stay in Jira (label last-path-demo).' : ' The demo work items stay in Jira (label last-path-demo).'}`,
+            : `Demo removed from Last Path: ${plural(r.untracked || 0, 'change')} taken off the schedule.${r.unconfirmed ? ` For ${r.unconfirmed}, Jira did not confirm whether an earlier deletion happened; check the project.` : ''}${r.deleted || r.unconfirmed ? ' Demo work items that were not deleted stay in Jira (label last-path-demo).' : ' The demo work items stay in Jira (label last-path-demo).'}`)
+        + (r.labelFailures ? ` Jira could not confirm removal of last-path-downtime-40m on ${plural(r.labelFailures, 'SSO work item')}. Check the labels in Jira.` : ''),
     });
     await load();
   }, true);
@@ -285,17 +401,25 @@ const App = () => {
   const resetting = !!s.resetting;
   const pending = s.pendingDemo || null;
   const hasDomainHint = isDemoMap && setup.groups.some((g) => g.name === 'Domain controllers');
+  const fromAssets = s.mapSource === 'assets';
+  const mapKey = `map-${s.mapSource}-${s.topologyVersion}`;
+  // Keep the demo's one-click experiment away from an open map draft.
+  const quickDemoEdit = !fromAssets && openMap !== mapKey && (isDemoMap || !setup.topology);
+  const mapSaved = async (text) => {
+    await refreshSummary();
+    setMsg({ where: 'map', text });
+  };
   const errAt = (where) => (error && error.where === where ? <Failure error={error.text} /> : null);
   const msgAt = (where) => (msg && msg.where === where ? <Note m={msg} /> : null);
 
-  const groupRows = setup.groups.map((g) => {
+  const groupRows = (quickDemoEdit ? setup.groups : []).map((g) => {
     const opts = Array.from({ length: g.n }, (_, i) => ({ label: `${i + 1} of ${g.n}`, value: i + 1 }));
     return {
       key: g.id,
       cells: [
-        { key: 'n', content: <Inline space="space.050" alignBlock="center" shouldWrap><Text weight="bold">{g.name}</Text>{g.unconfirmed ? <Lozenge appearance="moved">k assumed</Lozenge> : null}{g.unconfirmed ? <Button appearance="subtle" isDisabled={!!busy || !!setup.settings.resetting} onClick={() => setK(g, g.k)}>{`Confirm ${g.k} of ${g.n}`}</Button> : null}</Inline> },
+        { key: 'n', content: <Inline space="space.050" alignBlock="center" shouldWrap><Text weight="bold">{g.name}</Text>{g.unconfirmed ? <Lozenge appearance="moved">k assumed</Lozenge> : null}{g.unconfirmed ? <Button appearance="subtle" isDisabled={!!busy || importing || resetting} onClick={() => setK(g, g.k)}>{`Confirm ${g.k} of ${g.n}`}</Button> : null}</Inline> },
         { key: 'm', content: <Text>{g.members.join(' | ')}</Text> },
-        { key: 'k', content: <Select isDisabled={!!busy || !!setup.settings.resetting} options={opts} value={opts.find((o) => o.value === g.k)} onChange={(o) => setK(g, o.value)} /> },
+        { key: 'k', content: <Select isDisabled={!!busy || importing || resetting} options={opts} value={opts.find((o) => o.value === g.k)} onChange={(o) => setK(g, o.value)} /> },
       ],
     };
   });
@@ -312,6 +436,7 @@ const App = () => {
           <Stack space="space.150">
             <Inline space="space.100" alignBlock="center"><Lozenge appearance="moved">Reset in progress</Lozenge><Text>The demo reset was interrupted.</Text></Inline>
             <Inline><LoadingButton appearance="primary" isLoading={busy === 'reset'} isDisabled={!!busy} onClick={reset}>Continue reset</LoadingButton></Inline>
+            <Text>{keepDemoItems}</Text>
             <Inline><Button isDisabled={!!busy} onClick={() => remove(false)}>Remove demo and keep the work items</Button></Inline>
             {msgAt('demo')}
             {errAt('demo')}
@@ -324,6 +449,7 @@ const App = () => {
               <LoadingButton appearance="primary" isLoading={busy === (removal.deleteIssues ? 'delete' : 'remove')} isDisabled={!!busy} onClick={() => remove(!!removal.deleteIssues)}>Continue</LoadingButton>
               {removal.deleteIssues ? <Button isDisabled={!!busy} onClick={() => setConfirmLeave(true)}>Leave the remaining Jira items</Button> : null}
             </Inline>
+            <Text>{keepDemoItems}</Text>
             {confirmLeave ? (
               <SectionMessage appearance="warning" title="Stop deleting?">
                 <Stack space="space.100">
@@ -406,6 +532,7 @@ const App = () => {
             </Inline>
             <List type="ordered">
               <ListItem>Open the change board: calendar warnings on one side, the outages your service map predicts on the other.</ListItem>
+              <ListItem>In Plan re-slot, look for “Set an exact time” on the two SSO reboots. Each needs 40 minutes inside the Saturday booking.</ListItem>
               <ListItem>Open any demo work item: its Outage check section in the right sidebar shows the verdict.</ListItem>
               {hasDomainHint ? <ListItem>Below, try Domain controllers from 1 of 3 to 2 of 3, then set it back.</ListItem> : null}
             </List>
@@ -429,11 +556,12 @@ const App = () => {
               <SectionMessage appearance="warning" title="Remove the demo">
                 <Stack space="space.100">
                   <Text>{s.canRestoreTeam
-                    ? 'Restore the team map, search, windows and rollback time. Changes added during the demo leave the schedule.'
+                    ? 'Restore the team map, search, windows, business hours and rollback time. Changes added during the demo leave the schedule.'
                     : 'There is no saved team setup to restore. Removing this demo takes all changes off the schedule and removes the demo map.'}</Text>
+                  <Text>{keepDemoItems}</Text>
                   <Box><Text>{`You can also permanently delete the demo work items in ${s.projectKey}.`}</Text></Box>
                   <Inline space="space.100" shouldWrap>
-                    <LoadingButton isLoading={busy === 'remove'} isDisabled={!!busy && busy !== 'remove'} onClick={() => remove(false)}>Remove from Last Path only</LoadingButton>
+                    <LoadingButton isLoading={busy === 'remove'} isDisabled={!!busy && busy !== 'remove'} onClick={() => remove(false)}>Remove demo and keep work items</LoadingButton>
                     <LoadingButton appearance="danger" isLoading={busy === 'delete'} isDisabled={!!busy && busy !== 'delete'} onClick={() => remove(true)}>Remove and delete demo work items</LoadingButton>
                     <Button appearance="subtle" isDisabled={!!busy} onClick={() => setConfirmRemove(false)}>Cancel</Button>
                   </Inline>
@@ -448,9 +576,14 @@ const App = () => {
       {!s.seeded && !removal ? msgAt('demo') : null}
       {s.demoWaiting && !s.demoWarning ? <SectionMessage appearance="warning"><Text>The new demo week is pending. Reset the demo to try again.</Text></SectionMessage> : null}
       {s.demoWarning ? <SectionMessage appearance="warning"><Text>{s.demoWarning}</Text></SectionMessage> : null}
-      <Steps hasMap={setup.ciCount > 0} demo={s.seeded} source={s.source} rules={s.windowRules} tz={tzLabel} />
+      <Steps hasMap={setup.ciCount > 0} demo={s.seeded} mapSource={s.mapSource} source={s.source} rules={s.windowRules} tz={tzLabel} />
+      {msgAt('map')}
+      <MapImport key={mapKey} tz={initialTz} onReplaced={mapSaved} demoMap={isDemoMap}
+        onOpen={(opened) => { setOpenMap(opened ? mapKey : null); setMsg((m) => m?.where === 'map' ? null : m); }}
+        topology={setup.topology} topologyVersion={s.topologyVersion} assets={fromAssets ? s.assets : null}
+        locked={!!busy || !!removal || resetting || !!pending} onBusy={setImporting} />
 
-      {setup.groups.length ? (
+      {groupRows.length ? (
         <Stack space="space.100">
           <Heading size="medium">Redundancy groups</Heading>
           <Box xcss={prose}><Text>{`How many members must be up for the group to work. Change one and every verdict is recomputed.${hasDomainHint ? ' Try Domain controllers from 1 of 3 to 2 of 3: the amber pair on Saturday becomes an outage.' : ''}`}</Text></Box>
@@ -468,7 +601,7 @@ const App = () => {
           {setup.spofOmitted ? <Text>{`Single points of failure for ${plural(setup.spofOmitted, 'more service')} omitted. Review the exported map for all dependencies.`}</Text> : null}
         </Stack>
       ) : null}
-      {setup.services.length ? (
+      {quickDemoEdit && setup.services.length ? (
         <Stack space="space.100">
           <Heading size="medium">Business services</Heading>
           <DynamicTable head={{ cells: ['Service', 'Users', 'Cost of downtime per hour'].map((h) => ({ key: h, content: h })) }} rows={svcRows} />
@@ -479,11 +612,12 @@ const App = () => {
           <Label labelFor="lp-export">Current service map (CSV)</Label>
           <Small>Copy this CSV to keep a backup or edit a copy for import. Last Path escapes names that spreadsheets could read as formulas.</Small>
           {setup.mapCsv.includes('\ntype,id,name,extra-json\n') ? <Box><Small>Keep the extra-json column. It preserves nested dependencies and settings when you import the copy.</Small></Box> : null}
-          <TextArea id="lp-export" key={generation} minimumRows={6} resize="vertical" isReadOnly isMonospaced value={setup.mapCsv} />
+          <TextArea id="lp-export" key={s.topologyVersion} minimumRows={6} resize="vertical" isReadOnly isMonospaced value={setup.mapCsv} />
         </Stack>
       ) : null}
-      <MapImport tz={initialTz} onReplaced={load} demoMap={isDemoMap} locked={!!busy || !!removal || resetting} onBusy={setImporting} />
       <ChangeSource key={`source-${generation}`} demo={s.seeded} tz={s.tz} locked={!!busy || importing || !!removal || resetting} onChanged={refreshSummary} />
+      <WorkflowSetting key={`workflow-${generation}-${s.workflowComments}`} enabled={s.workflowComments} demo={s.seeded}
+        locked={!!busy || importing || !!removal || resetting || !!pending} onSaved={refreshSummary} />
       <Box xcss={card}>
         <Stack space="space.100">
           <Label labelFor="lp-zone">Time zone</Label>
@@ -502,7 +636,11 @@ const App = () => {
         </Stack>
       </Box>
       <WindowsEditor key={`windows-${generation}`} tz={s.tz} demo={s.seeded} locked={!!busy || importing || !!removal || resetting} onSaved={refreshSummary} />
+      <BusinessHours key={`hours-${generation}`} services={setup.services} locked={!!busy || importing || !!removal || resetting} onSaved={refreshSummary} />
       <BufferSetting key={`buffer-${generation}`} value={s.bufferMin} locked={!!busy || importing || !!removal || resetting} onSaved={refreshSummary} />
+      <Box xcss={card}>
+        <CabDestination projects={projects} reloadProjects={loadProjects} locked={!!busy || importing || !!removal || resetting} />
+      </Box>
       {setup.changeCount ? (
         <Stack space="space.150">
           <Heading size="small">Housekeeping</Heading>

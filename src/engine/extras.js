@@ -11,7 +11,7 @@ const LIMITS = { cis: 2000, groups: 500, services: 100, lines: 50000, chars: 500
   resolved: 20000, resolvedDepth: 64 };
 const ROW_TYPES = ['service', 'ci', 'group', 'member', 'depends'];
 const EXTRA_KEYS = {
-  service: { users: 'users', costperhour: 'costPerHour' },
+  service: { users: 'users', costperhour: 'costPerHour', offhourscostperhour: 'offHoursCostPerHour' },
   ci: { type: 'type', dc: 'dc' },
   group: { k: 'k' },
 };
@@ -116,6 +116,7 @@ function liveSummary(res, now, checkBudget) {
   };
   return {
     totals: res.totals,
+    priced: [...res.collisions, ...res.alone].filter((e) => !e.past).flatMap((e) => e.services),
     outages: byService([...res.collisions, ...res.alone]),
     exposures: byService(res.exposures),
     covered: byService(res.coveredCollisions),
@@ -131,12 +132,13 @@ function factSentence(fact, outages, exposures, changeInAlone, covered, flips) {
   const requirement = variantK > k ? `must have ${variantK} of ${n} up` : `can work with ${variantK} of ${n}`;
   const count = (v, noun) => `${Math.abs(v)} ${v > 0 ? 'more' : 'fewer'} ${plural(v, noun, `${noun}s`)}`;
   const cost = delta.costAtRisk;
+  const basis = fact.effect.costBasis;
+  const tail = cost ? `, with about ${money(cost)} ${cost > 0 ? 'more' : 'less'} downtime cost${basis ? ` (${basis})` : ''}` : '';
   const parts = [];
   // "1 fewer outage and 1 more period with no redundancy left on Online store" when both counts concern the same
   // services; otherwise each part names its own services.
   if (!covered.length && outages.length && exposures.length && delta.outages && delta.exposures && listNames(outages) === listNames(exposures)) {
-    const tail0 = cost ? `, with about ${money(cost)} ${cost > 0 ? 'more' : 'less'} downtime cost` : '';
-    return `If the group "${groupName}" ${requirement} (not ${k}): ${count(delta.outages, 'outage')} and ${count(delta.exposures, 'period')} with no redundancy left on ${listNames(outages)}${tail0}.`;
+    return `If the group "${groupName}" ${requirement} (not ${k}): ${count(delta.outages, 'outage')} and ${count(delta.exposures, 'period')} with no redundancy left on ${listNames(outages)}${tail}.`;
   }
   if (outages.length) {
     const on = listNames(outages);
@@ -158,11 +160,11 @@ function factSentence(fact, outages, exposures, changeInAlone, covered, flips) {
     const where = parts.length ? '' : ` on ${listNames(fact.services)}`;
     parts.push(`${flips} ${plural(flips, 'change gets a different verdict', 'changes get different verdicts')}${where}`);
   }
-  const tail = cost ? `, with about ${money(cost)} ${cost > 0 ? 'more' : 'less'} downtime cost` : '';
   return `If the group "${groupName}" ${requirement} (not ${k}): ${parts.join('; ')}${tail}.`;
 }
 
-function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budgetMs = 3000, rollingBudgetMs = budgetMs }) {
+function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budgetMs = 3000, rollingBudgetMs = budgetMs,
+  businessHours, timeZone }) {
   const deadline = Date.now() + budgetMs;
   const monotonicDeadline = performance.now() + budgetMs;
   const exhausted = Symbol('sensitivity budget exhausted');
@@ -174,7 +176,8 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budge
     checkBudget();
     if (!remaining) throw exhausted;
     remaining -= 1;
-    const res = E.analyze({ rollingBudgetMs, topology: map, changes, bufferMin, now, checkBudget, includeSlices: true });
+    const res = E.analyze({ rollingBudgetMs, topology: map, changes, bufferMin, now, checkBudget, includeSlices: true,
+      businessHours, timeZone });
     // Never attribute a change caused by the budget to a topology edit.
     if (res.rollingFallback) throw exhausted;
     checkBudget();
@@ -234,6 +237,15 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budge
           spareShift: changed.filter(exposureChanged).map(name),
           plannedDowntimeServices: changed.filter(coveredChanged).map(name),
         };
+        if (delta.costAtRisk) {
+          // Rolling jobs can start taking two services down together
+          // without changing either service's event id or interval.
+          // Keep both scenarios' hourly rates in the explanation too.
+          const services = [...base.priced, ...res.priced].filter((s) =>
+            outageChanged(s) || s.slices.some((p) => p.witnesses?.length));
+          const basis = E.costBasis([{ services }]);
+          if (basis) fact.effect.costBasis = basis;
+        }
         fact.sentence = factSentence(fact, changed.filter(outageChanged).map(name), changed.filter(exposureChanged).map(name),
           changeInAlone, changed.filter(coveredChanged).map(name), flips.length);
         facts.push(fact);
@@ -315,6 +327,20 @@ function parseNumber(value, where, warnings) {
   return n;
 }
 
+// Blank or omitted is a flat rate. Zero is an explicit rate and must
+// survive every export. An unusable discount must not erase the cost.
+function serviceSettings(source, where, warnings) {
+  const settings = { users: parseNumber(source.users, where, warnings),
+    costPerHour: parseNumber(source.costPerHour, where, warnings) };
+  const raw = source.offHoursCostPerHour;
+  if (raw == null || (typeof raw === 'string' && !raw.trim())) return settings;
+  const value = typeof raw === 'string' ? raw.replace(/[$_\s,]/g, '') : raw;
+  const rate = typeof value === 'string' && value ? Number(value) : value;
+  if (Number.isFinite(rate) && rate >= 0) settings.offHoursCostPerHour = rate;
+  else warnings.push(`${where}: offHoursCostPerHour ${short(raw)} is invalid. The regular costPerHour applies all day.`);
+  return settings;
+}
+
 // The original extra column is text. Keep literal quotes (type="Rack"
 // includes the quotes) and do not split a quoted value at a semicolon.
 // New exports with complex metadata use the explicit extra-json header.
@@ -359,6 +385,10 @@ function parseExtra(text, kind, at, warnings) {
 
 // '+' separates the CIs of a path, even inside a quoted CSV field. Keep identifiers reversible across formats.
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9._-]+$/.test(id);
+// Assets labels can contain Unicode and spaces. They travel in the structured
+// format only. Keep separators used for comparing paths out of these ids.
+const missingItem = /^\((?:no configuration items|unidentified Assets object|Assets object .*|Assets label and key disagree)\)$/i;
+const assetLabel = (id) => typeof id === 'string' && !!id && id.trim() === id && !/[\p{Cc},|;]/u.test(id) && !missingItem.test(id);
 const idError = (at, id) => `${at}: invalid id ${short(id)}. Use only letters A-Z or a-z, digits, '.', '_' and '-'.`;
 
 // Keep the physical line number of each record. Inside quotes a line break (including CRLF) is data, and
@@ -475,7 +505,7 @@ function fromCsv(text, report) {
     const extra = cols.extra >= 0 ? (r.fields[cols.extra] || '') : '';
     if (!ROW_TYPES.includes(type)) { errors.push(`${at}: unknown row type '${typeRaw}' (use service, ci, group, member or depends).`); continue; }
     if (!id) { errors.push(`${at}: the id column is empty.`); continue; }
-    if (!validId(id)) { errors.push(idError(at, id)); continue; }
+    if (!validId(id) && !(cols.objects && type === 'ci')) { errors.push(idError(at, id)); continue; }
     if (type !== 'member' && type !== 'depends') {
       if (kinds.has(id)) { errors.push(`${at}: duplicate id '${id}' (already used on ${kinds.get(id).at.toLowerCase()}).`); continue; }
       kinds.set(id, { kind: type, at });
@@ -491,6 +521,7 @@ function fromCsv(text, report) {
         errors.push(`${at}: extra-json must contain a valid settings object. Keep the id in its own column.`);
         continue;
       }
+      if (!validId(id) && !(details.assetKey && assetLabel(id))) { errors.push(idError(at, id)); continue; }
       const list = type === 'ci' ? cis : type === 'group' ? groups : services;
       list.push({ ...details, id, name: name ? readCell(name) : details.name });
       continue;
@@ -505,7 +536,7 @@ function fromCsv(text, report) {
     }
     const kv = parseExtra(extra, type, at, warnings);
     if (type === 'service') {
-      services.push({ id, name: name || id, users: parseNumber(kv.users, at, warnings), costPerHour: parseNumber(kv.costPerHour, at, warnings), structure: null });
+      services.push({ id, name: name || id, ...serviceSettings(kv, at, warnings), structure: null });
     } else if (type === 'ci') {
       cis.push({ id, name: name || id, type: kv.type || '', dc: kv.dc || '' });
     } else {
@@ -594,6 +625,7 @@ function fromJson(input, report) {
   const cis = arr('cis').filter(withId('CI')).map((c) => ({
     id: c.id, name: c.name == null || c.name === '' ? c.id : String(c.name),
     type: c.type == null ? '' : String(c.type), dc: c.dc == null ? '' : String(c.dc),
+    ...(c.assetKey != null && { assetKey: c.assetKey }),
   }));
   const groups = arr('groups').filter(withId('Group')).map((g) => {
     const { id } = g;
@@ -608,7 +640,7 @@ function fromJson(input, report) {
     const { id } = s;
     return {
       id, name: s.name == null || s.name === '' ? id : String(s.name),
-      users: parseNumber(s.users, `Service '${id}'`, warnings), costPerHour: parseNumber(s.costPerHour, `Service '${id}'`, warnings),
+      ...serviceSettings(s, `Service '${id}'`, warnings),
       structure: copy(s.structure),
     };
   });
@@ -740,9 +772,19 @@ function validateTopology(topo, report, jsonSource) {
   if (!topo.services.length) errors.push('The map must contain at least one service.');
   if (!topo.cis.length) errors.push('The map must contain at least one CI.');
   if (!fitsStorage(topo, errors)) return;
+  const assetIds = new Set();
+  const aliases = new Map(topo.cis.map((ci) => [String(ci.id).toLowerCase(), ci.id]));
+  for (const ci of topo.cis) {
+    if (ci.assetKey == null) continue;
+    if (!validId(ci.assetKey)) { errors.push(idError('Assets key', ci.assetKey)); continue; }
+    const key = ci.assetKey.toLowerCase();
+    if (aliases.has(key) && aliases.get(key) !== ci.id) errors.push(`Assets key '${ci.assetKey}' identifies more than one item.`);
+    aliases.set(key, ci.id);
+    if (assetLabel(ci.id)) assetIds.add(ci.id);
+  }
   let lines;
   const checkId = (id, where, token = `id:${id}`) => {
-    if (validId(id)) return;
+    if (validId(id) || (assetIds.has(id) && (where === 'CI' || token.startsWith('ci:')))) return;
     if (!lines && typeof jsonSource === 'string') lines = jsonIdLines(jsonSource);
     const line = lines?.get(token)?.shift();
     errors.push(idError(line ? `Line ${line}` : where, id));
@@ -893,6 +935,7 @@ function exportCsv(topology) {
   const plainSeries = (node) => isSeries(node) && Object.keys(node).length === 1
     && node.all.every((n) => isCiRef(n) || isGrpRef(n));
   const simple = () => {
+    if (cis.some((c) => c.assetKey)) return false;
     for (const { id, name } of [...services, ...cis, ...groups]) {
       if (escapeCell(id) !== id || escapeCell(name) !== name || /[\r\n]/.test(name)) return false;
     }
@@ -917,8 +960,9 @@ function exportCsv(topology) {
     const csv = [
       '# Last Path service map. Lines that start with # are comments. In a member row, a+b is one path (both needed).',
       'type,id,name,extra',
-      '# Services (users, cost per hour of downtime)',
-      ...services.map((s) => row('service', s.id, s.name, settings([['users', s.users || 0], ['costPerHour', s.costPerHour || 0]]))),
+      '# Services (users, cost per hour of downtime, optional off-hours cost per hour)',
+      ...services.map((s) => row('service', s.id, s.name, settings([['users', s.users || 0], ['costPerHour', s.costPerHour || 0],
+        ['offHoursCostPerHour', s.offHoursCostPerHour]]))),
       '# Configuration items (type, data centre)',
       ...cis.map((c) => row('ci', c.id, c.name, settings([['type', c.type], ['dc', c.dc]]))),
       '# Redundancy groups (k = how many members must stay up) and their members',
@@ -1022,7 +1066,8 @@ function timeline({ window: win, changes = [], events = [], bufferMin = 30, free
 // whatIf: check one candidate change against the plan without saving anything. A candidate whose key matches a
 // planned change replaces it (so "what if D05 moved to 03:00" works too).
 
-function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null, includeExisting = false, rollingBudgetMs = 1200 }) {
+function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null, includeExisting = false, rollingBudgetMs = 1200,
+  businessHours, timeZone }) {
   const result = { aloneSafe: true, aloneServices: [], collisions: [], exposures: [], servicesTouched: [] };
   if (!candidate || !Array.isArray(candidate.cis) || !candidate.cis.length || !Number.isFinite(candidate.start)
     || !Number.isFinite(candidate.end) || candidate.end <= candidate.start) {
@@ -1032,13 +1077,16 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
     return { ...result, aloneSafe: false, error: 'That work and its rollback buffer have already ended. Choose a later time.' };
   }
   const key = candidate.key || 'WHAT-IF';
-  const cand = { key, rolling: candidate.rolling === true, summary: candidate.summary || 'What-if change', cis: [...candidate.cis], start: candidate.start, end: candidate.end, bufferMin: candidate.bufferMin };
+  const cand = { key, rolling: candidate.rolling == null ? undefined : candidate.rolling === true,
+    batchSize: candidate.batchSize, summary: candidate.summary || 'What-if change',
+    cis: [...candidate.cis], start: candidate.start, end: candidate.end, bufferMin: candidate.bufferMin };
   const others = (changes || []).filter((c) => c && c.key !== key);
   const list = [...others, cand];
   const services = E.compileServices(topology);
   const order = new Map(services.map((s, i) => [s.name, i]));
   const analyzePlan = (jobs) => {
-    const analysis = E.analyze({ rollingBudgetMs, topology, changes: jobs, bufferMin, now, services, includeSlices: true });
+    const analysis = E.analyze({ rollingBudgetMs, topology, changes: jobs, bufferMin, now, services, includeSlices: true,
+      businessHours, timeZone });
     if (analysis.rollingFallback) result.rollingFallback = true;
     if (analysis.rollingTimedOut) result.rollingTimedOut = true;
     return analysis;
@@ -1060,17 +1108,18 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
   // Removing the candidate can only remove time boundaries. Each slice with it therefore lies entirely
   // inside or outside an old slice. Compare the same service and (for exposures) the same indispensable CI.
   const before = analyzePlan(others);
+  const candidateSpan = [[Math.max(cand.start, now ?? cand.start), E.changeEnd(cand, bufferMin)]];
   // Only the unmodified schedule can establish an existing cause. The
   // candidate's partners may be a completely different set of changes.
   if (includeExisting) {
-    const span = [[Math.max(cand.start, now ?? cand.start), E.changeEnd(cand, bufferMin)]];
     result.existingOutages = [...before.collisions, ...before.coveredCollisions, ...before.alone]
-      .filter((ev) => ev.end > span[0][0] && ev.start < span[0][1])
-      .map((ev) => E.clipEvent(ev, span, now)).filter(Boolean);
+      .filter((ev) => ev.end > candidateSpan[0][0] && ev.start < candidateSpan[0][1])
+      .map((ev) => E.clipEvent(ev, candidateSpan, now)).filter(Boolean);
   }
   if (!collisions.length && !exposures.length) return result;
   const byKey = new Map(list.map((c) => [c.key, c]));
   const byId = new Map(services.map((s) => [s.id, s]));
+  const newOutages = [];
   const findings = (events, baseline) => {
     const prior = new Map();
     for (const ev of baseline) {
@@ -1082,15 +1131,20 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
     }
     const rows = new Map();
     for (const ev of events) {
+      const newServices = [];
       for (const s of ev.services) {
         const existing = prior.get(s.id) || [];
         const parts = new Map();
+        const added = [];
         for (const slice of s.slices) {
           if (!slice.members.includes(key)) continue;
           const causes = slice.alternatives.filter((alt) => alt.includes(key));
           const { start, end } = slice;
           const already = existing.some((old) => old.start <= start && old.end >= end
             && slice.singlePoints.every((ci) => old.singlePoints.includes(ci)));
+          // Price each newly lost service slice once, before formatting
+          // its alternative causes. Preserve the rolling scenario index.
+          if (!already && ev.type === 'collision' && !ev.coveredByPlanned) added.push(slice);
           // Several CIs can become indispensable together. Separate new points from ones already exposed.
           const conservative = !causes.length;
           // Even identical partners may expose two different points in
@@ -1112,6 +1166,7 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
             for (const ci of slice.singlePoints) part.causes.get(signature).points.add(ci);
           }
         }
+        if (added.length) newServices.push({ ...s, slices: added });
         // Coalesce adjacent slices split only by unrelated activity, then group services with the same explanation.
         const spans = [];
         const latest = new Map();
@@ -1153,12 +1208,21 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
           rows.get(id).services.push(s.name);
         }
       }
+      if (newServices.length) {
+        const clipped = E.clipEvent({ ...ev, services: newServices }, candidateSpan, now, key);
+        if (clipped) newOutages.push(clipped);
+      }
     }
     return [...rows.values()];
   };
   result.collisions = findings(collisions, [...before.collisions, ...before.alone]);
   result.exposures = findings(exposures, [...before.exposures, ...before.runUps]);
+  if (newOutages.length) {
+    result.costAtRisk = E.collisionCost(newOutages);
+    const basis = E.costBasis(newOutages);
+    if (basis) result.costBasis = basis;
+  }
   return result;
 }
 
-module.exports = { explainService, sensitivity, mapHealth, importMap, exportCsv, timeline, whatIf, LIMITS };
+module.exports = { explainService, sensitivity, mapHealth, importMap, exportCsv, timeline, whatIf, LIMITS, assetLabel };

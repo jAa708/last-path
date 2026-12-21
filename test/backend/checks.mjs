@@ -143,11 +143,13 @@ check('an old plan is refused', r.error && /expired/.test(r.error), r);
 plan = await svc.propose(ctx('alice'));
 const pk = `plan:${plan.id}`;
 const pl = KV.get(pk);
-const mv = pl.moves[0];
+// Moving the booking itself would invalidate an exact time before
+// reaching the lead-time guard. Exercise that guard on a relocation.
+const mv = pl.moves.find((m) => m.kind !== 'exact');
 const chg = KV.get(`chg:${mv.id}`);
 const past = Date.now() - 60000;
 KV.set(`chg:${mv.id}`, { ...chg, start: past, end: past + (chg.end - chg.start) });
-KV.set(pk, { ...pl, moves: pl.moves.map((m, i) => (i === 0 ? { ...m, from: { start: past, end: past + (chg.end - chg.start) } } : m)), scheduleSig: undefined });
+KV.set(pk, { ...pl, moves: pl.moves.map((m) => (m.id === mv.id ? { ...m, from: { start: past, end: past + (chg.end - chg.start) } } : m)), scheduleSig: undefined });
 r = await tryIt(() => svc.apply(ctx('alice'), plan.id));
 check('a started change is not moved', r.error && /already started/.test(r.error), r);
 KV.set(`chg:${mv.id}`, chg);

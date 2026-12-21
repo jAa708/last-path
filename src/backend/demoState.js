@@ -7,7 +7,8 @@ import * as jira from './jira.js';
 import * as store from './store.js';
 import { MAX_CHANGES } from './store.js';
 import { projectWindows } from './windows.js';
-import { ciMatcher, demoFields, demoJql, discover, fieldIds, isPinned, mapping, matchesRow, parseIssue, retentionCutoff, writeIssue } from './fields.js';
+import { parseWork, replaceWork, workFields } from './work.js';
+import { ciMatcher, demoDowntimeLabel, demoFields, demoJql, discover, fieldIds, isPinned, mapping, matchesRow, parseIssue, retentionCutoff, writeIssue } from './fields.js';
 import { requireAdmin, requireEdit, visibleSetup, syncQuietly } from './service.js';
 import { localAtFor, localDayDiff, nextSaturday, plural, safeZone, satOf, shiftLocal } from './time.js';
 
@@ -16,6 +17,7 @@ const DAY = 24 * HOUR;
 const pause = () => new Promise((resolve) => { setTimeout(resolve, 450); });
 const unique = (ids) => [...new Set(ids.map(String))];
 const demoRows = (sat, tz) => demo.changes(sat.ms, localAtFor(sat.date, tz));
+const demoSlots = new Map(demo.changes(0).map((row) => [row.ref, row]));
 const demoWindows = (sat, tz) => demo.windows(sat.ms, localAtFor(sat.date, tz)).map((w) => ({ ...w, weekOf: sat.ms }));
 const tracked = (row, item, sat) => ({ ...row, id: String(item.id), key: item.key, demo: true, weekOf: sat.ms,
   pinned: isPinned(item.labels) || !!item.pinned });
@@ -23,6 +25,53 @@ const demoDescription = (c) => [
   `Demo change created by Last Path. Configuration items: ${c.cis.join(', ')}.`,
   'Its planned window lives in the Outage check section (Last Path) in the sidebar of this work item.',
 ];
+
+// Display only. After an exact demo reboot, the original declaration
+// equals the whole new slot. It is no longer a scheduling option. Keep
+// the stored warning in signatures, and surface any other label problem.
+export function displayWork(row, work = row) {
+  const view = workFields(work);
+  const minutes = row?.demo && demoSlots.get(row.ref)?.downtimeMin;
+  if (minutes && row.end - row.start === minutes * 60000 && view.labelWarning && !view.downtimeMin) {
+    const expected = parseWork([demoDowntimeLabel(minutes)], 1, row.start, row.end);
+    if (view.labelWarning === expected.labelWarning) delete view.labelWarning;
+  }
+  return view;
+}
+
+// Use recorded slot receipts, never JQL or a shared label, to identify
+// the work items whose declaration this installation created. A sync can
+// legitimately clear downtimeMin after Apply or a Jira label edit.
+function declarations(settings) {
+  const entries = [];
+  for (const [ref, { downtimeMin }] of demoSlots) {
+    const id = settings.seeded ? settings.demoRefs?.[ref] : settings.pendingDemo?.byRef?.[ref]?.id;
+    if (!downtimeMin || !/^\d+$/.test(id) || settings.teamIds?.includes(id)) continue;
+    if (settings.seeded && !settings.demoIds?.includes(id)) continue;
+    entries.push({ id, downtimeMin });
+  }
+  return entries;
+}
+
+// Local resets and retention on removal have no Jira date write to
+// attach the label change to. Use a single add/remove as the admin,
+// preserving unrelated labels, and verify even after a lost receipt.
+async function editDeclarations(entries, add, deadline) {
+  const results = await Promise.allSettled(entries.map(async ({ id, downtimeMin }) => {
+    const label = demoDowntimeLabel(downtimeMin);
+    const read = async () => {
+      const item = await jira.getIssueBasics(id, { asUserIdentity: true, deadline });
+      if (item.id !== id || !item.labelsKnown) throw new Error('Could not check the demo labels.');
+      return item.labels.includes(label);
+    };
+    if (await read() === add) return;
+    await requireEdit(id, deadline);
+    try { await jira.updateFields(id, {}, deadline, false, [add ? { add: label } : { remove: label }]); }
+    catch (e) { if (!jira.uncertainWrite(e)) throw e; }
+    if (await read() !== add) throw new Error('Jira did not confirm the demo label.');
+  }));
+  return results.filter((r) => r.status === 'rejected').length;
+}
 
 // Only choose a complete pair on this project's actual create screen. The
 // label is also needed to find this demo again. The ordinary manual demo
@@ -62,6 +111,7 @@ async function writeDemoRows(settings, rows, deadline, { datesOnly = false, veri
   const map = demo.topology();
   const matcher = ciMatcher(map);
   const recorded = new Set(settings.demoIds);
+  const durations = new Map(declarations(settings).map(({ id, downtimeMin }) => [id, downtimeMin]));
   const source = settings.source;
   if (rows.length !== recorded.size) return localWeek(settings, rows, source);
   for (let i = 0; i < rows.length; i += 5) {
@@ -72,15 +122,17 @@ async function writeDemoRows(settings, rows, deadline, { datesOnly = false, veri
         const parsed = parseIssue(issue, source, matcher, settings);
         if (!matchesRow(parsed, row)) throw new Error('Jira did not confirm demo creation fields.');
         row.pinned = parsed.pinned;
-        row.rolling = parsed.rolling;
         row.jiraVersion = parsed.version;
+        // Match rowFrom's serialization order. A sync compares the
+        // stored JSON; a declaration alone must not look like an edit.
+        replaceWork(row, parsed);
       } else {
         await requireEdit(row.id, deadline);
-        const edit = await writeIssue(source, row, map, { deadline, datesOnly, demo: true });
+        const edit = await writeIssue(source, row, map, { deadline, datesOnly, demo: true, demoDowntimeMin: durations.get(row.id) });
         if (datesOnly && edit.row.pinned) Object.assign(row, edit.row);
         row.pinned = edit.row.pinned;
-        row.rolling = edit.row.rolling;
         row.jiraVersion = edit.row.jiraVersion;
+        replaceWork(row, edit.row);
       }
       row.origin = 'jira';
     }));
@@ -101,11 +153,16 @@ function futureWeek(state, unchecked) {
   const weeks = Math.max(1, Math.ceil((due - s.saturday) / (7 * DAY)));
   let target = shiftLocal(s.saturday, 7 * weeks, tz);
   if (target <= due) target = shiftLocal(target, 7, tz);
+  const saturday = state.windows.find((w) => w.id === 'w-sat');
   function move(row, keepDuration) {
     const days = localDayDiff(row.weekOf || s.saturday, target, tz);
     if (!days) return { ...row, weekOf: target };
     const start = shiftLocal(row.start, days, tz);
-    const end = keepDuration ? start + (row.end - row.start) : shiftLocal(row.end, days, tz);
+    // Keep both the new 05:30 booking and pre-reset 06:00 bookings on
+    // local time across clock changes. Exact slots keep their elapsed length.
+    const openBooking = saturday && demoSlots.get(row.ref)?.downtimeMin && row.start === saturday.start &&
+      (row.end === saturday.end - demo.SSO_ROLLBACK_MIN * 60000 || row.end === saturday.end);
+    const end = keepDuration && !openBooking ? start + (row.end - row.start) : shiftLocal(row.end, days, tz);
     return { ...row, start, end, weekOf: target };
   }
   return {
@@ -330,7 +387,7 @@ async function createMissing(settings, pending, missing, taken, deadline, revisi
         summary: c.summary, ref: c.ref, description: pending.source
           ? [`Demo change created by Last Path. Configuration items: ${c.cis.join(', ')}.`, 'Its planned window is in Planned start and Planned end, and the items it takes down are its ci: labels. Last Path reads them from here.']
           : demoDescription(c),
-        mappedFields: pending.source ? demoFields(pending.source, c) : undefined,
+        mappedFields: demoFields(pending.source, c),
       })), { operationId, deadline });
     } catch (e) {
       if (e.ambiguous || (!e.deferred && ![400, 401, 403, 404, 413, 415, 422, 429].includes(e.status))) {
@@ -427,6 +484,7 @@ export async function seed({ projectKey, tz, confirmReplace, recoverMissing, can
       topologyVersion: (settings.topologyVersion || 0) + 1,
     };
     next.demoTypeId = pending.typeId || null;
+    delete next.assets; // saveTeam retains the site's own source while the demo is active.
     demoSettings(next, pending.source);
     if (pending.source) await writeDemoRows(next, rows, deadline - 1500, { verifyOnly: true });
     if (pending.localOnly) localWeek(next, rows, pending.retrySource);
@@ -446,11 +504,10 @@ export async function seed({ projectKey, tz, confirmReplace, recoverMissing, can
 // Reset ---------------------------------------------------------------------
 // Slot references are independent of the demo week. A demo item removed and then re-added
 // from the sidebar can have demo=false, but reset still restores its recorded Jira id.
-const demoSlots = demo.changes(0).map((row) => row.ref);
 function resetMembership(settings, current) {
   const refs = { ...settings.demoRefs };
   for (const c of current) if (c.demo && c.ref && !refs[c.ref]) refs[c.ref] = c.id;
-  const restored = new Set(demoSlots.map((ref) => String(refs[ref] || '')));
+  const restored = new Set([...demoSlots.keys()].map((ref) => String(refs[ref] || '')));
   const team = new Set(settings.teamIds);
   const extra = current.filter((c) => !restored.has(c.id) && !team.has(c.id));
   return { refs, drop: extra.map((c) => c.id), untracked: extra.filter((c) => !c.demo).length };
@@ -509,6 +566,7 @@ export async function resetDemo({ confirmDrops } = {}) {
     const { rows, unreadable, saturday, refs, ids, windows, untracked, missingDemo } = op;
     const map = demo.topology();
     const next = { ...prior, mapSource: 'demo', saturday, demoRefs: refs, demoIds: ids, topologyVersion: (prior.topologyVersion || 0) + 1 };
+    delete next.assets;
     const typeId = prior.demoTypeId || (await jira.issueTypeCandidates(prior.projectKey, { deadline })
       .catch(() => [])).find((t) => (t.untranslatedName || t.name) === prior.issueType)?.id;
     const source = typeId ? await demoMapping(prior.projectKey, typeId, deadline) : null;
@@ -525,6 +583,7 @@ export async function resetDemo({ confirmDrops } = {}) {
       await store.checkRevision(revision);
       await store.publish(target, op.drop, local, { topology: map, windows, missing: unreadable.filter((id) => rows.some((c) => c.id === id)) });
     }, { resumeReset: true });
+    const labelFailures = source ? 0 : await editDeclarations(declarations(next), true, deadline - 2500);
     if (source && !unreadable.length) {
       await writeDemoRows(next, rows, deadline - 2500);
       if (next.demoSource) {
@@ -550,7 +609,10 @@ export async function resetDemo({ confirmDrops } = {}) {
       ...await visibleSetup(await store.readState()),
       untracked, missingDemo,
       unreadableDemo: unreadable.length,
-      warning: unreadable.length ? `${plural(unreadable.length, 'demo work item')} could not be checked. Last Path cannot read ${unreadable.length === 1 ? 'it' : 'them'}. The references were kept.` : null,
+      warning: [
+        unreadable.length && `${plural(unreadable.length, 'demo work item')} could not be checked. Last Path cannot read ${unreadable.length === 1 ? 'it' : 'them'}. The references were kept.`,
+        labelFailures && 'Jira could not confirm every reboot duration label. Check the SSO work items before planning.',
+      ].filter(Boolean).join(' ') || null,
     };
   });
   await syncQuietly(undefined, { deadline });
@@ -583,8 +645,8 @@ export async function untrackMissing() {
 // Jira issues alone, with property cleanup still queued for when Last Path can read them again.
 export function removalStatus(op) {
   if (!op) return null;
-  const { remaining, deleteIssues, deleted, notDeleted, untracked, unconfirmed = 0 } = op;
-  return { remaining, deleteIssues, deleted, notDeleted, untracked, unconfirmed };
+  const { remaining, deleteIssues, deleted, notDeleted, untracked, unconfirmed = 0, labelFailures = 0 } = op;
+  return { remaining, deleteIssues, deleted, notDeleted, untracked, unconfirmed, labelFailures };
 }
 
 // An app read can prove presence for a retry. Even its 404 can mean hidden work, so only
@@ -619,7 +681,8 @@ export async function removeDemo({ deleteIssues }) {
       ...Object.values(settings.pendingDemo?.byRef || {}).map((item) => item.id)]);
     const team = await store.teamSetup();
     const restore = settings.seeded || settings.removal || settings.pendingDemo;
-    if (!restore && (settings.source.mode === 'jira' || settings.mapSource === 'import')) {
+    const imported = ['import', 'assets'].includes(settings.mapSource);
+    if (!restore && (settings.source.mode === 'jira' || imported)) {
       throw new Error('There is no demo to remove.');
     }
     const previous = restore && team.settings;
@@ -627,7 +690,7 @@ export async function removeDemo({ deleteIssues }) {
     const dropped = changes.filter((c) => !teamIds.has(c.id)).map((c) => c.id);
     const clean = {
       source: store.manualSource(), bufferMin: settings.bufferMin ?? 30, tz: settings.tz || 'UTC', tzSet: !!(settings.tzSet || settings.seeded || settings.mapSource),
-      ...(previous || (settings.mapSource === 'import' || settings.pendingDemo ? settings : {})),
+      ...(previous || (imported || settings.pendingDemo ? settings : {})),
       seeded: false, demoSource: false, topologyVersion: (settings.topologyVersion || 0) + 1,
     };
     for (const key of ['removal', 'resetting', 'pendingDemo', 'demoIds', 'demoRefs', 'teamIds', 'demoWarning', 'retryDemoSource', 'demoWrittenAt', 'demoTypeId', 'issueType', 'seededAt', 'projectKey']) delete clean[key];
@@ -635,6 +698,7 @@ export async function removeDemo({ deleteIssues }) {
     if (!previous && settings.demoSource) clean.source = store.manualSource();
     const op = settings.removal || {
       deleteIssues: deleteIssues === true, issueIds: deleteIssues === true ? recorded : [],
+      declarations: declarations(settings),
       // Keep the operation small. Legacy stale verdicts have their own independent repair queue.
       cleanupIds: unique([...recorded, ...dropped]),
       deleted: 0, notDeleted: 0, untracked: dropped.length, abandoned: settings.pendingDemo?.inFlight?.length || 0,
@@ -668,7 +732,7 @@ export async function removeDemo({ deleteIssues }) {
         await store.deleteChanges(unique([...recorded, ...op.cleanupIds]));
         await store.setMissing([]);
         op.cleared = true;
-        const keepMap = settings.mapSource === 'import' || settings.pendingDemo;
+        const keepMap = imported || settings.pendingDemo;
         await store.commitMap(previous ? team.topology : keepMap ? topology : null, { ...clean, removal: op },
           previous ? team.windows : keepMap ? windows : null);
       }
@@ -693,6 +757,7 @@ export async function removeDemo({ deleteIssues }) {
         op.started = op.started.filter((id) => !known.includes(id));
         op.deleted += removed.length;
         op.issueIds = op.issueIds.filter((id) => !removed.includes(id));
+        if (op.declarations) op.declarations = op.declarations.filter(({ id }) => !removed.includes(id));
         op.cleanupIds = op.cleanupIds.filter((id) => !removed.includes(id));
         await store.deleteVerdicts(removed);
         await store.finishCleanup(removed);
@@ -710,6 +775,12 @@ export async function removeDemo({ deleteIssues }) {
       if (!await processDeletes(pending, true)) return { ...removalStatus(op), done: false };
       const present = pending.filter((id) => op.issueIds.includes(id) && !op.started.includes(id));
       if (!await processDeletes(present, false)) return { ...removalStatus(op), done: false };
+    }
+
+    if (!op.deleteIssues && op.declarations?.length) {
+      op.labelFailures = await editDeclarations(op.declarations, false, jiraDeadline);
+      delete op.declarations;
+      await save();
     }
 
     // Failed property deletions keep a durable queue entry. Ordinary sync retries them even when the demo is

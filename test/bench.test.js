@@ -4,11 +4,22 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { analyze } = require('../src/engine');
 const { compileReference, bruteForce } = require('../bench/bruteforce');
-const { checkAlternatives, calendarPairs, calendar, calendarSummary, rates } = require('../bench/run_bench');
+const { sanity, checkAlternatives, calendarPairs, calendar, calendarSummary, rates } = require('../bench/run_bench');
 
 const MINUTE = 60000;
 const job = (key, start, end, ...cis) => ({ key, start: start * MINUTE, end: end * MINUTE, cis });
 const group = (k, ...ids) => ({ k, of: ids.map((id) => 'ci:' + id) });
+
+test('E checks the registered criterion on the demo as registered and describes the shipped demo apart', () => {
+  const current = sanity();
+  const summary = (run) => [run.warnings, run.outages, run.jointCost, run.pass];
+  // The verdict comes from the registered demo (SSO reboots at 02:00 and 02:20); the shipped demo is descriptive.
+  assert.deepEqual(summary(current), [38, 3, 249600, true]);
+  assert.deepEqual(summary(current.originalBookings), [28, 3, 91500, true]);
+  const sso = (run) => run.rows.filter((r) => r.keys.includes('D03')).map((r) => r.minutes);
+  assert.deepEqual(sso(current), [360, 360]);
+  assert.deepEqual(sso(current.originalBookings), [50, 50]);
+});
 
 test('C1: both calendars use the same services, half-open intervals and pair attribution', () => {
   const topology = { services: [

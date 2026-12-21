@@ -85,8 +85,9 @@ test('explainService: single CI, single group, nested series and nested groups i
 
 // ---------------------------------------------------------------- sensitivity
 
-test('sensitivity on the demo: plain facts, sorted by cost, k kept within 1..n, topology untouched', () => {
+test('sensitivity on the flat-rate demo: plain facts, sorted by cost, k kept within 1..n, topology untouched', () => {
   const topo = demo.topology();
+  for (const service of topo.services) delete service.offHoursCostPerHour;
   const before = JSON.stringify(topo);
   const { facts, truncated } = X.sensitivity({ topology: topo, changes: demoChanges(), bufferMin: 30, now: SAT - H });
   assert.equal(truncated, false);
@@ -106,14 +107,15 @@ test('sensitivity on the demo: plain facts, sorted by cost, k kept within 1..n, 
   // Store database needing both paths: SAN-A firmware and the store-db-2 rebuild each take two services down.
   assert.equal(facts[0].groupId, 'g-store-db');
   assert.deepEqual(facts[0].delta, { outages: 2, exposures: 0, costAtRisk: 345000 });
+  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, 190625);
   assert.equal(facts[0].sentence, 'If the group "Store database (primary / replica)" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $345,000 more downtime cost.');
   // The web farm going 1-of-4 turns the triple collision into a period with no redundancy left.
   const web = facts.find((f) => f.groupId === 'g-web' && f.direction === 'looser');
   assert.deepEqual(web.delta, { outages: -1, exposures: 1, costAtRisk: -86667 });
   assert.equal(web.sentence, 'If the group "Store web farm" can work with 1 of 4 (not 2): 1 fewer outage and 1 more period with no redundancy left on Online store, with about $86,667 less downtime cost.');
-  // Domain controllers needing 2 of 3 turn the amber pair into an outage (same as the engine's what-if test).
+  // The amber pair now cuts Payroll and Email and gives login a second cause, separating it from HR.
   const ad = facts.find((f) => f.groupId === 'g-ad' && f.direction === 'stricter');
-  assert.equal(ad.delta.outages, 1);
+  assert.equal(ad.delta.outages, 2);
   assert.equal(ad.delta.exposures, -1);
   // Web farm 3-of-4: same outage, longer (80 -> 90 minutes of Online store).
   const web3 = facts.find((f) => f.groupId === 'g-web' && f.direction === 'stricter');
@@ -315,7 +317,8 @@ test('importMap: the tiny sample has one unconfirmed group and suggests app-1 + 
   assert.deepEqual(r.report.unconfirmedGroups, ['g-db']);
   assert.deepEqual(r.suggestions, [{ id: 'g-app', name: 'app (suggested)', k: 1, of: ['ci:app-1', 'ci:app-2'], suggested: true }]);
   assert.deepEqual(r.topology.services[0], {
-    id: 'shop', name: 'Web shop', users: 5000, costPerHour: 12000, structure: { all: ['ci:fw-main', 'ci:app-1', 'ci:app-2', 'grp:g-db'] },
+    id: 'shop', name: 'Web shop', users: 5000, costPerHour: 12000, offHoursCostPerHour: 8000,
+    structure: { all: ['ci:fw-main', 'ci:app-1', 'ci:app-2', 'grp:g-db'] },
   });
   assert.equal(text.split('\n').filter((l) => l.trim()).length <= 16, true);
 });
@@ -513,11 +516,13 @@ test('timeline on the demo Saturday window uses the analysis events as they come
   const res = E.analyze({ topology: demo.topology(), changes: ch, bufferMin: 30 });
   const t = X.timeline({ window: { start: SAT, end: SAT + 6 * H }, changes: ch, events: [...res.collisions, ...res.exposures, ...res.alone], bufferMin: 30, freezes: [] });
   assert.equal(t.rows.length, 22); // the 22 Saturday changes; Sunday, Tuesday and Thursday are outside
-  assert.equal(t.bands.filter((b) => b.type === 'collision').length, 2);
-  // Payroll (01:30–03:00) and SSO (02:20–03:10) share one band of 100 minutes in a six-hour window.
-  const pay = t.bands.find((b) => b.label.startsWith('Payroll'));
-  assert.equal(pay.label, 'Payroll, Customer login (SSO), HR portal');
-  assert.deepEqual([pay.leftPct, pay.widthPct], [25, 27.8]);
+  // The SSO bookings fill the lane only when rollback is included.
+  assert.deepEqual(t.rows.filter((r) => ['D03', 'D04'].includes(r.key)).map((r) => [r.widthPct, r.bufferPct]),
+    [[91.7, 8.3], [91.7, 8.3]]);
+  assert.deepEqual(t.bands, [
+    { type: 'collision', leftPct: 0, widthPct: 100, label: 'Customer login (SSO), HR portal, Payroll, Online store' },
+    { type: 'exposure', leftPct: 58.3, widthPct: 16.7, label: 'Payroll, Email' },
+  ]);
 });
 
 test('timeline clips each interval, keeps gaps and merges touching or overlapping bands only within a lane', () => {

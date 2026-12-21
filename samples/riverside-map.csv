@@ -1,14 +1,14 @@
 # Last Path service map. Lines that start with # are comments. In a member row, a+b is one path (both needed).
 type,id,name,extra
-# Services (users, cost per hour of downtime)
-service,payroll,Payroll,users=2400;costPerHour=18000
-service,login,Customer login (SSO),users=85000;costPerHour=42000
-service,store,Online store,users=120000;costPerHour=65000
-service,payments,Payments API,users=40000;costPerHour=50000
-service,email,Email,users=3100;costPerHour=9000
-service,warehouse,Warehouse scanning,users=600;costPerHour=26000
-service,reporting,Reporting,users=300;costPerHour=1500
-service,hr,HR portal,users=3100;costPerHour=3000
+# Services (users, cost per hour of downtime, optional off-hours cost per hour)
+service,payroll,Payroll,users=2400;costPerHour=18000;offHoursCostPerHour=4000
+service,login,Customer login (SSO),users=85000;costPerHour=42000;offHoursCostPerHour=30000
+service,store,Online store,users=120000;costPerHour=65000;offHoursCostPerHour=45000
+service,payments,Payments API,users=40000;costPerHour=50000;offHoursCostPerHour=36000
+service,email,Email,users=3100;costPerHour=9000;offHoursCostPerHour=3000
+service,warehouse,Warehouse scanning,users=600;costPerHour=26000;offHoursCostPerHour=18000
+service,reporting,Reporting,users=300;costPerHour=1500;offHoursCostPerHour=600
+service,hr,HR portal,users=3100;costPerHour=3000;offHoursCostPerHour=600
 # Configuration items (type, data centre)
 ci,core-sw-1,core-sw-1,type=Core switch;dc=DC1
 ci,core-sw-2,core-sw-2,type=Core switch;dc=DC2

@@ -42,7 +42,7 @@ function metadata(quick) {
 
   // Hash local sources too. A worktree's HEAD alone cannot identify uncommitted files.
   const files = ['bench/PREREGISTRATION.md', 'bench/run_bench.js', 'bench/bruteforce.js',
-    'src/engine/generator.js', 'src/engine/index.js', 'src/engine/demo.js', 'src/engine/extras.js'];
+    'src/engine/generator.js', 'src/engine/index.js', 'src/engine/rates.js', 'src/engine/demo.js', 'src/engine/extras.js'];
   const sha256 = Object.fromEntries(files.map((name) => [
     name, createHash('sha256').update(fs.readFileSync(path.join(ROOT, name), 'utf8').replace(/\r\n/g, '\n')).digest('hex'),
   ]));
@@ -711,24 +711,43 @@ function speed(n) {
   return { sizes, pass: largest.analyzeMs.p95 < THRESHOLDS.analyzeP95Ms };
 }
 
-function sanity() {
-  const changes = demo.changes(SATURDAY).map((c) => ({ ...c, key: c.ref }));
-  const result = analyze({ topology: demo.topology(), changes, bufferMin: BUFFER });
+function measureDemo(changes) {
+  const result = analyze({ topology: demo.topology(), changes, bufferMin: BUFFER, timeZone: 'America/Bogota' });
   const rows = [];
   for (const [field, state] of Object.entries(LABELS)) {
     for (const event of result[field] || []) {
       for (const s of event.services) {
-        const amount = (field === 'exposures' || field === 'runUps') ? 0 : s.costPerHour * s.minutes / 60;
-        rows.push({ state, keys: event.changes, service: s.name, minutes: s.minutes, hourly: s.costPerHour, amount });
+        // Demo findings are all outside Monday–Friday business hours.
+        assert.equal(s.businessMs, 0);
+        const hourly = s.offHoursCostPerHour;
+        const amount = (field === 'exposures' || field === 'runUps') ? 0 : hourly * s.minutes / 60;
+        rows.push({ state, keys: event.changes, service: s.name, minutes: s.minutes, hourly, amount });
       }
     }
   }
+  assert.equal(Math.round(rows.filter((r) => r.state === LABELS.collisions).reduce((sum, r) => sum + r.amount, 0)), result.totals.costAtRisk);
   const warnings = result.naiveCount;
   const outages = result.collisions.length;
   return {
     warnings, outages, rows, jointCost: result.totals.costAtRisk,
     pass: warnings === THRESHOLDS.warnings && outages === THRESHOLDS.outages,
   };
+}
+
+function sanity() {
+  const changes = demo.changes(SATURDAY).map((c) => ({ ...c, key: c.ref }));
+  // E was registered for the demo as it was then: the two 40-minute SSO reboots
+  // booked at 02:00 and 02:20. Its criterion is checked on that demo. The shipped
+  // demo leaves room for rollback and declares 40 minutes per reboot.
+  // Its results are descriptive only.
+  const original = changes.map((c) => {
+    if (c.key !== 'D03' && c.key !== 'D04') return c;
+    const start = SATURDAY + (c.key === 'D03' ? 120 : 140) * MINUTE;
+    const { downtimeMin, preferExact, ...rest } = c;
+    return { ...rest, start, end: start + 40 * MINUTE };
+  });
+  const registered = measureDemo(original);
+  return { ...measureDemo(changes), pass: registered.pass, originalBookings: registered };
 }
 
 const number = (n, places = 0) => n == null ? '—' : n.toLocaleString('en-US', {
@@ -760,7 +779,8 @@ function report(data) {
     `| B. Calendar warnings per joint outage with ${meta.bufferMin} min rollback | ${range(bufferedNoise.metrics.warningsPerOutage)} median (p10–p90) | Descriptive | — |`,
     `| C. Planner clearance where bounded search succeeds | ${percent(c.cleared)} (${number(c.both)}/${number(c.feasible)}) | Descriptive | — |`,
     `| D. analyze p95 with ${largest.changes} changes | ${number(largest.analyzeMs.p95 / 1000, 5)} s | < ${limit.analyzeP95Ms / 1000} s | ${pass(d.pass)} |`,
-    `| E. Demo | ${e.warnings} warnings, ${e.outages} joint outages | ${limit.warnings} and ${limit.outages} respectively | ${pass(e.pass)} |`, '',
+    `| E. Demo as registered (SSO reboots at 02:00 and 02:20) | ${e.originalBookings.warnings} warnings, ${e.originalBookings.outages} joint outages | ${limit.warnings} and ${limit.outages} respectively | ${pass(e.pass)} |`,
+    `| Shipped demo (both SSO reboots booked 00:00–05:30, 40 minutes declared each) | ${e.warnings} warnings, ${e.outages} joint outages | Descriptive | — |`, '',
     '## A. Agreement by service-minute', '',
     `Overall agreement was **${percent(a.agreement, 4)}**. Differences occurred in ${number(a.affectedSeeds)} companies.`,
     `The ${number(a.changes)} single-item jobs create ${number(a.spans)} active spans. Summing spans × services within each company gives **${number(a.spanServiceChecks)} distinct checks**. Weighting each check by elapsed minutes gives ${number(a.total)} service-minutes.`,
@@ -849,10 +869,14 @@ function report(data) {
   }
 
   lines.push('', '## E. Demo service impact', '',
-    `Saturday starts at ${new Date(meta.saturdayMs).toISOString()}. The engine reports ${e.warnings} calendar warnings and ${e.outages} joint outages.`,
+    'E was registered for the demo as it was then: two 40-minute SSO reboots booked at 02:00 and 02:20.',
+    `Its criterion is checked on that demo: ${e.originalBookings.warnings} warnings, ${e.originalBookings.outages} joint outages and ${number(e.originalBookings.jointCost)} at risk.`,
+    'In the shipped demo, both reboots book 00:00–05:30 on Saturday and declare 40 minutes of downtime each. The 30-minute rollback ends at 06:00, when the maintenance window closes.',
+    'The shipped demo is described below. It is not a registered result.', '',
+    `Saturday starts at ${new Date(meta.saturdayMs).toISOString()}. For the shipped demo the engine reports ${e.warnings} calendar warnings and ${e.outages} joint outages.`,
     `Rounded joint outage cost totals ${number(e.jointCost)} illustrative currency units.`,
-    'The amount is hourly rate times minutes divided by sixty for downtime. Exposure minutes carry no downtime cost. Only affected services appear.', '',
-    '| State | Changes | Service | Minutes | Hourly rate | Amount |',
+    'All demo outages fall outside business hours in America/Bogota. The amount is the illustrative off-hours rate times downtime minutes divided by sixty. Exposure minutes carry no downtime cost. Only affected services appear.', '',
+    '| State | Changes | Service | Minutes | Off-hours rate / h | Amount |',
     '|:--|:--|:--|--:|--:|--:|');
   for (const r of e.rows) {
     lines.push(`| ${r.state} | ${r.keys.join(' + ')} | ${r.service} | ${r.minutes} | ${number(r.hourly)} | ${number(r.amount, 2)} |`);
@@ -899,4 +923,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { rollingAddendum, hardInput, assertSafeStep, search, runReslotCase, companies, multiItemInput, checkAlternatives, calendarPairs, calendar, calendarSummary, rates };
+module.exports = { sanity, rollingAddendum, hardInput, assertSafeStep, search, runReslotCase, companies, multiItemInput, checkAlternatives, calendarPairs, calendar, calendarSummary, rates };

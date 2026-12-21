@@ -1,0 +1,872 @@
+{
+  "workspace": [
+    {
+      "workspaceId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    }
+  ],
+  "schemaList": {
+    "values": [
+      {
+        "id": "2",
+        "name": "a_business_portfolio",
+        "displayName": "Business Portfolio"
+      },
+      {
+        "id": "4",
+        "name": "a_external_organizations",
+        "displayName": "External organizations"
+      },
+      {
+        "id": "5",
+        "name": "a_geography",
+        "displayName": "Geography"
+      },
+      {
+        "id": "6",
+        "name": "a_hardware_assets",
+        "displayName": "Hardware assets"
+      },
+      {
+        "id": "3",
+        "name": "a_people",
+        "displayName": "People"
+      },
+      {
+        "id": "1",
+        "name": "a_software_registry",
+        "displayName": "Software Registry"
+      },
+      {
+        "id": "7",
+        "name": "Riverside service map",
+        "displayName": "Riverside service map"
+      }
+    ],
+    "startAt": 0,
+    "maxResults": 25,
+    "total": 7,
+    "isLast": true,
+    "last": true
+  },
+  "types": [
+    {
+      "id": "51",
+      "name": "Configuration item",
+      "objectSchemaId": "7"
+    },
+    {
+      "id": "52",
+      "name": "Redundancy group",
+      "objectSchemaId": "7"
+    },
+    {
+      "id": "53",
+      "name": "Business service",
+      "objectSchemaId": "7"
+    }
+  ],
+  "attrsCi": [
+    {
+      "id": "243",
+      "name": "Key",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 0,
+        "name": "Text"
+      }
+    },
+    {
+      "id": "244",
+      "name": "Created",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 6,
+        "name": "DateTime"
+      }
+    },
+    {
+      "id": "245",
+      "name": "Updated",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 6,
+        "name": "DateTime"
+      }
+    },
+    {
+      "id": "246",
+      "name": "Name",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 0,
+        "name": "Text"
+      }
+    },
+    {
+      "id": "255",
+      "name": "Kind",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 0,
+        "name": "Text"
+      }
+    },
+    {
+      "id": "256",
+      "name": "Data centre",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 0,
+        "name": "Text"
+      }
+    },
+    {
+      "id": "257",
+      "name": "Runs on",
+      "system": false,
+      "type": 1,
+      "referenceObjectTypeId": "51",
+      "referenceObjectType": {
+        "id": "51",
+        "name": "Configuration item",
+        "objectSchemaId": "7"
+      }
+    }
+  ],
+  "attrsGroup": [
+    {
+      "id": "247",
+      "name": "Key",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 0,
+        "name": "Text"
+      }
+    },
+    {
+      "id": "248",
+      "name": "Created",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 6,
+        "name": "DateTime"
+      }
+    },
+    {
+      "id": "249",
+      "name": "Updated",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 6,
+        "name": "DateTime"
+      }
+    },
+    {
+      "id": "250",
+      "name": "Name",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 0,
+        "name": "Text"
+      }
+    },
+    {
+      "id": "258",
+      "name": "Minimum running",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 1,
+        "name": "Integer"
+      }
+    },
+    {
+      "id": "259",
+      "name": "Members",
+      "system": false,
+      "type": 1,
+      "referenceObjectTypeId": "51",
+      "referenceObjectType": {
+        "id": "51",
+        "name": "Configuration item",
+        "objectSchemaId": "7"
+      }
+    }
+  ],
+  "attrsService": [
+    {
+      "id": "251",
+      "name": "Key",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 0,
+        "name": "Text"
+      }
+    },
+    {
+      "id": "252",
+      "name": "Created",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 6,
+        "name": "DateTime"
+      }
+    },
+    {
+      "id": "253",
+      "name": "Updated",
+      "system": true,
+      "type": 0,
+      "defaultType": {
+        "id": 6,
+        "name": "DateTime"
+      }
+    },
+    {
+      "id": "254",
+      "name": "Name",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 0,
+        "name": "Text"
+      }
+    },
+    {
+      "id": "260",
+      "name": "Users",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 1,
+        "name": "Integer"
+      }
+    },
+    {
+      "id": "261",
+      "name": "Cost per hour",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 1,
+        "name": "Integer"
+      }
+    },
+    {
+      "id": "262",
+      "name": "Off-hours cost per hour",
+      "system": false,
+      "type": 0,
+      "defaultType": {
+        "id": 1,
+        "name": "Integer"
+      }
+    },
+    {
+      "id": "263",
+      "name": "Depends on groups",
+      "system": false,
+      "type": 1,
+      "referenceObjectTypeId": "52",
+      "referenceObjectType": {
+        "id": "52",
+        "name": "Redundancy group",
+        "objectSchemaId": "7"
+      }
+    },
+    {
+      "id": "264",
+      "name": "Depends on items",
+      "system": false,
+      "type": 1,
+      "referenceObjectTypeId": "51",
+      "referenceObjectType": {
+        "id": "51",
+        "name": "Configuration item",
+        "objectSchemaId": "7"
+      }
+    }
+  ],
+  "aqlPage": {
+    "maxResults": 1,
+    "startAt": 0,
+    "total": 72,
+    "isLast": false,
+    "hasMoreResults": false,
+    "last": false,
+    "values": [
+      {
+        "id": "11",
+        "objectKey": "RSM-11",
+        "label": "ad-dc-1",
+        "objectType": {
+          "id": "51",
+          "name": "Configuration item",
+          "objectSchemaId": "7"
+        }
+      }
+    ]
+  },
+  "aqlCis2": {
+    "maxResults": 2,
+    "startAt": 0,
+    "total": 2,
+    "isLast": true,
+    "hasMoreResults": false,
+    "last": true,
+    "values": [
+      {
+        "id": "40",
+        "objectKey": "RSM-40",
+        "label": "pay-db-1",
+        "objectType": {
+          "id": "51",
+          "name": "Configuration item",
+          "objectSchemaId": "7"
+        },
+        "attributes": [
+          {
+            "objectTypeAttributeId": "246",
+            "objectAttributeValues": [
+              {
+                "value": "pay-db-1",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "255",
+            "objectAttributeValues": [
+              {
+                "value": "Payroll database",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "256",
+            "objectAttributeValues": [
+              {
+                "value": "DC1",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "243",
+            "objectAttributeValues": [
+              {
+                "value": "RSM-40",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "244",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:46.083Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "245",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:46.083Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "257",
+            "objectAttributeValues": [
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "16",
+                  "objectKey": "RSM-16",
+                  "label": "san-a",
+                  "objectType": {
+                    "id": "51",
+                    "name": "Configuration item",
+                    "objectSchemaId": "7"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "16",
+        "objectKey": "RSM-16",
+        "label": "san-a",
+        "objectType": {
+          "id": "51",
+          "name": "Configuration item",
+          "objectSchemaId": "7"
+        },
+        "attributes": [
+          {
+            "objectTypeAttributeId": "246",
+            "objectAttributeValues": [
+              {
+                "value": "san-a",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "255",
+            "objectAttributeValues": [
+              {
+                "value": "Storage array",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "256",
+            "objectAttributeValues": [
+              {
+                "value": "DC1",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "243",
+            "objectAttributeValues": [
+              {
+                "value": "RSM-16",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "244",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:40.122Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "245",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:40.122Z",
+                "referencedType": false
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "aqlGroup1": {
+    "maxResults": 2,
+    "startAt": 0,
+    "total": 1,
+    "isLast": true,
+    "hasMoreResults": false,
+    "last": true,
+    "values": [
+      {
+        "id": "54",
+        "objectKey": "RSM-54",
+        "label": "Payroll database (primary / replica)",
+        "objectType": {
+          "id": "52",
+          "name": "Redundancy group",
+          "objectSchemaId": "7"
+        },
+        "attributes": [
+          {
+            "objectTypeAttributeId": "250",
+            "objectAttributeValues": [
+              {
+                "value": "Payroll database (primary / replica)",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "258",
+            "objectAttributeValues": [
+              {
+                "value": "1",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "247",
+            "objectAttributeValues": [
+              {
+                "value": "RSM-54",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "248",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:50.359Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "249",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:50.359Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "259",
+            "objectAttributeValues": [
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "40",
+                  "objectKey": "RSM-40",
+                  "label": "pay-db-1",
+                  "objectType": {
+                    "id": "51",
+                    "name": "Configuration item",
+                    "objectSchemaId": "7"
+                  }
+                }
+              },
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "41",
+                  "objectKey": "RSM-41",
+                  "label": "pay-db-2",
+                  "objectType": {
+                    "id": "51",
+                    "name": "Configuration item",
+                    "objectSchemaId": "7"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "aqlServices2": {
+    "maxResults": 2,
+    "startAt": 0,
+    "total": 2,
+    "isLast": true,
+    "hasMoreResults": false,
+    "last": true,
+    "values": [
+      {
+        "id": "65",
+        "objectKey": "RSM-65",
+        "label": "Payroll",
+        "objectType": {
+          "id": "53",
+          "name": "Business service",
+          "objectSchemaId": "7"
+        },
+        "attributes": [
+          {
+            "objectTypeAttributeId": "254",
+            "objectAttributeValues": [
+              {
+                "value": "Payroll",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "260",
+            "objectAttributeValues": [
+              {
+                "value": "2400",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "261",
+            "objectAttributeValues": [
+              {
+                "value": "18000",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "262",
+            "objectAttributeValues": [
+              {
+                "value": "4000",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "251",
+            "objectAttributeValues": [
+              {
+                "value": "RSM-65",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "252",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:53.647Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "253",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:53.647Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "263",
+            "objectAttributeValues": [
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "50",
+                  "objectKey": "RSM-50",
+                  "label": "DNS servers",
+                  "objectType": {
+                    "id": "52",
+                    "name": "Redundancy group",
+                    "objectSchemaId": "7"
+                  }
+                }
+              },
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "51",
+                  "objectKey": "RSM-51",
+                  "label": "Domain controllers",
+                  "objectType": {
+                    "id": "52",
+                    "name": "Redundancy group",
+                    "objectSchemaId": "7"
+                  }
+                }
+              },
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "47",
+                  "objectKey": "RSM-47",
+                  "label": "Firewalls",
+                  "objectType": {
+                    "id": "52",
+                    "name": "Redundancy group",
+                    "objectSchemaId": "7"
+                  }
+                }
+              },
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "53",
+                  "objectKey": "RSM-53",
+                  "label": "Payroll app cluster",
+                  "objectType": {
+                    "id": "52",
+                    "name": "Redundancy group",
+                    "objectSchemaId": "7"
+                  }
+                }
+              },
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "54",
+                  "objectKey": "RSM-54",
+                  "label": "Payroll database (primary / replica)",
+                  "objectType": {
+                    "id": "52",
+                    "name": "Redundancy group",
+                    "objectSchemaId": "7"
+                  }
+                }
+              },
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "46",
+                  "objectKey": "RSM-46",
+                  "label": "Core switches",
+                  "objectType": {
+                    "id": "52",
+                    "name": "Redundancy group",
+                    "objectSchemaId": "7"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "71",
+        "objectKey": "RSM-71",
+        "label": "Reporting",
+        "objectType": {
+          "id": "53",
+          "name": "Business service",
+          "objectSchemaId": "7"
+        },
+        "attributes": [
+          {
+            "objectTypeAttributeId": "254",
+            "objectAttributeValues": [
+              {
+                "value": "Reporting",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "260",
+            "objectAttributeValues": [
+              {
+                "value": "300",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "261",
+            "objectAttributeValues": [
+              {
+                "value": "1500",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "262",
+            "objectAttributeValues": [
+              {
+                "value": "300",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "251",
+            "objectAttributeValues": [
+              {
+                "value": "RSM-71",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "252",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:55.697Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "253",
+            "objectAttributeValues": [
+              {
+                "value": "2026-12-21T17:16:55.697Z",
+                "referencedType": false
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "263",
+            "objectAttributeValues": [
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "46",
+                  "objectKey": "RSM-46",
+                  "label": "Core switches",
+                  "objectType": {
+                    "id": "52",
+                    "name": "Redundancy group",
+                    "objectSchemaId": "7"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "objectTypeAttributeId": "264",
+            "objectAttributeValues": [
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "37",
+                  "objectKey": "RSM-37",
+                  "label": "dwh-1",
+                  "objectType": {
+                    "id": "51",
+                    "name": "Configuration item",
+                    "objectSchemaId": "7"
+                  }
+                }
+              },
+              {
+                "referencedType": true,
+                "referencedObject": {
+                  "id": "17",
+                  "objectKey": "RSM-17",
+                  "label": "san-b",
+                  "objectType": {
+                    "id": "51",
+                    "name": "Configuration item",
+                    "objectSchemaId": "7"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

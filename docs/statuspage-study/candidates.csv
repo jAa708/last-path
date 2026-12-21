@@ -1,0 +1,98 @@
+host,organization,sector,source_url
+status.atlassian.com,Atlassian,Developer tools,https://status.atlassian.com/api/v2
+www.githubstatus.com,GitHub,Developer tools,https://www.githubstatus.com/api
+status.circleci.com,CircleCI,Developer tools,https://status.circleci.com/api
+www.traviscistatus.com,Travis CI,Developer tools,https://www.traviscistatus.com/api
+www.buildkitestatus.com,Buildkite,Developer tools,https://www.buildkitestatus.com/api
+status.postman.com,Postman,Developer tools,https://status.postman.com/api
+status.sentry.io,Sentry,Developer tools,https://status.sentry.io/api
+status.newrelic.com,New Relic,Developer tools,https://status.newrelic.com/api
+status.datadoghq.com,Datadog,Developer tools,https://www.atlassian.com/blog/statuspage/statuspage-examples-25-status-pages-showcasing-excellent-customization-design-incident-communication
+grafanalabs.statuspage.io,Grafana Labs,Developer tools,https://grafanalabs.statuspage.io/api
+status.vanta.com,Vanta,Developer tools,https://status.vanta.com/api
+status.1password.com,1Password,Developer tools,https://status.1password.com/api
+status.smarty.com,Smarty,Developer tools,https://status.smarty.com/api
+mxtoolbox.statuspage.io,MxToolbox,Developer tools,https://mxtoolbox.statuspage.io/api
+status.fortisase.com,Fortinet,Developer tools,https://status.fortisase.com/api
+xray.statuspage.io,Xray,Developer tools,https://xray.statuspage.io/api
+status.digitalocean.com,DigitalOcean,Hosting and infrastructure,https://status.digitalocean.com/api
+www.akamaistatus.com,Akamai,Hosting and infrastructure,https://www.akamaistatus.com/api
+www.cloudflarestatus.com,Cloudflare,Hosting and infrastructure,https://www.cloudflarestatus.com/api
+network.status-ovhcloud.com,OVHcloud,Hosting and infrastructure,https://network.status-ovhcloud.com/api
+status.scaleway.com,Scaleway,Hosting and infrastructure,https://status.scaleway.com/api
+status.upcloud.com,UpCloud,Hosting and infrastructure,https://status.upcloud.com/api
+status.kinsta.com,Kinsta,Hosting and infrastructure,https://status.kinsta.com/api
+www.vercel-status.com,Vercel,Hosting and infrastructure,https://www.vercel-status.com/api
+www.netlifystatus.com,Netlify,Hosting and infrastructure,https://www.netlifystatus.com/api
+status.laravel.cloud,Laravel,Hosting and infrastructure,https://status.laravel.cloud/api
+status.path.net,Path Network,Hosting and infrastructure,https://status.path.net/api
+status.imgix.com,imgix,Hosting and infrastructure,https://status.imgix.com/api
+status.quicknode.com,Quicknode,Hosting and infrastructure,https://status.quicknode.com/api
+dn6mqn7xvzz3.statuspage.io,Red Hat,Hosting and infrastructure,https://dn6mqn7xvzz3.statuspage.io/api
+status.snowflake.com,Snowflake,Hosting and infrastructure,https://status.snowflake.com/api
+status.mongodb.com,MongoDB,Hosting and infrastructure,https://status.mongodb.com/api/v2
+idrivehtbusiness.statuspage.io,IDrive,Hosting and infrastructure,https://idrivehtbusiness.statuspage.io/api
+status.marqeta.com,Marqeta,Payments,https://status.marqeta.com/api
+status.worldpay.com,Worldpay,Payments,https://status.worldpay.com/api
+status.ppro.com,PPRO,Payments,https://status.ppro.com/api
+status.chargebee.com,Chargebee,Payments,https://status.chargebee.com/api
+status.payfast.io,Payfast,Payments,https://status.payfast.io/api
+status.wise.com,Wise,Payments,https://status.wise.com/api
+status.zeptopayments.com,Zepto,Payments,https://status.zeptopayments.com/api
+status.spreedly.com,Spreedly,Payments,https://status.spreedly.com/api
+status.multisafepay.com,MultiSafepay,Payments,https://status.multisafepay.com/api
+dlocal.statuspage.io,dLocal,Payments,https://dlocal.statuspage.io/api
+status.sezzle.com,Sezzle,Payments,https://status.sezzle.com/api
+status.recurly.com,Recurly,Payments,https://www.atlassian.com/blog/statuspage/statuspage-examples-25-status-pages-showcasing-excellent-customization-design-incident-communication
+www.issquareup.com,Square,Payments,https://www.atlassian.com/blog/statuspage/statuspage-examples-25-status-pages-showcasing-excellent-customization-design-incident-communication
+status.twilio.com,Twilio,Communications,https://status.twilio.com/api
+status.sinch.com,Sinch,Communications,https://status.sinch.com/api
+vcc.statuspage.io,Vonage,Communications,https://vcc.statuspage.io/api
+status.dialpad.com,Dialpad,Communications,https://status.dialpad.com/api
+status.mypurecloud.com,Genesys,Communications,https://www.atlassian.com/blog/statuspage/statuspage-examples-25-status-pages-showcasing-excellent-customization-design-incident-communication
+status.streamyard.com,StreamYard,Communications,https://status.streamyard.com/api
+status.proton.me,Proton,Communications,https://status.proton.me/api
+speakap.statuspage.io,Speakap,Communications,https://speakap.statuspage.io/api
+status.constantcontact.com,Constant Contact,Communications,https://status.constantcontact.com/api
+status.omnisend.com,Omnisend,Communications,https://status.omnisend.com/api
+status.klaviyo.com,Klaviyo,Communications,https://status.klaviyo.com/api
+status.digitalpigeon.com,Digital Pigeon,Communications,https://status.digitalpigeon.com/api
+status.procedureflow.com,ProcedureFlow,SaaS,https://status.procedureflow.com/api
+status.servicefusion.com,Service Fusion,SaaS,https://status.servicefusion.com/api
+status.quickbooks.intuit.com,Intuit,SaaS,https://status.quickbooks.intuit.com/api
+status.vzconnect.com,Verizon Connect,SaaS,https://status.vzconnect.com/api
+status.doorloop.com,DoorLoop,SaaS,https://status.doorloop.com/api
+www.harveststatus.com,Harvest,SaaS,https://www.harveststatus.com/api
+status.hubspot.com,HubSpot,SaaS,https://status.hubspot.com/api
+workable.statuspage.io,Workable,SaaS,https://workable.statuspage.io/api
+yokoy.statuspage.io,Yokoy,SaaS,https://yokoy.statuspage.io/api
+followupboss.statuspage.io,Follow Up Boss,SaaS,https://followupboss.statuspage.io/api
+loyverse.statuspage.io,Loyverse,SaaS,https://loyverse.statuspage.io/api
+smartlook.statuspage.io,Smartlook,SaaS,https://smartlook.statuspage.io/api
+newforma.statuspage.io,Newforma,SaaS,https://newforma.statuspage.io/api
+digitaled.statuspage.io,DigitalEd,SaaS,https://digitaled.statuspage.io/api
+yello.statuspage.io,Yello,SaaS,https://yello.statuspage.io/api
+www.shopifystatus.com,Shopify,SaaS,https://www.shopifystatus.com/api
+status.squarespace.com,Squarespace,SaaS,https://status.squarespace.com/api
+status.contentsquare.com,Contentsquare,SaaS,https://status.contentsquare.com/api
+status.wix.com,Wix,SaaS,https://status.wix.com/api
+status.hootsuite.com,Hootsuite,SaaS,https://status.hootsuite.com/api
+status.contentstack.com,Contentstack,SaaS,https://status.contentstack.com/api
+status.signable.co.uk,Signable,SaaS,https://status.signable.co.uk/api
+status.anthology.com,Anthology,SaaS,https://status.anthology.com/api
+status.paperlesspost.com,Paperless Post,SaaS,https://status.paperlesspost.com/api
+status.activeprospect.com,ActiveProspect,SaaS,https://status.activeprospect.com/api
+status.xero.com,Xero,SaaS,https://status.xero.com/api
+status.replicon.com,Replicon,SaaS,https://status.replicon.com/api
+status.iternio.com,Iternio,SaaS,https://status.iternio.com/api
+status.zenduty.com,Xurrent,SaaS,https://status.zenduty.com/api
+status.shippeo.com,Shippeo,SaaS,https://status.shippeo.com/api
+status.freshbooks.com,FreshBooks,SaaS,https://status.freshbooks.com/api
+status.dropbox.com,Dropbox,SaaS,https://status.dropbox.com/api
+status.box.com,Box,SaaS,https://status.box.com/api
+status.airtable.com,Airtable,SaaS,https://status.airtable.com/api
+www.vimeostatus.com,Vimeo,SaaS,https://www.atlassian.com/blog/statuspage/statuspage-examples-25-status-pages-showcasing-excellent-customization-design-incident-communication
+status.wistia.com,Wistia,SaaS,https://www.atlassian.com/blog/statuspage/statuspage-examples-25-status-pages-showcasing-excellent-customization-design-incident-communication
+nexusmods.statuspage.io,Nexus Mods,SaaS,https://nexusmods.statuspage.io/api
+reddit.statuspage.io,Reddit,SaaS,https://reddit.statuspage.io/api
+substack.statuspage.io,Substack,SaaS,https://substack.statuspage.io/api

@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import * as store from './store.js';
 import * as jira from './jira.js';
+import { parseWork, replaceWork, sameWork } from './work.js';
 import { literals } from './jql.js';
 import { ambiguousAssets, assetField, checkAssets, ciMatcher, discover, fieldIds, fieldNames, mapping, parseIssue,
   rowFrom, matchesRow, prefixWarning, sameItems } from './fields.js';
@@ -162,7 +163,15 @@ export async function options() {
     current.jql = await redactReferences(current.jql, visible);
     if (current.pinJql) current.pinJql = await redactReferences(current.pinJql, visible);
   }
-  return { ...discover(fields, types), current, sourceVersion: versionOf(settings), prefixWarning: prefixWarning(current),
+  // Prefer the site's read-only Assets fields for the team's search. The
+  // demo also uses discover(), but must populate a writable field at creation.
+  const catalogue = discover(fields, types);
+  const assets = catalogue.ciFields.filter((field) => field.kind === 'assets');
+  if (assets.length) {
+    catalogue.ciFields = [...assets, ...catalogue.ciFields.filter((field) => field.kind !== 'assets')];
+    catalogue.suggested = { ...catalogue.suggested, ciField: assets[0], ciPrefix: '' };
+  }
+  return { ...catalogue, current, sourceVersion: versionOf(settings), prefixWarning: prefixWarning(current),
     projects: projects.map(({ key, name }) => ({ key, name })) };
 }
 
@@ -203,11 +212,13 @@ function reconcileAssets(snapshot, writes, report, topology, sample) {
 // The caller checks revision and syncGeneration under the writer before
 // publishing these rows together with the topology in one transaction.
 export async function prepareMapRefresh(topology, deadline = Date.now() + 10000) {
-  const { changes, settings, revision } = await store.readState();
+  const { changes, settings, revision, topology: currentTopology, windows, rolling } = await store.readState();
   const { syncGeneration, source } = settings;
   const rows = [];
   const team = new Set(settings.teamIds);
-  const jiraRows = changes.filter(jiraRow);
+  // Rebinding replaces cis and assetRefs on the candidate rows. Preserve
+  // the originals so the hourly map read can detect *new* orphan pairs.
+  const jiraRows = changes.filter(jiraRow).map((row) => ({ ...row }));
   const matcher = ciMatcher(topology);
   const report = source.lastSync;
   if (report) {
@@ -219,7 +230,7 @@ export async function prepareMapRefresh(topology, deadline = Date.now() + 10000)
     for (let offset = 0; offset < tracked.length; offset += 100) {
       const chunk = tracked.slice(offset, offset + 100);
       const byId = new Map(chunk.map((row) => [row.id, row]));
-      const issues = await jira.trackedIssues([...byId.keys()], [field], deadline, assetField(mapping));
+      const issues = await jira.trackedIssues([...byId.keys()], [...new Set([field, 'labels'])], deadline, assetField(mapping));
       for (const issue of issues) {
         if (issue.fields[field] === undefined) throw new Error('Missing Jira field');
         const row = byId.get(String(issue.id));
@@ -228,6 +239,11 @@ export async function prepareMapRefresh(topology, deadline = Date.now() + 10000)
         const items = [...parsed.cis, ...parsed.unknown];
         if (!items.length) items.push('(no configuration items)');
         if (!sameItems(row.cis, items) || JSON.stringify(row.assetRefs || []) !== JSON.stringify(assetRefs)) {
+          // Recalculate percentage limits when aliases collapse into fewer items.
+          if (row.cis.length !== items.length && row.end + (row.bufferMin ?? settings.bufferMin) * 60000 > Date.now()) {
+            if (!Array.isArray(issue.fields.labels) && row.batchSize) throw new Error('Missing Jira labels');
+            if (Array.isArray(issue.fields.labels)) replaceWork(row, parseWork(issue.fields.labels, items.length, row.start, row.end));
+          }
           row.cis = items;
           if (assetRefs.length) row.assetRefs = assetRefs;
           else delete row.assetRefs;
@@ -253,7 +269,8 @@ export async function prepareMapRefresh(topology, deadline = Date.now() + 10000)
   }
   const writes = reconcileAssets(jiraRows, rows, report, topology);
   const byId = new Map(writes.map((c) => [c.id, c]));
-  return { changes: changes.map((c) => byId.get(c.id) || c), rows: writes, settings, revision, syncGeneration };
+  return { changes: changes.map((c) => byId.get(c.id) || c), rows: writes, settings, revision, syncGeneration,
+    currentTopology, currentChanges: changes, windows, rolling };
 }
 
 async function scan(state, source, { preview = false, replacing = false, automatic = false, cursor, deadline }) {
@@ -619,7 +636,7 @@ export async function confirmDestinations(state, moves, deadline) {
       if (parsed.start == null || parsed.end == null || parsed.end <= parsed.start) throw new Error(changed);
       if (!selected.has(row.id) && !touches(row, row) && !touches(parsed, row)) continue;
       if (parsed.problem || parsed.start !== row.start || parsed.end !== row.end ||
-          parsed.rolling !== !!row.rolling || !sameItems(rowFrom(row.id, parsed).cis, row.cis)) throw new Error(changed);
+          !sameWork(parsed, row) || !sameItems(rowFrom(row.id, parsed).cis, row.cis)) throw new Error(changed);
     }
   }
 }
@@ -650,9 +667,9 @@ export async function lookup(id, state, deadline) {
 
 // A move already checked membership. When the PUT receipt is lost,
 // confirm the actual fields directly, independent of search indexing.
-export async function readCurrent(id, state, deadline) {
+export async function readCurrent(id, state, deadline, { asAppIdentity = false } = {}) {
   const s = state.settings.source;
-  const current = await jira.issueFields(id, fieldIds(s), deadline, false, assetField(s));
+  const current = await jira.issueFields(id, fieldIds(s), deadline, asAppIdentity, assetField(s));
   const prior = state.changes.find((c) => c.id === id);
   let parsed = parseIssue(current, s, ciMatcher(state.topology), state.settings, prior);
   if (parsed.assetRefs) {

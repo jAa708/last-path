@@ -3,6 +3,29 @@
 Last Path was built for Codegeist 2026, from 20 to 22 December 2026. The public repository is published as squashed
 snapshots; this log keeps the dates (UTC-5) of each version that reached production.
 
+## 4.0 (unreleased)
+- Assets setup suggests number attributes by name and keeps each selector on its own row. Preview compares
+  verdicts on the current schedule, matches groups and services by name across ID changes and explains item edits.
+- The board, re-slot plan and sidebar wrap long verdicts. A second card for the same outage explains the shared count.
+- The demo books both SSO reboots for Saturday 00:00–05:30, leaving 30 minutes for rollback before 06:00.
+  One outage card explains both declarations together. Two of six moves set exact 40-minute slots.
+  [Benchmark E](bench/RESULTS.md#e-demo-service-impact) checks the original 28 warnings and three outages.
+  The current demo has 38 warnings, three joint outages and an estimated $249,600 at risk.
+- Added the [public maintenance study](docs/statuspage-study/REPORT.md), [simulated maps on real calendars](bench/real-calendars/)
+  and [CAB Prep automation guide](docs/automation-rovo-agent.md).
+- Rolling changes can take down a count or percentage of the listed items in each batch.
+- Set business hours and an optional off-hours rate per service for downtime estimates.
+- Declare downtime within a longer booking. The re-slot can set an exact time inside it to clear a joint risk.
+- Read a service map from Assets by schema and type or AQL. Preview the differences and refresh hourly, keeping
+  the previous map on failure.
+- Edit items, group membership and minimums, service dependencies, users and both hourly rates in setup. CSV
+  and JSON use the same preview. An Assets object field is suggested first for changes.
+- Check created and edited work items immediately. Optionally update a single Jira comment when risk appears,
+  changes or clears.
+- Choose the CAB project and work type. Re-slots add `last-path-moved`, record who confirmed the selected moves
+  on the board and ask the assignee and reporter to re-approve if required.
+- The board opens with the headline and timeline. Details holds the extra figures. Amber counts combinations.
+
 ## Version 3.2 · 21-Dec-2026 (Forge production 2.11.0 to 2.13.0)
 - *On its last path:* a change that on its own leaves a service with a single point of failure says so, in the
   sidebar, the agent's answers, the MCP tools and the CAB pack. It is a note, not a verdict.

@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mount, text } from '../review-ui.cjs';
+import { site, svc, context } from '../v3/site.mjs';
+
+// The offline renderer exposes UI Kit props, not pixels. Check both levels:
+// the parent can wrap between labels, and each label can wrap within itself.
+async function checkLabel(props, expected, tone) {
+  const render = await mount('statusLabel', 'StatusLabel', props);
+  const label = render();
+  assert.equal(label.text, expected);
+  assert.equal(label.child('Text').maxLines, undefined);
+  assert.equal(label.child('Box').xcss.maxWidth, '100%');
+  if (tone) assert.equal(label.child('Box').xcss.backgroundColor, 'color.background.' + tone);
+  assert.ok(!label.nodes.some((n) => n.type === 'Lozenge'));
+}
+
+test('Window header keeps all five counts readable together, including singular and plural amber', async () => {
+  const totals = { changes: 1000, naive: 2345, collisions: 3, exposures: 1, alone: 2, unchecked: 12, coveredCollisions: 23 };
+  const w = { label: 'Saturday night', totals, collisions: [], exposures: [], alone: [] };
+  const render = await mount('board', 'WindowSection', { w });
+  const header = render().child('Inline');
+  assert.ok(header.shouldWrap);
+  const labels = header.children.filter((n) => n.type === 'StatusLabel');
+  assert.equal(labels.length, 5);
+  await checkLabel(labels[0].props, '3 outages', 'danger');
+  await checkLabel(labels[1].props, '1 combination with no redundancy left', 'warning');
+  await checkLabel(labels[2].props, '2 planned outages', 'discovery');
+  await checkLabel(labels[3].props, '12 not checked', 'neutral');
+  await checkLabel(labels[4].props, '23 during planned downtime', 'discovery');
+  const other = render({ w: { ...w, totals: { exposures: 1000 } } });
+  await checkLabel(other.child('StatusLabel'), '1000 combinations with no redundancy left', 'warning');
+});
+
+test('Collision labels keep large amounts and their planned outage attribution intact', async () => {
+  const ev = { services: [{ name: 'Billing', minutes: 45, users: 20 }], changes: [], costAtRisk: 123456789 };
+  const render = await mount('board', 'Collision', { ev });
+  await checkLabel(render().child('StatusLabel'), 'about $123456789 at risk', 'danger');
+  await checkLabel(render({ ev: { ...ev, coveredByPlanned: true } }).child('StatusLabel'),
+    'counted under the planned outage', 'discovery');
+});
+
+test('Plan purposes fit narrow cells and before/after values wrap as a unit', async () => {
+  const purpose = await mount('board', 'Purpose', { m: {} });
+  for (const [m, label, tone] of [
+    [{ kind: 'free' }, 'Frees a slot', 'information'],
+    [{ partial: true }, 'Partial improvement', 'warning'],
+    [{ kind: 'exact', effect: 'redundancy' }, 'Restores redundancy', 'information'],
+    [{ kind: 'exact', effect: 'outage' }, 'Removes an outage', 'success'],
+  ]) await checkLabel(purpose({ m }).child('StatusLabel'), label, tone);
+  const from = '$123,456,789';
+  const to = '$1,000';
+  const render = await mount('board', 'Delta', { label: 'At risk', from, to, good: true });
+  const group = render().find((p, n) => n.type === 'Inline' && p.shouldWrap, 'wrapping delta');
+  const values = group.children.find((n) => n.type === 'Inline').props.children;
+  assert.equal(values[1].props.glyph, 'arrow-right');
+  await checkLabel(values[0].props, from, 'danger');
+  await checkLabel(values[2].props, to, 'success');
+});
+
+test('Board table and sidebar use the same wrapping verdict beside a long date', async () => {
+  // The shallow renderer passes the status string through verdictOf as the display text.
+  const status = 'No redundancy left';
+  const when = 'Saturday 00:00 to Saturday 06:00 (UTC+12:00)';
+  const change = { id: '1', status, when, cis: ['a'], partners: [] };
+  const data = { changes: [change], totals: { changes: 1, exposures: 1 }, windows: [] };
+  const table = await mount('board', 'App', {}, async () => data);
+  await checkLabel(table().child('StatusLabel'), status);
+  const view = { status, change, collisions: [], exposures: [], servicesTouched: [] };
+  const panel = await mount('panel', 'Verdict', { view });
+  const header = panel().child('Inline');
+  assert.ok(header.shouldWrap);
+  assert.equal(text(header.children), status + ' ' + when);
+  await checkLabel(panel().child('StatusLabel'), status);
+});
+
+site('An extended rollback still shows its continuation and explains the shared count', async () => {
+  await svc.seed({ projectKey: 'OPS', tz: 'America/Bogota', confirmReplace: true });
+  assert.equal((await svc.setBuffer({ minutes: 60 })).ok, true);
+  const data = await svc.board();
+  const app = await mount('board', 'App', {}, async () => data);
+  const section = async (id) => {
+    const props = app().find((p, n) => n.type === 'WindowSection' && p.w.id === id, id);
+    return (await mount('board', 'WindowSection', props))();
+  };
+  const saturday = await section('w-sat');
+  const outside = await section('other');
+  const tail = outside.child('Collision');
+  const original = saturday.find((p, n) => n.type === 'Collision' && p.ev.id === tail.ev.id, 'SSO outage');
+  const card = await mount('board', 'Collision', original);
+  assert.match(app().text, /38 warnings.*3 combinations/);
+  assert.equal(original.ev.end, tail.ev.start);
+  assert.match(card().text, /each need only 40 minutes of their booked windows/);
+  assert.doesNotMatch(card().text, /counts it once/);
+  assert.match(card(tail).text, /earlier section.*counts it once/);
+  assert.doesNotMatch(card(tail).text, /A plain overlap check misses this one/);
+  assert.ok(!card(tail).text.includes(tail.ev.id));
+});
+
+site('Demo shows the SSO outage once on Saturday and explains both exact-time steps in order', async () => {
+  await svc.seed({ projectKey: 'OPS', tz: 'America/Bogota', confirmReplace: true });
+  const data = await svc.board();
+  const app = await mount('board', 'App', {}, async () => data);
+  assert.match(app().text, /38 warnings.*3 combinations/);
+  assert.ok(!app().nodes.some((n) => n.type === 'WindowSection' && n.props.w.id === 'other'));
+  const props = app().find((p, n) => n.type === 'WindowSection' && p.w.id === 'w-sat', 'Saturday');
+  const saturday = (await mount('board', 'WindowSection', props))();
+  assert.equal(saturday.nodes.filter((n) => n.type === 'Collision').length, 3);
+  const sso = saturday.find((p, n) => n.type === 'Collision' && p.ev.services.some((s) => s.id === 'login'), 'SSO outage');
+  assert.equal(sso.ev.end, props.w.end);
+  const card = (await mount('board', 'Collision', sso))();
+  assert.doesNotMatch(card.text, /counts it once|needs only/);
+  assert.equal(card.text.match(/each need only 40 minutes/g)?.length, 1);
+  const plan = await svc.propose(context);
+  const proposal = await mount('board', 'Plan', { plan });
+  const rows = proposal().child('DynamicTable').rows;
+  for (const [i, slot, effect] of [
+    [0, '00:00 – 00:40', 'Partial improvement'], [1, '01:10 – 01:50', 'Removes an outage'],
+  ]) {
+    const cell = (key) => rows[i].cells.find((c) => c.key === key).content;
+    assert.equal(text(cell('k')), 'Set an exact time');
+    assert.ok(text(cell('f')).includes('00:00 – 05:30'));
+    assert.ok(text(cell('t')).includes(slot));
+    const purpose = await mount('board', 'Purpose', cell('why').props);
+    await checkLabel(purpose().child('StatusLabel'), effect);
+  }
+});

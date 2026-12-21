@@ -10,6 +10,8 @@
 // A rolling span is exact or explicitly marked as conservative. A busy schedule can also have
 // a partial list of causes. Participant verdicts then cover possible contributors as well.
 
+const { DEFAULT_BUSINESS_HOURS, validBusinessHours, BusinessClock, costBasis } = require('./rates.js');
+const CLOCK = Symbol('business clock');
 const MAX_ORDER = 3;            // only for the cut-set listing helper (SPOF finder, tests); verdicts do not depend on it
 const MAX_COVER = 6;            // largest set of changes searched as a joint cause before reporting the whole set
 const MINUTE = 60 * 1000;
@@ -171,6 +173,7 @@ function compileServices(topology, checkBudget) {
       name: s.name,
       users: s.users || 0,
       costPerHour: s.costPerHour || 0,
+      ...(s.offHoursCostPerHour != null && { offHoursCostPerHour: s.offHoursCostPerHour }),
       structure,
       cis,
       baselineSpof: new Set(singlePoints(structure, cis, new Set(), checkBudget)),
@@ -254,6 +257,35 @@ function rollingCheck(budget, checkBudget) {
   };
 }
 
+// Jira has already rounded a percentage against the full item list. Never
+// recalculate the batch from the smaller set used by one service or branch.
+// Pure engine callers may also pass just the resulting item count.
+function batchMode(job) {
+  if (job.rolling === false || !Number.isInteger(job.batchSize) || job.batchSize < 1) return job;
+  const rolling = (job.rolling === true && job.batchSize === 1) || job.batchSize < new Set(job.cis).size;
+  return job.rolling === rolling ? job : { ...job, rolling };
+}
+const capacity = (job) => Number.isInteger(job.batchSize) && job.batchSize > 0 ? job.batchSize : 1;
+const choiceOf = (job, ids) => capacity(job) === 1 ? ids[0] : ids;
+
+// Generate only the current subset, so an enormous binomial coefficient
+// never becomes an array allocation before the rolling budget can trip.
+// Start with the largest possible projection onto this service. For a
+// minimal cause some slots may instead be spent on off-service items.
+function* batches(ids, count, minimum = count) {
+  for (let n = count; n >= minimum; n--) {
+    const at = Array.from({ length: n }, (_, i) => i);
+    for (;;) {
+      yield at.map((index) => ids[index]);
+      let i = n - 1;
+      while (i >= 0 && at[i] === ids.length - n + i) i--;
+      if (i < 0) break;
+      at[i]++;
+      while (++i < n) at[i] = at[i - 1] + 1;
+    }
+  }
+}
+
 // With disjoint leaves, a branch needs at least this many new distinct
 // failures. Shared CIs can take out several branches in one step, so skip
 // the bound entirely if we see any repeats.
@@ -282,33 +314,37 @@ function minimumFailures(root, down, checkBudget) {
 // witness for cuts and diagrams. Never explain a union of incompatible choices.
 function findWitness(svc, jobs, checkBudget, probe = null) {
   checkBudget?.();
+  if (jobs.some((job) => job.rolling && job[SAFE_PHASE])) return phaseWitness(svc, jobs, probe, checkBudget, false);
   const down = cisOf(jobs.filter((job) => !job.rolling), svc.cis);
   if (probe != null) down.add(probe);
   const selected = new Map();
   const witness = { down, selected };
   if (!isUp(svc.structure, down)) return witness;
   const options = [];
+  let slots = 0;
   for (const job of jobs) {
     if (!job.rolling) continue;
     const ids = [...new Set(job.cis.filter((ci) => svc.cis.has(ci) && !down.has(ci)))];
-    if (ids.length) options.push({ job, ids });
+    const count = Math.min(capacity(job), ids.length);
+    if (count) options.push({ job, ids, count });
+    slots += count;
   }
   if (!options.length) return null;
   options.sort((a, b) => a.ids.length - b.ids.length);
 
   // A flat pool fails iff a matching assigns enough distinct additional
-  // servers to different jobs. Augmenting paths avoid enumerating permutations
+  // servers to jobs within their capacities. Augmenting paths avoid enumerating permutations
   // on large farms. Use the general search for shared leaves and nested maps.
   const root = svc.structure;
   if (root.of && root.of.every(isCi) && root.of.length === svc.cis.size) {
     const needed = root.of.length - root.k + 1 - down.size;
-    if (options.length < needed) return null;
+    if (slots < needed) return null;
     const owner = new Map();
     function claim(option, visited) {
       checkBudget?.();
+      visited.add(option);
       for (const id of option.ids) {
-        if (visited.has(id)) continue;
-        visited.add(id);
+        if (visited.has(owner.get(id))) continue;
         if (!owner.has(id) || claim(owner.get(id), visited)) {
           owner.set(id, option);
           return true;
@@ -317,10 +353,29 @@ function findWitness(svc, jobs, checkBudget, probe = null) {
       return false;
     }
     for (const option of options) {
-      if (claim(option, new Set()) && owner.size >= needed) {
-        for (const [id, { job }] of owner) { selected.set(job, id); down.add(id); }
-        return witness;
+      // Fill a wave's free slots in one pass. Only a blocked slot needs
+      // an augmenting path. Re-scanning a large farm once per slot and
+      // per additional fault could otherwise exhaust the span budget.
+      let filled = 0;
+      if (option.count > 1) {
+        checkBudget?.();
+        for (const id of option.ids) {
+          if (owner.has(id)) continue;
+          owner.set(id, option);
+          if (++filled === option.count || owner.size === needed) break;
+        }
       }
+      while (owner.size < needed && filled < option.count && claim(option, new Set())) filled++;
+      if (owner.size < needed) continue;
+      for (const [id, { job }] of owner) {
+        if (capacity(job) === 1) selected.set(job, id);
+        else {
+          if (!selected.has(job)) selected.set(job, []);
+          selected.get(job).push(id);
+        }
+        down.add(id);
+      }
+      return witness;
     }
     return null;
   }
@@ -339,7 +394,7 @@ function findWitness(svc, jobs, checkBudget, probe = null) {
     }
     return null;
   }
-  if (options.length > 1 && minimumFailures(root, down, checkBudget) > options.length) return null;
+  if (slots > 1 && minimumFailures(root, down, checkBudget) > slots) return null;
   const memo = new Set();
   function search(i) {
     checkBudget?.();
@@ -351,18 +406,17 @@ function findWitness(svc, jobs, checkBudget, probe = null) {
     const possible = new Set(down);
     for (let j = i; j < options.length; j++) for (const ci of options[j].ids) possible.add(ci);
     if (isUp(root, possible)) return null;
-    const { job, ids } = options[i];
-    let fresh = false;
-    for (const id of ids) {
-      if (down.has(id)) continue;
-      fresh = true;
-      selected.set(job, id);
-      down.add(id);
+    const { job, ids, count } = options[i];
+    const fresh = ids.filter((id) => !down.has(id));
+    if (!fresh.length) return search(i + 1);
+    for (const phase of batches(fresh, Math.min(count, fresh.length))) {
+      selected.set(job, choiceOf(job, phase));
+      for (const id of phase) down.add(id);
       if (search(i + 1)) return witness;
-      down.delete(id);
+      for (const id of phase) down.delete(id);
       selected.delete(job);
     }
-    return fresh ? null : search(i + 1);
+    return null;
   }
   return search(0);
 }
@@ -374,6 +428,7 @@ function simultaneous(jobs) {
 // Standalone callers also receive a bounded witness. The analysis itself
 // retries the whole span, never just the last probe that exhausted its budget.
 function failureWitness(svc, jobs, checkBudget, probe = null, budget = rollingBudget()) {
+  jobs = jobs.map((job) => job[SAFE_PHASE] ? job : batchMode(job));
   if (!jobs.some((c) => c.rolling)) return findWitness(svc, jobs, checkBudget, probe);
   try {
     return findWitness(svc, jobs, rollingCheck(budget, checkBudget), probe);
@@ -385,12 +440,27 @@ function failureWitness(svc, jobs, checkBudget, probe = null, budget = rollingBu
 }
 
 // A rolling outage on a shared feed does not rule out a joint outage
-// in the job's other phases. Remove only the individually fatal choices.
+// in the job's other phases. Remove individually fatal items. A larger
+// batch can also fail on its own by combining otherwise harmless items,
+// so its remaining phases must still be checked as whole sets.
+const SAFE_PHASE = Symbol('require a phase that leaves the service up');
 function jointPhases(svc, c) {
   if (!c.rolling) return c;
-  return { ...c, cis: c.cis.filter((ci) => !svc.baselineSpof.has(ci)) };
+  const cis = c.cis.filter((ci) => !svc.baselineSpof.has(ci));
+  if (capacity(c) === 1) return { ...c, cis };
+  const eligible = new Set(cis);
+  if (eligible.size < capacity(c)) return { ...c, cis: [] };
+  const root = svc.structure;
+  if (root.of?.length === svc.cis.size && root.of.every(isCi)) {
+    // Even after filling every available slot elsewhere, this batch may
+    // exceed the farm's spares. No phase of this job can then be joint.
+    const elsewhere = [...eligible].filter((ci) => !svc.cis.has(ci)).length;
+    if (capacity(c) - elsewhere > root.of.length - root.k) return { ...c, cis: [] };
+  }
+  return { ...c, cis, [SAFE_PHASE]: true };
 }
 function serviceCut(svc, jobs, checkBudget, options = {}) {
+  jobs = jobs.map(batchMode);
   if (options.rollingFallback) jobs = simultaneous(jobs);
   else if (options.covered) jobs = jobs.map((c) => jointPhases(svc, c));
   const witness = failureWitness(svc, jobs, checkBudget, null, options.rollingBudget);
@@ -400,38 +470,87 @@ function serviceCut(svc, jobs, checkBudget, options = {}) {
 // If A + B fail in one phase of A, A + B + C may still be minimal in
 // another. For a superset, fix the phase of each rolling job and remove
 // every job in turn without changing the choices of the remaining jobs.
-function phaseWitness(svc, jobs, probe, checkBudget) {
+function phaseWitness(svc, jobs, probe, checkBudget, minimal = true) {
   const fixed = jobs.filter((c) => !c.rolling);
   const down = cisOf(fixed, svc.cis);
   if (probe != null) down.add(probe);
   const selected = new Map();
-  const options = jobs.filter((c) => c.rolling).map((job) => ({
-    job, ids: [...new Set(job.cis.filter((ci) => svc.cis.has(ci) && !down.has(ci)))],
-  })).sort((a, b) => a.ids.length - b.ids.length);
+  const root = svc.structure;
+  const flat = root.of?.length === svc.cis.size && root.of.every(isCi);
+  const options = jobs.filter((c) => c.rolling).map((job) => {
+    const all = new Set(job.cis);
+    const ids = [...all].filter((ci) => svc.cis.has(ci) && (capacity(job) > 1 || !down.has(ci)));
+    const limit = job[SAFE_PHASE] && flat ? root.of.length - root.k : ids.length;
+    const count = Math.min(capacity(job), ids.length, limit);
+    // A phase must contribute at least one new failure to be necessary.
+    // Unlike the one-at-a-time case the rest can overlap another job.
+    const minimum = Math.max(1, capacity(job) - (all.size - ids.length));
+    return { job, ids, count, minimum };
+  }).sort((a, b) => a.ids.length - b.ids.length);
+  if (minimal && flat && !fixed.length) {
+    // For an indispensable set of m jobs, each must own a distinct
+    // failure that no other job covers. Removing any one restores the
+    // pool. Every remaining job must leave room for the m-2 other
+    // private failures plus the probe, if any.
+    const needed = root.of.length - root.k + 1 - down.size;
+    const room = needed - jobs.length + 1;
+    if (options.some((o) => o.minimum > room)) return null;
+    if (options.reduce((n, o) => n + Math.min(room, o.count), 0) < needed) return null;
+    // When several teams patch the same fleet, construct a proof
+    // directly. Reserve one private item each, then fill the remaining
+    // slots cyclically from the shared pool up to exactly the threshold.
+    let common = options[0].ids.filter((ci) => ci !== probe);
+    for (const option of options.slice(1)) {
+      const available = new Set(option.ids);
+      common = common.filter((ci) => available.has(ci));
+    }
+    if (common.length >= needed) {
+      let next = jobs.length;
+      for (const [i, option] of options.entries()) {
+        const phase = [common[i]];
+        while (phase.length < Math.min(room, option.count)) {
+          phase.push(common[next++]);
+          if (next === needed) next = jobs.length;
+        }
+        selected.set(option.job, choiceOf(option.job, phase));
+        for (const ci of phase) down.add(ci);
+      }
+      return { down, selected };
+    }
+  }
   function search(i) {
     checkBudget();
     if (!isUp(svc.structure, down)) {
+      if (!minimal) return { down, selected };
       if (i < options.length) return null;
       for (const job of jobs) {
         const minus = cisOf(fixed.filter((c) => c !== job), svc.cis);
         if (probe != null) minus.add(probe);
-        for (const [other, ci] of selected) if (other !== job) minus.add(ci);
+        for (const [other, phase] of selected) if (other !== job) {
+          for (const ci of Array.isArray(phase) ? phase : [phase]) minus.add(ci);
+        }
         if (!isUp(svc.structure, minus)) return null;
       }
       return { down, selected };
     }
     if (i === options.length) return null;
-    const { job, ids } = options[i];
-    for (const ci of ids) {
-      if (down.has(ci)) continue; // a duplicate assignment cannot be necessary
-      selected.set(job, ci);
-      down.add(ci);
+    const { job, ids, count, minimum } = options[i];
+    let contributed = false;
+    for (const phase of batches(ids, count, minimum)) {
+      if (capacity(job) > 1) checkBudget();
+      const fresh = phase.filter((ci) => !down.has(ci));
+      if (!fresh.length || (job[SAFE_PHASE] && !isUp(svc.structure, new Set(phase)))) continue;
+      contributed = true;
+      selected.set(job, choiceOf(job, phase));
+      for (const ci of fresh) down.add(ci);
       const result = search(i + 1);
       if (result) return result;
-      down.delete(ci);
+      for (const ci of fresh) down.delete(ci);
       selected.delete(job);
     }
-    return null;
+    // A planned change with no individually safe contribution can be
+    // absent from a covered cause. Other members may still form one.
+    return !minimal && !contributed ? search(i + 1) : null;
   }
   return search(0);
 }
@@ -447,10 +566,10 @@ function rollingCauses(svc, jobs, probe, checkBudget) {
       checkBudget();
       const keys = subset.map((c) => c.key);
       const nested = alternatives.some((alt) => alt.every((key) => keys.includes(key)));
-      // On a flat pool, each indispensable rolling member contributes
+      // On a flat pool with batch size one, each rolling member contributes
       // exactly one distinct item. Adding a job to a sufficient set makes
       // at least one member redundant in every assignment.
-      if (nested && flat) continue;
+      if (nested && flat && !subset.some((job) => job.rolling && capacity(job) > 1)) continue;
       const witness = nested ? phaseWitness(svc, subset, probe, checkBudget)
         : findWitness(svc, subset, checkBudget, probe);
       if (witness) {
@@ -570,7 +689,7 @@ function outageIntervals(outages, checkBudget) {
   for (const event of outages) {
     for (const svc of event.services) {
       checkBudget?.();
-      if (!byService.has(svc.id)) byService.set(svc.id, { rate: svc.costPerHour, intervals: [] });
+      if (!byService.has(svc.id)) byService.set(svc.id, { svc, intervals: [] });
       byService.get(svc.id).intervals.push(...svc.intervals);
     }
   }
@@ -579,6 +698,28 @@ function outageIntervals(outages, checkBudget) {
 }
 
 const durationMs = (intervals) => intervals.reduce((sum, [start, end]) => sum + (end - start), 0);
+// Keep the original flat-rate arithmetic for old maps. A variable-rate
+// service retains its clock for clipping and its exact elapsed times
+// for cards. Never price the rounded minutes prepared for display.
+function splitTime(svc, intervals, checkBudget) {
+  const businessMs = intervals.reduce((ms, [a, b]) => ms + svc[CLOCK].elapsed(a, b, checkBudget), 0);
+  return { businessMs, offHoursMs: durationMs(intervals) - businessMs };
+}
+function serviceCost(svc, intervals = svc.intervals, checkBudget) {
+  if (!svc[CLOCK]) return svc.costPerHour * durationMs(intervals) / (60 * MINUTE);
+  const { businessMs, offHoursMs } = intervals === svc.intervals ? svc : splitTime(svc, intervals, checkBudget);
+  return (businessMs * svc.costPerHour + offHoursMs * svc.offHoursCostPerHour) / (60 * MINUTE);
+}
+// Multiplying a decimal hourly rate by elapsed milliseconds can leave an
+// exact half dollar a few floating-point steps below the tie. Correct
+// only that boundary, never other fractions or legacy flat-rate amounts.
+function roundedCost(amount, variable) {
+  if (variable) {
+    const gap = 0.5 - (amount % 1);
+    if (gap > 0 && gap <= Math.min(1e-6, 4 * Number.EPSILON * amount)) return Math.ceil(amount);
+  }
+  return Math.round(amount);
+}
 // One decimal for people; a real overlap under six seconds still shows 0.1. Always use
 // the original intervals for pricing, including after window clipping.
 const displayMinutes = (intervals) => {
@@ -602,11 +743,18 @@ function rollingScenarios(parts, active, checkBudget) {
   let shared = false;
   for (const job of active) {
     if (!job.rolling) continue;
-    const services = rows.filter((row) => row.rolling.includes(job.key)).map((row) => row.svc);
-    const ids = [...new Set(job.cis.filter((ci) => services.some((svc) => svc.cis.has(ci))))];
+    const affected = rows.filter((row) => row.rolling.includes(job.key));
+    const services = affected.map((row) => row.svc);
+    const all = new Set(job.cis);
+    const ids = [...all].filter((ci) => services.some((svc) => svc.cis.has(ci)));
     if (!ids.length) continue;
-    if (ids.length > 1 && new Set(services.map((s) => s.id)).size > 1) shared = true;
-    options.push({ key: job.key, ids });
+    const count = Math.min(capacity(job), ids.length);
+    // A smaller projection can explain a joint cut otherwise masked by
+    // the job's own planned outage. For other rows more failures only hurt.
+    const minimum = count > 1 && affected.some((row) => row.type === 'covered')
+      ? Math.max(1, capacity(job) - (all.size - ids.length)) : count;
+    if ((ids.length > count || minimum < count) && new Set(services.map((s) => s.id)).size > 1) shared = true;
+    options.push({ key: job.key, ids, count, minimum });
   }
   if (!shared) return;
   const chosen = new Map();
@@ -615,9 +763,9 @@ function rollingScenarios(parts, active, checkBudget) {
   function visit(i) {
     checkBudget();
     if (i < options.length) {
-      const { key, ids } = options[i];
-      for (const ci of ids) {
-        chosen.set(key, ci);
+      const { key, ids, count, minimum } = options[i];
+      for (const phase of batches(ids, count, minimum)) {
+        chosen.set(key, phase);
         if (visit(i + 1)) return true;
       }
       return false;
@@ -627,8 +775,9 @@ function rollingScenarios(parts, active, checkBudget) {
       checkBudget();
       const down = new Set(row.down);
       for (const key of row.rolling) {
-        const ci = chosen.get(key);
-        if (ci != null && !(row.type === 'covered' && row.svc.baselineSpof.has(ci))) down.add(ci);
+        const phase = chosen.get(key);
+        if (!phase || (row.type === 'covered' && !isUp(row.svc.structure, new Set(phase)))) continue;
+        for (const ci of phase) down.add(ci);
       }
       for (const ci of row.singlePoints) down.add(ci);
       if (!isUp(row.svc.structure, down)) hit.push(row.index);
@@ -650,7 +799,7 @@ function rollingScenarios(parts, active, checkBudget) {
 // For each active span choose the highest achievable rate, then the most
 // affected users at that rate. Report users of that same scenario, counting
 // each service at most once across the duration of the event.
-function rollingImpact(services) {
+function rollingImpact(services, checkBudget) {
   if (services.length < 2 || !services.some((s) => (s.slices || s[IMPACT])?.some((p) => p[IMPACT]))) return null;
   const spans = new Map();
   const affected = new Map();
@@ -661,8 +810,9 @@ function rollingImpact(services) {
     const slices = s.slices || s[IMPACT] || s.intervals.map(([start, end]) => ({ start, end }));
     for (const p of slices) {
       const key = p.start + ':' + p.end;
-      if (!spans.has(key)) spans.set(key, { duration: p.end - p.start, byId: new Map(), rows: new Map() });
+      if (!spans.has(key)) spans.set(key, { start: p.start, end: p.end, byId: new Map(), rows: new Map() });
       const span = spans.get(key);
+      if (s[CLOCK]) span.clock = s[CLOCK];
       span.byId.set(s.id, s);
       if (p[IMPACT]) {
         span.feasible = p[IMPACT].feasible;
@@ -671,7 +821,14 @@ function rollingImpact(services) {
     }
   }
   for (const span of spans.values()) {
-    let best;
+    // A rolling assignment that maximizes cost at 17:59 need not be
+    // the worst at 18:00. Maximize independently for each rate period,
+    // keeping the users of the assignment actually chosen in each one.
+    const duration = span.end - span.start;
+    const inside = span.clock ? span.clock.elapsed(span.start, span.end, checkBudget) : duration;
+    const outside = duration - inside;
+    let business;
+    let offHours;
     let simultaneous = false;
     for (const indices of span.feasible || [null]) {
       const hit = indices ? new Map() : span.byId;
@@ -680,37 +837,59 @@ function rollingImpact(services) {
         if (svc) hit.set(svc.id, svc);
       }
       let rate = 0;
+      let offRate = 0;
       let users = 0;
       for (const s of hit.values()) {
         rate += s.costPerHour;
+        if (outside) offRate += s.offHoursCostPerHour ?? s.costPerHour;
         users += s.users;
       }
-      if (!best || rate > best.rate || (rate === best.rate && users > best.users)) best = { rate, users, hit };
+      if (inside && (!business || rate > business.rate || (rate === business.rate && users > business.users))) {
+        business = { rate, users, hit };
+      }
+      if (outside && (!offHours || offRate > offHours.rate || (offRate === offHours.rate && users > offHours.users))) {
+        offHours = { rate: offRate, users, hit };
+      }
       if (hit.size === span.byId.size) { simultaneous = true; break; }
     }
     if (!simultaneous) alternatives = true;
-    total += best.rate * span.duration;
-    for (const [id, svc] of best.hit) affected.set(id, svc.users);
+    for (const [best, ms] of [[business, inside], [offHours, outside]]) {
+      if (!ms) continue;
+      total += best.rate * ms;
+      for (const [id, svc] of best.hit) affected.set(id, svc.users);
+    }
   }
   return { cost: total / (60 * MINUTE), users: [...affected.values()].reduce((a, b) => a + b, 0), alternatives };
 }
 
 // For a clipped schedule, pass the raw events before decorating their
 // display fields. A rolling job can constrain two *different* events too.
-function collisionCost(events) {
-  const impact = rollingImpact(events.flatMap((e) => e.services));
-  return impact ? Math.round(impact.cost) : events.reduce((sum, e) => sum + e.costAtRisk, 0);
+function collisionCost(events, checkBudget) {
+  const services = events.flatMap((e) => e.services);
+  const impact = rollingImpact(services, checkBudget);
+  const variable = services.some((s) => s[CLOCK]);
+  if (impact) return roundedCost(impact.cost, variable);
+  // Preserve historical totals on flat-rate maps, including rounding
+  // per card. For split rates round once after adding the raw amounts.
+  if (variable) {
+    const cost = events.reduce((total, e) => e.coveredByPlanned ? total
+      : e.services.reduce((sum, s) => sum + serviceCost(s), total), 0);
+    return roundedCost(cost, variable);
+  }
+  return events.reduce((sum, e) => sum + e.costAtRisk, 0);
 }
 
 function downtimeCost(outages, checkBudget) {
-  const impact = rollingImpact(outages.flatMap((e) => e.services));
-  if (impact) return Math.round(impact.cost);
+  const services = outages.flatMap((e) => e.services);
+  const impact = rollingImpact(services, checkBudget);
+  const variable = services.some((s) => s[CLOCK]);
+  if (impact) return roundedCost(impact.cost, variable);
   let cost = 0;
-  for (const { rate, intervals } of outageIntervals(outages, checkBudget).values()) {
+  for (const { svc, intervals } of outageIntervals(outages, checkBudget).values()) {
     checkBudget?.();
-    cost += rate * durationMs(intervals) / (60 * MINUTE);
+    cost += serviceCost(svc, intervals, checkBudget);
   }
-  return Math.round(cost);
+  return roundedCost(cost, variable);
 }
 
 // Keep real causes from individual slices. Re-enumerating the union of members could invent a combination
@@ -734,7 +913,7 @@ function eventCauses(services) {
 
 // singlePoints is the union for a service over time, useful to compare
 // coverage. For display, only combine points proved by the same cause and
-// the same one-item-per-rolling-job assignment. Rebuild this list whenever
+// the same batch assignment. Rebuild this list whenever
 // the window or the selected participant changes.
 function exposurePhases(slices) {
   const groups = new Map();
@@ -752,15 +931,22 @@ function exposurePhases(slices) {
 
 // Recompute the envelope and price from just the services present in this view.
 // Preserve the finding id so callers can deduplicate it across maintenance windows.
-function eventSummary(ev, services, now) {
+function eventSummary(ev, services, now, checkBudget, planning = false) {
   const start = Math.min(...services.map((s) => s.intervals[0][0]));
   const end = Math.max(...services.map((s) => s.intervals.at(-1)[1]));
-  const impact = rollingImpact(services);
+  const variable = services.some((s) => s[CLOCK]);
+  if (variable) {
+    for (const s of services) if (s[CLOCK]) Object.assign(s, splitTime(s, s.intervals, checkBudget));
+    services.sort((a, b) => serviceCost(b) - serviceCost(a));
+  }
+  const impact = rollingImpact(services, checkBudget);
   const costAtRisk = ev.type === 'covered' || ev.coveredByPlanned ? 0
-    : impact?.cost ?? services.reduce((acc, s) => acc + s.costPerHour * durationMs(s.intervals) / (60 * MINUTE), 0);
+    : impact?.cost ?? services.reduce((acc, s) => acc + serviceCost(s), 0);
   const usersAffected = impact?.users ?? services.reduce((acc, s) => acc + s.users, 0);
   const past = now == null ? !!ev.past : end <= now;
-  const result = { ...ev, start, end, services, ...eventCauses(services), costAtRisk: Math.round(costAtRisk), usersAffected, past };
+  const result = { ...ev, start, end, services, ...eventCauses(services), costAtRisk: roundedCost(costAtRisk, variable), usersAffected, past };
+  if (variable && !planning) result.costBasis = costBasis([result]);
+  else if (ev.costBasis) delete result.costBasis;
   result.rollingAlternatives = !!impact?.alternatives;
   result.rollingFallback = services.some((s) => s.slices?.some((p) => p.rollingFallback));
   result.rollingTimedOut = services.some((s) => s.slices?.some((p) => p.rollingTimedOut));
@@ -898,18 +1084,21 @@ function lastPathsFor(change, services, bufferMin, checkBudget) {
     let items = [];
     let whileDown;
     if (change.rolling) {
-      // Only one phase can apply. Prefer the most new single points on
-      // this service, breaking ties by CI id. Repeated items count once.
-      // Two distinct failures cannot exhaust a pool with two spares.
+      // A planned outage takes precedence. Otherwise choose the phase
+      // with the most new single points, breaking ties by CI id. On a
+      // flat pool this requires exactly as many failures as spares, and
+      // every choice exposes the same number of items.
       const root = svc.structure;
-      if (root.of?.length === svc.cis.size && root.of.every(isCi) && root.k < root.of.length - 1) continue;
-      for (const ci of touched.sort()) {
-        const points = newPoints(new Set([ci]));
+      const count = Math.min(capacity(change), touched.length);
+      const flat = root.of?.length === svc.cis.size && root.of.every(isCi);
+      if (flat ? root.k !== root.of.length - count : count > 1 && findWitness(svc, [change], checkBudget)) continue;
+      for (const phase of batches(touched.sort(), count)) {
+        const points = newPoints(new Set(phase));
         if (points.length > items.length) {
           items = points;
-          whileDown = ci;
+          whileDown = choiceOf(change, phase);
         }
-        if (items.length === svc.cis.size - svc.baselineSpof.size - 1) break;
+        if (flat || items.length === svc.cis.size - svc.baselineSpof.size - count) break;
       }
     } else items = newPoints(down);
     if (!items.length) continue;
@@ -997,9 +1186,12 @@ function classifySpan(services, active, t0, t1, checkBudget, fallback, markLimit
 // The board and whatIf request the original slices for clipping. Other callers
 // receive only the merged events and per-change verdicts.
 function analyze({ topology, changes, bufferMin = 30, services: compiled, now = null, checkBudget, includeSlices = false,
+  businessHours, timeZone,
   planning = false, rollingBudgetMs, rollingBudget: budget = rollingBudget(rollingBudgetMs) }) {
   const services = compiled || compileServices(topology, checkBudget);
-  const list = (changes || []).filter((c) => c && Array.isArray(c.cis) && Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start);
+  let clock;
+  const list = (changes || []).filter((c) => c && Array.isArray(c.cis) && Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start)
+    .map(batchMode);
   const points = [...new Set(list.flatMap((c) => [c.start, changeEnd(c, bufferMin)]))].sort((a, b) => a - b);
   const events = new Map();
   const keepSlices = includeSlices || (now != null && points[0] < now) || list.some((c) => c.rolling);
@@ -1022,6 +1214,11 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
         id: svc.id, name: svc.name, users: svc.users, costPerHour: svc.costPerHour,
         cutSets: [], singlePoints: [], intervals: [], alternatives: [], alternativesComplete: true,
       };
+      if (svc.offHoursCostPerHour != null && svc.offHoursCostPerHour !== svc.costPerHour) {
+        s.offHoursCostPerHour = svc.offHoursCostPerHour;
+        clock ||= new BusinessClock(businessHours, timeZone);
+        s[CLOCK] = clock;
+      }
       ev.services[svc.id] = s;
     }
     addAlternatives(s.alternatives, alternatives);
@@ -1124,7 +1321,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
     const services = Object.values(ev.services)
       .map((s) => ({ ...s, minutes: displayMinutes(s.intervals) }))
       .sort((a, b) => b.costPerHour * b.minutes - a.costPerHour * a.minutes);
-    return { ...eventSummary(ev, services, now), id: `${ev.type}:${ev.changes.join('+')}` };
+    return { ...eventSummary(ev, services, now, checkBudget, planning), id: `${ev.type}:${ev.changes.join('+')}` };
   };
   const all = [...events.values()].map(finish);
   const collisions = all.filter((e) => e.type === 'collision').sort((a, b) => b.costAtRisk - a.costAtRisk);
@@ -1232,7 +1429,8 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
   mark(coveredCollisions, 'collisions', 'red');
   const liveCollisions = collisions.filter((e) => !e.past);
   const liveAlone = alone.filter((e) => !e.past);
-  const costAtRisk = collisionCost(liveCollisions);
+  const costAtRisk = collisionCost(liveCollisions, checkBudget);
+  const basis = costBasis(liveCollisions);
   const cost = downtimeCost([...liveCollisions, ...liveAlone, ...coveredCollisions.filter((e) => !e.past)], checkBudget);
   if (!includeSlices) {
     for (const ev of [...collisions, ...coveredCollisions, ...alone, ...exposures, ...runUps]) {
@@ -1254,6 +1452,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
       exposures: exposures.filter((e) => !e.past).length,
       alone: liveAlone.length,
       costAtRisk, downtimeCost: cost,
+      ...(basis && { costBasis: basis }),
     },
   };
 }
@@ -1299,11 +1498,13 @@ function stillAffected(target, remaining) {
 }
 
 // Look for a complete one- or two-move solution first. If none fits the
-// short search budget, the greedy fallback moves one change at a time into an allowed maintenance slot, never into a freeze, never a change
-// that has started (or starts within the lead time), and never creating new downtime for any service. Each step
-// takes the move that removes the most outage cost with the least delay; collisions with no improving move are
-// skipped, not treated as the end of the search.
+// short search budget, the greedy fallback tries single moves and pairs
+// of exact times. Every move must fit maintenance, avoid freezes and add
+// no downtime for any service. Work that has started or is within the
+// lead time stays put. Skip a collision if no move improves it and keep
+// looking for improvements elsewhere.
 function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, slotMin = 30, maxMoves = 12, leadMin = 30,
+  businessHours, timeZone,
   maxTrials, budgetMs = 15000, displayKey = (key) => key, rollingBudgetMs }) {
   const deadline = Date.now() + budgetMs;
   const monotonicDeadline = performance.now() + budgetMs;
@@ -1342,7 +1543,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   const evaluate = (jobs, planning = false) => {
     // Each call gets the same rolling budget and step cap. checkAnalysis
     // still observes the single plan deadline, including inside a trial.
-    const result = analyze({ topology, changes: jobs, bufferMin, services, now,
+    const result = analyze({ topology, changes: jobs, bufferMin, services, now, businessHours, timeZone,
       checkBudget: checkAnalysis, rollingBudgetMs, planning });
     if (result.rollingFallback) {
       rollingFallback = true;
@@ -1389,21 +1590,77 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       for (const e of current[kind]) if (!keys.has(e.changes[0])) result[kind].push(e);
     }
     const outages = live(result);
-    result.totals = { collisions: outages.length, costAtRisk: collisionCost(outages),
+    result.totals = { collisions: outages.length, costAtRisk: collisionCost(outages, checkAnalysis),
       exposures: liveExposures(result).length };
     return result;
   }
 
-  // Merge the two directions of each window's grid in increasing distance from the original start.
-  // Keeping only the next slot in each direction avoids constructing and sorting years of slots up front.
-  function* candidates(target) {
+  // A duration is a scheduling option only. Until a plan is applied, every
+  // analysis (including the baseline) still uses the entire booked window.
+  const flexible = new Set(changes.filter((c) => Number.isSafeInteger(c.downtimeMin) &&
+    c.downtimeMin > 0 && c.downtimeMin * MINUTE < c.end - c.start).map((c) => c.key));
+  // Only an explicit preference can trade a clean relocation for two
+  // exact-time writes. A downtime declaration alone keeps the usual order.
+  const preferExact = new Set(changes.filter((c) => c.preferExact && flexible.has(c.key)).map((c) => c.key));
+
+  // Exact times need not line up with the ordinary relocation grid. Try
+  // the edges of each gap: a 20-minute reboot can fit between 02:07 and
+  // 02:27 even if neither endpoint is on the half hour. Include the other
+  // proposed slot in a pair so two jobs can run back to back. Only the
+  // work has to fit the booking. Rollback still has to fit maintenance
+  // and remain clear of freezes and other work that would cause a risk.
+  function exactStarts(ch, dur, buffer, partner) {
+    const starts = new Set();
+    const span = dur + buffer;
+    const add = (time) => {
+      if (time >= ch.start && time + dur <= ch.end) starts.add(time);
+    };
+    add(ch.start);
+    add(ch.end - dur);
+    for (const w of maint) {
+      checkAnalysis();
+      add(w.start);
+      add(w.end - span);
+    }
+    for (const f of freezes) {
+      checkAnalysis();
+      add(f.end);
+      add(f.start - span);
+    }
+    for (const other of working) {
+      checkAnalysis();
+      if (other.key === ch.key) continue;
+      const start = other.key === partner?.key ? partner.t : other.start;
+      const end = other.key === partner?.key ? partner.t + partner.dur : other.end;
+      add(end + (other.bufferMin ?? bufferMin) * MINUTE);
+      add(start - span);
+    }
+    return [...starts].sort((a, b) => b - a);
+  }
+
+  // Merge the cursors by increasing distance from the original start.
+  // A normal move uses the next grid slot in either direction. An exact
+  // time uses a short list of boundaries independent of the booking length.
+  function* candidates(keys, exact = false, partner = null) {
+    if (!maint.length || (exact && !flexible.size)) return;
     const cursors = [];
-    for (const key of target.changes) {
+    for (const key of keys) {
       checkBudget();
+      if (exact && !flexible.has(key)) continue;
       const ch = working.find((c) => c.key === key);
       if (!ch || ch.locked || ch.pinned || ch.start <= earliest) continue;
-      const dur = ch.end - ch.start;
+      // Consolidation writes once per key. Never shrink a job in a window
+      // just proposed for it, or relocate a newly shortened job elsewhere.
+      const previous = steps.find((s) => s.key === key);
+      if (previous && (previous.exact || exact)) continue;
       const buffer = changeEnd(ch, bufferMin) - ch.end;
+      if (exact) {
+        const dur = ch.downtimeMin * MINUTE;
+        const times = exactStarts(ch, dur, buffer, partner);
+        if (times.length) cursors.push({ key, dur, buffer, origin: ch.start, t: times.pop(), times });
+        continue;
+      }
+      const dur = ch.end - ch.start;
       for (const window of maint) {
         checkBudget();
         const first = window.start + Math.max(0, Math.ceil((earliest - window.start) / slot)) * slot;
@@ -1428,10 +1685,20 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
         if (compare(cursors[i], cursors[next]) < 0) next = i;
       }
       const cursor = cursors[next];
-      const { key, t, dur, buffer, window, step, limit } = cursor;
-      const candidate = { key, t, dur, window, delay: delay(cursor) };
-      cursor.t += step;
-      if (step < 0 ? cursor.t < limit : cursor.t > limit) cursors.splice(next, 1);
+      const { key, t, dur, buffer, times, step, limit } = cursor;
+      const window = exact ? maint.find((w) => {
+        checkAnalysis();
+        return w.start <= t && t + dur + buffer <= w.end;
+      }) : cursor.window;
+      const candidate = { key, t, dur, window, exact, delay: delay(cursor) };
+      if (exact) {
+        if (times.length) cursor.t = times.pop();
+        else cursors.splice(next, 1);
+      } else {
+        cursor.t += step;
+        if (step < 0 ? cursor.t < limit : cursor.t > limit) cursors.splice(next, 1);
+      }
+      if (!window) continue;
       // Overlapping maintenance windows can offer the very same move. It consumes only one trial.
       if (previous && previous.key === key && previous.t === t) continue;
       previous = candidate;
@@ -1443,20 +1710,36 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     }
   }
 
+  function* destinations(keys) {
+    yield* candidates(keys, true);
+    yield* candidates(keys);
+  }
+  const stepFor = (c) => ({ key: c.key, to: { start: c.t, end: c.t + c.dur }, window: c.window.name, exact: c.exact });
+
   // A proven joint outage persists if all members of one sufficient
   // cause stay put. Adding work cannot repair it, and covering it with a
   // new planned outage is forbidden. Prune only on such proofs, never on
   // an exposure or a cause that might already have ended. A second job
   // can be perfectly safe today and still need to vacate a destination.
-  function shortPlan() {
-    const targets = [...live(before), ...liveExposures(before)];
+  // If other findings cannot be cleared (for example, two pinned jobs),
+  // the greedy pass may still use its remaining trials on two exact
+  // times for one target. Always validate both writes on the full site.
+  function shortPlan(target = null, remainingTrials) {
+    const targets = target ? [target] : [...live(current), ...liveExposures(current)];
     if (!targets.length || maxMoves < 1 || maxTrials === 0 || !maint.length) return null;
-    const required = live(before).filter((e) => e.start >= now).flatMap((e) => e.alternatives);
-    const keys = working.filter((c) => !c.locked && !c.pinned && c.start > earliest).map((c) => c.key);
+    const required = targets.filter((e) => e.type === 'collision' && e.start >= now).flatMap((e) => e.alternatives);
+    const keys = working.filter((c) => !c.locked && !c.pinned && c.start > earliest &&
+      (!target || (flexible.has(c.key) && target.changes.includes(c.key)))).map((c) => c.key);
+    if (target && keys.length < 2) return null;
     const first = required.length ? keys.filter((k) => required[0].includes(k)) : keys;
     const covers = (key, causes) => causes.every((cause) => cause.includes(key));
-    const single = first.filter((k) => covers(k, required));
-    const clean = (r) => !live(r).length && !liveExposures(r).length;
+    const single = target ? [] : first.filter((k) => covers(k, required));
+    const clean = (r) => {
+      if (!target) return !live(r).length && !liveExposures(r).length;
+      const risks = target.type === 'collision' ? live : liveExposures;
+      return risks(r).length < risks(current).length && !stillAffected(target, risks(r)) &&
+        live(r).length <= live(current).length && !addsExposure(current, r);
+    };
     const relocated = (choices) => working.map((c) => {
       const choice = choices.find((opt) => opt.key === c.key);
       return choice ? { ...c, start: choice.t, end: choice.t + choice.dur } : c;
@@ -1466,18 +1749,25 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     let trials = 0;
     // A repeatable trial count for the short search, scaled down on large
     // schedules. Only the outer invocation deadline may terminate it early.
-    const cap = maxTrials ?? Math.max(8, Math.floor(32768 / Math.max(8, working.length)));
+    const cap = remainingTrials ?? maxTrials ?? Math.max(8, Math.floor(32768 / Math.max(8, working.length)));
     const checkTrial = () => {
       checkBudget();
-      if (trials >= cap) throw fallback;
+      if (trials >= cap) {
+        if (target) {
+          searchLimited = true;
+          limited.add(target.id);
+        }
+        throw fallback;
+      }
       trials++;
     };
     try {
-      // candidates() is ordered by absolute displacement, including earlier starts.
-      for (const one of candidates({ changes: single })) {
+      // Fewer writes first. Within the same number of writes prefer
+      // keeping work in its booking, then minimize displacement.
+      for (const one of destinations(single)) {
         checkTrial();
         const r = trial([one]);
-        if (clean(r) && safeTransition(before, r)) {
+        if (clean(r) && safeTransition(current, r)) {
           best = { choices: [one], delay: one.delay };
           break;
         }
@@ -1492,28 +1782,49 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
           const second = keys.filter((b) => !seen.has(b) && covers(b, remaining));
           if (second.length) partners.set(a, second);
         }
-        for (const a of candidates({ changes: [...partners.keys()] })) {
-          if (best && a.delay >= best.delay) break;
-          for (const b of candidates({ changes: partners.get(a.key) })) {
-            const delay = a.delay + b.delay;
-            if (best && delay >= best.delay) break;
-            checkTrial();
-            const result = trial([a, b]);
-            if (!clean(result) || !safeTransition(before, result)) continue;
-            // A partial apply may stop after either write. Prefer a safe
-            // order that also adds no new no-redundancy minutes.
-            let pair;
-            for (const choices of [[a, b], [b, a]]) {
-              const prefix = trial([choices[0]]);
-              if (safeTransition(before, prefix) && safeTransition(prefix, result)) {
-                const extra = addsExposure(before, prefix);
-                if (!pair || !extra) pair = { choices, delay, prefix };
-                if (!extra) break;
+        function pairs(links, exactFirst, exactSecond) {
+          for (const a of candidates(links.keys(), exactFirst)) {
+            if (best && a.delay >= best.delay) break;
+            for (const b of candidates(links.get(a.key), exactSecond, a)) {
+              const delay = a.delay + b.delay;
+              if (best && delay >= best.delay) break;
+              checkTrial();
+              const result = trial([a, b]);
+              if (!clean(result) || !safeTransition(current, result)) continue;
+              // A partial apply may stop after either write. Prefer a safe
+              // order that also adds no new no-redundancy minutes.
+              let pair;
+              for (const choices of [[a, b], [b, a]]) {
+                const prefix = trial([choices[0]]);
+                if (safeTransition(current, prefix) && safeTransition(prefix, result)) {
+                  const extra = addsExposure(current, prefix);
+                  if (!pair || !extra) pair = { choices, delay, prefix };
+                  if (!extra) break;
+                }
               }
+              if (pair) best = pair;
             }
-            if (pair) best = pair;
           }
         }
+        if (flexible.size) {
+          // The first slot's edges become possible exact times for the
+          // second. Try both orders for two declarations (doing the
+          // shorter job first can save a wait), grid first for a mix.
+          const exactSecond = new Map();
+          const link = (a, b) => {
+            if (!flexible.has(b)) return;
+            if (!exactSecond.has(a)) exactSecond.set(a, []);
+            exactSecond.get(a).push(b);
+          };
+          for (const [a, others] of partners) for (const b of others) {
+            checkAnalysis();
+            link(a, b);
+            link(b, a);
+          }
+          pairs(exactSecond, true, true);
+          if (!best && !target) pairs(exactSecond, false, true);
+        }
+        if (!best && !target) pairs(partners, false, false);
       }
     } catch (error) {
       if (error !== fallback) throw error;
@@ -1529,6 +1840,12 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   // sidebar rows can dwarf the actual plan on a thousand-job schedule.
   const snapshot = ({ collisions, exposures, alone, coveredCollisions, runUps }) =>
     ({ collisions, exposures, alone, coveredCollisions, runUps });
+  function appendSolution({ choices, prefix, final }) {
+    const rows = choices.map((c, i) => ({ ...stepFor(c), after: snapshot(i === 0 && prefix ? prefix : final) }));
+    steps.push(...rows);
+    working = rows.reduce(relocate, working);
+    current = final;
+  }
 
   // One Jira write per key. If a search revisits a job, try inserting
   // its final destination at each position in the remaining sequence.
@@ -1599,8 +1916,13 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     const groups = components();
     let best = null;
     let trials = 0;
-    for (const cand of candidates(target)) {
-      if (trials >= (maxTrials ?? 48)) {
+    const trialLimit = maxTrials ?? 48;
+    const exactPair = () => {
+      if (flexible.size < 2 || steps.length + 2 > maxMoves || limited.has(target.id)) return null;
+      return shortPlan(target, trialLimit - trials);
+    };
+    for (const cand of destinations(target.changes)) {
+      if (trials >= trialLimit) {
         searchLimited = true;
         limited.add(target.id);
         break;
@@ -1618,17 +1940,35 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       // Otherwise shortening a collision can hide an exposure as a run-up and block the next move.
       const stillInOutage = phase === 'outage' && resLive.some((ev) => ev.changes.includes(cand.key));
       const extra = addsExposure(current, res);
-      const rank = [sc[0], sc[1], Number(stillInOutage), sc[2], Number(extra), cand.delay];
-      const step = { key: cand.key, to: { start: cand.t, end: cand.t + cand.dur }, window: cand.window.name, target: target.id };
+      const targetGone = !stillAffected(target, phase === 'outage' ? resLive : resExp);
+      // Do not consume the booking's remaining slack just to shorten
+      // the same risk. A pair may do so only with a proven clean finish.
+      if (cand.exact && !targetGone) continue;
+      const rank = [sc[0], sc[1], Number(stillInOutage), sc[2], Number(extra), Number(!cand.exact), cand.delay];
+      const step = { ...stepFor(cand), target: target.id };
       let sequence;
       if (steps.some((s) => s.key === cand.key)) {
         sequence = consolidate(step, res);
         if (!sequence) continue;
       }
       const c = { step, rank, sequence };
-      const targetGone = !stillAffected(target, phase === 'outage' ? resLive : resExp);
-      if (targetGone && !extra && !resExp.some((e) => !curExp.some((o) => o.id === e.id))) return c;
+      if (targetGone && !extra && !resExp.some((e) => !curExp.some((o) => o.id === e.id))) {
+        // Use the same trials and prefix checks as the pair fallback. Don't
+        // spend the extra write if it leaves less than one per remaining risk.
+        if (!cand.exact && trials < trialLimit && target.changes.length === 2 && target.changes.every((k) => preferExact.has(k))) {
+          const pair = exactPair();
+          if (pair && !better(sc, score(pair.final))) {
+            const { collisions, exposures } = pair.final.totals;
+            if (steps.length + 2 + collisions + exposures <= maxMoves) return { pair };
+          }
+        }
+        return c;
+      }
       if (!best || better(rank, best.rank)) best = c;
+    }
+    if (!best) {
+      const pair = exactPair();
+      if (pair) return { pair };
     }
     return best;
   };
@@ -1642,6 +1982,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     const risk = targets.find((e) => e.id === step.target) || targets[0];
     const move = { key: ch.key, summary: ch.summary, from: { start: ch.start, end: ch.end },
       to: step.to, window: step.window, cis: [...ch.cis] };
+    const kind = (effect) => step.exact ? { kind: 'exact', effect } : { kind: effect };
     const outage = risk?.type === 'collision';
     const remaining = outage ? [...live(step.after), ...step.after.coveredCollisions.filter((e) => !e.past)] : amber(step.after);
     const partial = !!risk && stillAffected(risk, remaining);
@@ -1650,7 +1991,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       changeEnd({ ...m.to, bufferMin: changes.find((c) => c.key === m.key).bufferMin }, bufferMin)));
     if (!risk || (partial && partner && remaining.some((e) => e.id === risk.id && e.start === risk.start && e.end === risk.end))) {
       const needed = partner || later[0];
-      return { ...move, kind: 'free', partial: false,
+      return { ...move, ...kind('free'), partial: false,
         reason: needed ? `Frees the slot for ${displayKey(needed.key)}.` : 'Completes the proposed sequence.' };
     }
     const names = risk.services.map((s) => s.name).join(', ');
@@ -1661,8 +2002,9 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       : `${outage ? 'Outage' : 'No redundancy left'} on ${names} during work by ${jobs.join(', ')}`;
     const change = partial ? 'changes the overlap, but some of this risk remains'
       : outage ? 'removes the overlap' : 'restores redundancy';
-    return { ...move, kind: outage ? 'outage' : 'redundancy', partial, resolves: risk.id,
-      reason: `${context}. Moving ${displayKey(ch.key)} ${change}.` };
+    const action = step.exact ? 'Setting an exact time for' : 'Moving';
+    return { ...move, ...kind(outage ? 'outage' : 'redundancy'), partial, resolves: risk.id,
+      reason: `${context}. ${action} ${displayKey(ch.key)} ${change}.` };
   }
 
   try {
@@ -1677,13 +2019,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       else if (w.end > now) maint.push(w);
     }
     const solution = shortPlan();
-    if (solution) {
-      const { choices, prefix, final } = solution;
-      steps = choices.map((c, i) => ({ key: c.key, to: { start: c.t, end: c.t + c.dur },
-        window: c.window.name, after: snapshot(i === 0 && prefix ? prefix : final) }));
-      working = steps.reduce(relocate, working);
-      current = final;
-    }
+    if (solution) appendSolution(solution);
     // Prioritize outages over optional redundancy moves, including when a later move opens a new slot.
     const pending = (event) => !exhausted.has(event.id) && !limited.has(event.id);
     while (steps.length < maxMoves) {
@@ -1697,12 +2033,15 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
         if (!limited.has(target.id)) exhausted.add(target.id);
         continue;
       }
-      const next = relocate(working, best.step);
-      const after = evaluate(next);
-      checkBudget();
-      steps = best.sequence || [...steps, { ...best.step, after: snapshot(after) }];
-      working = next;
-      current = after;
+      if (best.pair) appendSolution(best.pair);
+      else {
+        const next = relocate(working, best.step);
+        const after = evaluate(next);
+        checkBudget();
+        steps = best.sequence || [...steps, { ...best.step, after: snapshot(after) }];
+        working = next;
+        current = after;
+      }
       // Only an exhaustive search on the current schedule warrants reporting a target as unsolved.
       exhausted.clear();
       limited.clear();
@@ -1718,7 +2057,8 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   const summary = (res) => {
     if (!res) return { collisions: null, exposures: null, costAtRisk: null };
     const { collisions, exposures, costAtRisk } = res.totals;
-    return { collisions, exposures, costAtRisk };
+    const basis = costBasis(live(res));
+    return { collisions, exposures, costAtRisk, ...(basis && { costBasis: basis }) };
   };
   const collisions = current ? live(current) : [];
   const exposures = current ? liveExposures(current) : [];
@@ -1787,6 +2127,9 @@ module.exports = {
   serviceCut,
   failureWitness,
   collisionCost,
+  costBasis,
+  DEFAULT_BUSINESS_HOURS,
+  validBusinessHours,
   rollingBudget,
   compileServices,
   minimalSubsets,

@@ -5,26 +5,34 @@ Effective 21 December 2026.
 Last Path is a Forge app that runs entirely on Atlassian's Forge platform, inside the Atlassian site where it is
 installed.
 
-**What it stores.** In Forge app storage on your site:
+**What it stores.** Last Path keeps the following in Forge app storage on your site.
 
-- the service dependency map: configuration item names, redundancy groups, and business services with user counts
-  and cost per hour;
-- the maintenance windows (weekly rules) and freezes;
-- settings: the schedule's time zone, the rollback time, the JQL search and the ids and names of the fields Last Path
+- the service map with item ids, names, types and any data centres, group members and minimums, service
+  dependencies, user counts and hourly rates including any off-hours rates.
+- for an Assets map, the object keys and labels, the schema id and name, the service type id or AQL filter, the
+  selected number attribute ids and excluded reference ids, the last successful read time and any refresh error.
+- the selected CAB project id and key, work type id and name, and a version for detecting concurrent edits.
+- separate workflow comment settings for the site and demo. To update one comment per work item, Last Path
+  keeps work item and comment ids, a random recovery token, a digest of the message, the check time and status,
+  the schedule and sync versions and a random marker for changes to who can see the work. It keeps these receipts
+  even when tracking stops, so tracking the same item again can reuse the note. Short-lived markers group edits
+  by work item id and retry interrupted checks.
+- the maintenance windows (weekly rules) and freezes.
+- the schedule's time zone, the rollback time, the JQL search and the ids and names of the fields Last Path
   reads changes from, a summary of the last sync (counts, and up to 20 examples of item names that are not in the
-  map, with their work item keys), and for the demo its project, its week and the ids of its work items;
-- for each tracked change: the work item id and key, its summary as of the last time it was saved or synced, its
+  map, with their work item keys), and for the demo its project, its week and the ids of its work items.
+- for each tracked change, the work item id and key, its summary as of the last time it was saved or synced, its
   planned window, its configuration items, its own rollback time if it has one, and whether it came from the Jira
-  search or was added by hand;
-- the last verdict written to each tracked work item;
+  search or was added by hand.
+- the last verdict written to each tracked work item.
 - the ids of tracked work items Last Path could not read at its last check (at most once an hour, when someone opens
-  the board);
-- a cache of the "facts to verify", recomputed every hour or sooner when the schedule moves on;
-- recovery records for an operation that was interrupted (loading, resetting or removing the demo): the previous
+  the board).
+- a cache of the "facts to verify", recomputed every hour or sooner when the schedule moves on.
+- recovery records for loading, resetting or removing the demo. These include the previous
   map, the work item ids and keys involved and the progress so far. They are kept until the operation is finished
-  or cancelled from Last Path setup;
+  or cancelled from Last Path setup.
 - short, random aliases for tracked work item ids, so findings can be referred to without exposing Jira ids. An
-  alias is dropped when its work item leaves the schedule;
+  alias is dropped when its work item leaves the schedule.
 - short-lived markers that stop the same operation from running twice. One of them, which blocks a second CAB pack
   within a minute, includes the Atlassian account ID of the person who asked for the pack. The job that links a new
   CAB pack to its changes also keeps that account ID for one hour, so only that person can finish the links.
@@ -32,8 +40,8 @@ installed.
 A proposed re-slot plan holds the keys, summaries and windows of the work items it would move. It also holds the
 Atlassian account ID of the person who asked for it, so that only that person can apply it. The app refuses a plan
 older than one hour. Forge storage deletes expired entries on its own schedule, which can take longer than the hour.
-Last Path stores no names, email addresses or other profile data. A work item summary is free text and can contain
-anything its author wrote.
+Last Path does not copy names or email addresses from user profiles. Free text in work item summaries, map labels
+and queries can contain anything the author wrote.
 
 When someone opens the board (at most once an hour), Last Path removes from its storage the changes that ended more
 than 14 days ago, and asks Jira to remove their `last-path` property. If Jira refuses or does not answer, Last Path
@@ -47,28 +55,42 @@ keeps a small cleanup marker and tries again on later visits.
   service map. A finding that involves a work item you cannot see shows it as "a work item you cannot see", with the
   time it runs and the configuration items it takes down, because they are needed to explain the finding. Its key and
   summary are never shown.
-- Comments on moved work items and the CAB pack are read by everyone who can see them. They name a related change only
-  if it is in the same project and has no issue security level; when the project cannot be confirmed, no related
-  change is named. Any other change appears as "a restricted change", "a change in another project" or "another
-  change".
+- Workflow comments, comments on moved work items and the CAB pack name a related change only if it is in the
+  same project and has no issue security level. When the project cannot be confirmed, no related change is named.
+  Any other change appears as "a restricted change", "a change in another project" or "another change".
+
+**What it reads from Assets.** Setup uses your access to list the workspace, schemas, types and attributes and to
+read the services and their dependencies. After you connect the map, the hourly read runs as the app. Assets returns
+objects with attributes. Last Path uses ids, keys, labels, object types, outgoing references and the numbers selected
+in setup. It saves the map and choices above, without storing the raw responses, icons or unrelated attributes.
+The saved AQL filter may contain names. Everyone who can use Last Path can see the resulting map.
+Only connect data you can share with that audience. The app never writes to Assets.
 
 **What it reads from Jira.** When changes come from Jira, Last Path runs the administrator's JQL search as the app and
 reads, for each work item it returns, the key, summary, status, resolution and the fields chosen in setup (planned
 start, planned end and the items taken down). It does this when someone opens the board, before the Rovo agent or an
-MCP tool answers (at most every two minutes), and when an administrator clicks Sync now. Keys and summaries are then
-shown only as described below.
+MCP tool answers (at most every two minutes), every hour and when an administrator clicks Sync now. It also receives
+work item creation and update events. It uses the id and changed fields to check current values, membership, pins
+and status as the app. It does not store event payloads. For an Assets field it reads the label, key and object
+identity and may store a short identity digest to detect ambiguous matches. After a move it reads assignee and
+reporter account ids as the person applying, for Jira mentions. It does not keep their profiles.
 
 **What it writes to Jira.**
 - *Load demo:* creates demo work items labelled `last-path-demo`. In a project whose work type has planned start and
-  end fields, it fills them (and the items field) with the demo's times.
+  end fields, it fills them and the items field. The two SSO reboots also carry `last-path-downtime-40m`.
+  Reset restores that label, as does an administrator advancing a Jira-backed demo week. The hourly scan
+  reads the labels without changing them.
 - *Save a change in its sidebar, or apply a re-slot,* when the change comes from Jira: writes the planned start and
   end (and, from the sidebar, the items field) into that work item, as the person who clicked, with their edit
   permission.
-- *Apply a re-slot:* adds a comment to each moved work item that mentions the person who applied it, when that person
-  may comment there (the board reports any comment Jira did not add or confirm). The comment is an
-  internal note in Jira Service Management projects, and an ordinary comment in other project types.
-- *Create CAB pack:* creates one work item labelled `last-path-cab-pack`, linked to the changes involved. It mentions
-  the person who asked for it.
+- *Apply a re-slot* adds the label `last-path-moved` as the person applying. Where they may comment, the app names
+  that person, records their confirmation of **Owners agreed** on the board and mentions the assignee and reporter
+  (except that person) to request re-approval if needed. The board reports unconfirmed labels and comments.
+- *Workflow comments* are optional and start off outside the demo. The app posts and updates one comment on a
+  change with the risk, services, times, related changes and a link to the board. It stores a recovery token on
+  the comment. Both kinds of comment are internal notes in Jira Service Management and ordinary comments elsewhere.
+- *Create CAB pack* creates one work item labelled `last-path-cab-pack` and mentions the person who asked for it.
+  Links are limited to unrestricted changes in the destination project.
 - *Every tracked change:* Last Path keeps the work item property `last-path` up to date. It holds the planned window,
   configuration items, verdict and affected services. Jira indexes it for JQL search.
 
@@ -83,9 +105,12 @@ shown only as described below.
 - **Reset demo to its starting state** puts back the demo map, the demo times and the demo changes, and untracks any
   other change (removing its `last-path` property). Comments, links and CAB packs created in the meantime stay in
   Jira.
-- **Remove demo…** clears the map, the windows, the schedule and the stored verdicts, and asks Jira to remove the
-  `last-path` property from tracked work items. You choose whether it also deletes the demo work items, with your own
-  delete permission.
+- **Remove demo…** restores the saved team setup and removes demo changes from the schedule. You choose whether
+  it also deletes the demo work items, with your own delete permission. If you keep them, Last Path removes the
+  40-minute duration label from the two recorded SSO reboots with your edit permission. Other labels stay.
+  The CAB destination stays in place.
+- **Edit in Last Path instead** stops hourly Assets reads and removes the saved connection settings. The map keeps the item
+  aliases and dependencies until you change it.
 - After you uninstall, Atlassian deletes Forge-hosted app data according to its hosted storage lifecycle.
 - What Last Path wrote into Jira stays in Jira until you remove it, because it is ordinary Jira data: comments, issue
   properties, demo work items and CAB packs.

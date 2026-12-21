@@ -15,6 +15,7 @@ const J = {
   log: [],
 };
 globalThis.__jira = J;
+export const getAppContext = () => ({ environmentAri: { environmentId: 'offline-env' } });
 
 J.createIssue = (project, summary, labels = [], description = null) => {
   const id = String(J.nextId++);
@@ -82,6 +83,7 @@ function handle(who, path, options = {}) {
   const body = options.body ? JSON.parse(options.body) : null;
   let m;
 
+  if (p === '/rest/api/3/serverInfo') return resp(200, { baseUrl: 'https://example.atlassian.net' });
   if (p === '/rest/api/3/field') return resp(200, J.fields || [{ id: 'labels', name: 'Labels' }]);
   if (p === '/rest/api/3/issuetype') return resp(200, J.types || [{ id: '3', name: 'Task' }]);
 
@@ -132,7 +134,10 @@ function handle(who, path, options = {}) {
     return resp(201, { issues, errors: [] });
   }
   if (p === '/rest/api/3/issue' && method === 'POST') {
-    const i = J.createIssue(body.fields.project.key, body.fields.summary, body.fields.labels || [], body.fields.description || null);
+    const key = body.fields.project.key || Object.values(J.projects).find((pr) => String(pr.id) === body.fields.project.id)?.key;
+    if (!key) return err(400, 'Unknown project');
+    const i = J.createIssue(key, body.fields.summary, body.fields.labels || [], body.fields.description || null);
+    i.fields.issuetype = body.fields.issuetype;
     return resp(201, { id: i.id, key: i.key });
   }
   if (p === '/rest/api/3/issue/bulkfetch' && method === 'POST') {
@@ -173,6 +178,17 @@ function handle(who, path, options = {}) {
     }
     return search(who, body);
   }
+  if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)\/comment\/(\d+)$/)) && method === 'PUT') {
+    const issue = find(m[1]);
+    if (!issue?.comments[m[2] - 1]) return err(404, 'no comment');
+    issue.comments[m[2] - 1] = body;
+    return resp(200, { id: m[2] });
+  }
+  if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)\/comment$/)) && method === 'GET') {
+    const issue = find(m[1]);
+    if (!issue) return err(404, 'no issue');
+    return resp(200, { total: issue.comments.length, comments: issue.comments.map((c, i) => ({ ...c, id: String(i + 1) })) });
+  }
   if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)\/comment$/)) && method === 'POST') {
     const issue = find(decodeURIComponent(m[1]));
     if (!issue) return err(404, 'no issue');
@@ -202,14 +218,19 @@ function handle(who, path, options = {}) {
     }
     if (method === 'PUT') {
       if (!perms(who, issue.project).has('EDIT_ISSUES')) return err(403, 'Cannot edit this issue');
-      const absent = Object.keys(body.fields).find((f) => issue.blocked?.includes(f));
+      const absent = [...Object.keys(body.fields || {}), ...Object.keys(body.update || {})].find((f) => issue.blocked?.includes(f));
       if (absent) return resp(400, { errors: { [absent]: 'Field cannot be set. It is not on the appropriate screen.' } });
-      for (const [id, value] of Object.entries(body.fields)) {
+      for (const [id, value] of Object.entries(body.fields || {})) {
         if (issue.ignoreField === id) continue;
         const option = (v) => issue.editFields?.[id]?.allowedValues?.find((o) => o.id === v?.id) || v;
         if (id === 'labels') issue.labels = value;
         issue.fields[id] = Array.isArray(value) ? value.map(option) : option(value);
       }
+      for (const { add, remove } of body.update?.labels || []) {
+        if (add && !issue.labels.includes(add) && issue.ignoreField !== 'labels') issue.labels.push(add);
+        if (remove && issue.ignoreField !== 'labels') issue.labels = issue.labels.filter((label) => label !== remove);
+      }
+      if (url.searchParams.get('returnIssue') === 'true') return resp(200, issueData(issue, ['labels']));
       return resp(204, null);
     }
     return resp(200, issueData(issue, (url.searchParams.get('fields') || 'summary,labels').split(','),

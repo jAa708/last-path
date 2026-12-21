@@ -50,30 +50,39 @@ const GROUPS = [
   pair('g-hr-app', 'HR portal servers', 'hr-app-1', 'hr-app-2'),
 ];
 
-const svc = (id, name, users, costPerHour, groups, extra = []) => ({ id, name, users, costPerHour, structure: { all: [...groups.map((g) => `grp:${g}`), ...extra] } });
+const svc = (id, name, users, costPerHour, offHoursCostPerHour, groups, extra = []) => ({
+  id, name, users, costPerHour, offHoursCostPerHour, structure: { all: [...groups.map((g) => `grp:${g}`), ...extra] },
+});
 
+// Illustrative hourly rates. Customers can still place and pay for
+// orders overnight, while most payroll and HR work can wait until morning.
 const SERVICES = [
-  svc('payroll', 'Payroll', 2400, 18000, ['g-core', 'g-fw', 'g-dns', 'g-ad', 'g-pay-app', 'g-pay-db']),
-  svc('login', 'Customer login (SSO)', 85000, 42000, ['g-core', 'g-lb', 'g-dns', 'g-ad', 'g-sso']),
-  svc('store', 'Online store', 120000, 65000, ['g-isp', 'g-core', 'g-fw', 'g-lb', 'g-dns', 'g-web', 'g-cache', 'g-store-db']),
-  svc('payments', 'Payments API', 40000, 50000, ['g-isp', 'g-core', 'g-fw', 'g-lb', 'g-pay-api', 'g-store-db']),
-  svc('email', 'Email', 3100, 9000, ['g-isp', 'g-core', 'g-fw', 'g-dns', 'g-ad', 'g-mx', 'g-mail']),
-  svc('warehouse', 'Warehouse scanning', 600, 26000, ['g-core', 'g-dns', 'g-wifi', 'g-wms-app', 'g-wms-db']),
-  svc('reporting', 'Reporting', 300, 1500, ['g-core'], ['ci:dwh-1', 'ci:san-b']),
-  svc('hr', 'HR portal', 3100, 3000, ['g-core', 'g-lb', 'g-dns', 'g-sso', 'g-hr-app']),
+  svc('payroll', 'Payroll', 2400, 18000, 4000, ['g-core', 'g-fw', 'g-dns', 'g-ad', 'g-pay-app', 'g-pay-db']),
+  svc('login', 'Customer login (SSO)', 85000, 42000, 30000, ['g-core', 'g-lb', 'g-dns', 'g-ad', 'g-sso']),
+  svc('store', 'Online store', 120000, 65000, 45000, ['g-isp', 'g-core', 'g-fw', 'g-lb', 'g-dns', 'g-web', 'g-cache', 'g-store-db']),
+  svc('payments', 'Payments API', 40000, 50000, 36000, ['g-isp', 'g-core', 'g-fw', 'g-lb', 'g-pay-api', 'g-store-db']),
+  svc('email', 'Email', 3100, 9000, 3000, ['g-isp', 'g-core', 'g-fw', 'g-dns', 'g-ad', 'g-mx', 'g-mail']),
+  svc('warehouse', 'Warehouse scanning', 600, 26000, 18000, ['g-core', 'g-dns', 'g-wifi', 'g-wms-app', 'g-wms-db']),
+  svc('reporting', 'Reporting', 300, 1500, 600, ['g-core'], ['ci:dwh-1', 'ci:san-b']),
+  svc('hr', 'HR portal', 3100, 3000, 600, ['g-core', 'g-lb', 'g-dns', 'g-sso', 'g-hr-app']),
 ];
 
 function topology() {
   return JSON.parse(JSON.stringify({ cis: CIS, groups: GROUPS, services: SERVICES }));
 }
 
-// Changes relative to Saturday 00:00 (local time of the person who loads the demo). [summary, cis, startHour, durationMin, day]
+// Changes relative to Saturday 00:00 (site time). [summary, cis, startHour, durationMin, day, downtimeMin?]
 // day: 0 = Saturday, 1 = Sunday, 3 = Tuesday, 5 = Thursday.
+// Leave the last half hour of Saturday's window for the default rollback. The
+// declared 40 minutes only replace the booking after an exact slot is set.
+const SATURDAY_END = 6;
+const SSO_ROLLBACK_MIN = 30;
+const SSO_BOOKING_MIN = SATURDAY_END * 60 - SSO_ROLLBACK_MIN;
 const CHANGES = [
   ['Patch pay-db-2 (database security update)', ['pay-db-2'], 1, 120, 0],
   ['Firmware upgrade on storage array SAN-A', ['san-a'], 1.5, 60, 0],
-  ['Reboot sso-1 after OS patching', ['sso-1'], 2, 40, 0],
-  ['Patch sso-2 operating system', ['sso-2'], 2 + 20 / 60, 40, 0],
+  ['Reboot sso-1 after OS patching', ['sso-1'], 0, SSO_BOOKING_MIN, 0, 40],
+  ['Reboot sso-2 after OS patching', ['sso-2'], 0, SSO_BOOKING_MIN, 0, 40],
   ['Kernel patch on web-1', ['web-1'], 4, 60, 0],
   ['Kernel patch on web-2', ['web-2'], 4, 60, 0],
   ['Kernel patch on web-3', ['web-3'], 4 + 10 / 60, 50, 0],
@@ -103,15 +112,19 @@ const CHANGES = [
 const utcLocalAt = (saturdayMs) => (day, hour) => saturdayMs + day * 24 * HOUR + Math.round(hour * 60) * MIN;
 
 function changes(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
-  return CHANGES.map(([summary, cis, startHour, durMin, day], i) => {
+  return CHANGES.map(([summary, cis, startHour, durMin, day, downtimeMin], i) => {
     const start = localAt(day, startHour);
-    return { ref: `D${String(i + 1).padStart(2, '0')}`, summary, cis, start, end: start + durMin * MIN };
+    const end = downtimeMin ? localAt(day, startHour + durMin / 60) : start + durMin * MIN;
+    // These two bookings prefer exact times on Saturday over moving a
+    // whole booking to Sunday. This preference is separate from the label.
+    return { ref: `D${String(i + 1).padStart(2, '0')}`, summary, cis, start, end,
+      ...(downtimeMin ? { downtimeMin, preferExact: true } : {}) };
   });
 }
 
 function windows(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
   return [
-    { id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: localAt(0, 0), end: localAt(0, 6) },
+    { id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: localAt(0, 0), end: localAt(0, SATURDAY_END) },
     { id: 'w-sun', name: 'Sunday night window', type: 'maintenance', start: localAt(1, 0), end: localAt(1, 6) },
     { id: 'w-tue', name: 'Tuesday evening window', type: 'maintenance', start: localAt(3, 22), end: localAt(4, 2) },
     { id: 'w-thu', name: 'Thursday evening window', type: 'maintenance', start: localAt(5, 22), end: localAt(6, 2) },
@@ -119,4 +132,4 @@ function windows(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
   ];
 }
 
-module.exports = { topology, changes, windows, CIS, GROUPS, SERVICES };
+module.exports = { topology, changes, windows, CIS, GROUPS, SERVICES, SSO_ROLLBACK_MIN };

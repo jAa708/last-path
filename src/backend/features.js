@@ -2,8 +2,10 @@
 // MCP) and the CAB pack. Same rules as service.js: setup is admin-only, names only for what the viewer can see, and
 // the what-if tools refresh stale source data but never save the hypothetical work.
 import { prepareMapRefresh, refreshIfDue } from './source.js';
+import { mapDiff } from './assetsMap.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolveScope } from './scope.js';
+import { configuredCab } from './cabSettings.js';
 import { fmt, range, safeZone, zoneLabel, parseTime, plural } from './time.js';
 export { parseWhen } from './time.js';
 import { defaultRules, materialize, schedulingWindows } from './windows.js';
@@ -11,9 +13,11 @@ import * as demo from '../engine/demo.js';
 import * as extras from '../engine/extras.js';
 import * as store from './store.js';
 import * as jira from './jira.js';
-import { isPinned, isRolling, searchPinnedMessage } from './fields.js';
+import { basis, batchName, caseDowntimeText, checkBatch, readWork } from './work.js';
+import { displayWork } from './demoState.js';
+import { ciMatcher, isPinned, searchPinnedMessage } from './fields.js';
 import {
-  loadAll, keepDemoFresh, visibility, display, asEngineChanges, requireAdmin, syncQuietly, board, setupView, currentVerdict, completedAt, outageCount, lastPathText, namedList, zoneEstablished, refreshPins, scheduleWarning, rollingMessage, boundedText,
+  pricing, loadAll, keepDemoFresh, visibility, display, asEngineChanges, requireAdmin, syncQuietly, board, setupView, currentVerdict, completedAt, outageCount, lastPathText, namedList, phaseItems, zoneEstablished, refreshPins, scheduleWarning, rollingMessage, boundedText, compareMapVerdicts,
 } from './service.js';
 
 const MIN = 60 * 1000;
@@ -75,7 +79,7 @@ export async function mapHealth() {
 export const TINY_SAMPLE = [
   '# Click Preview to see how Last Path reads a map. Replacing the demo map is optional.',
   'type,id,name,extra',
-  'service,checkout,Checkout,users=5000;costPerHour=20000',
+  'service,checkout,Checkout,users=5000;costPerHour=20000;offHoursCostPerHour=15000',
   'ci,lb-1,Load balancer 1,dc=DC1',
   'ci,lb-2,Load balancer 2,dc=DC2',
   'ci,app-1,Checkout app 1,dc=DC1',
@@ -132,12 +136,29 @@ const fingerprint = (text) => createHash('sha256').update(String(text ?? ''), 'u
 const mapFingerprint = (text, settings) => fingerprint(JSON.stringify([settings?.topologyVersion || 0, text]));
 const orphanFingerprint = (orphans) => fingerprint(JSON.stringify(orphans));
 
-export async function importPreview(text) {
+export async function importPreview(text, topologyVersion) {
   await requireAdmin();
-  const result = extras.importMap(String(text ?? ''));
-  const prepared = result.ok ? await prepareMapRefresh(result.topology) : null;
+  return previewMap(String(text ?? ''), { topologyVersion });
+}
+
+// All sources use one parser, one read of the original map and schedule,
+// and the same stale-preview and orphan checks. Assets is always read on
+// the server. An admin payload cannot supply the graph for that source.
+export async function previewMap(text, { assets, topologyVersion, deadline } = {}) {
+  const result = extras.importMap(assets?.topology || text);
+  if (assets) {
+    result.format = 'assets';
+    result.suggestions = [];
+    result.report.warnings.unshift(...assets.warnings);
+  }
+  const prepared = result.ok ? await prepareMapRefresh(result.topology, deadline) : null;
+  if (prepared && topologyVersion !== undefined && topologyVersion !== (prepared.settings.topologyVersion || 0)) {
+    throw new Error('The service map changed. Reload Last Path setup before editing it.');
+  }
+  const diff = prepared ? mapDiff(prepared.currentTopology, result.topology, !!assets) : null;
+  const verdicts = prepared ? await compareMapVerdicts(prepared, result.topology, deadline) : null;
   const orphans = prepared ? orphansFor(result.topology, prepared.changes) : [];
-  return { ...result, orphans: orphans.length, previewHash: mapFingerprint(text, prepared?.settings) + orphanFingerprint(orphans) };
+  return { ...result, diff, verdicts, orphans: orphans.length, previewHash: mapFingerprint(text, prepared?.settings) + orphanFingerprint(orphans) };
 }
 
 function validatedMap(input) {
@@ -149,14 +170,19 @@ function validatedMap(input) {
 export async function importApply(text, acceptIds, force, browserTz, previewHash) {
   const deadline = Date.now() + 20_000;
   await requireAdmin();
+  return replaceMap(String(text ?? ''), { acceptIds, force, browserTz, previewHash, deadline });
+}
+
+export async function replaceMap(text, { acceptIds, force, browserTz, previewHash, deadline, assets, scheduled }) {
   // The resolver always supplies a hash (empty when missing). Direct backend
   // callers without a preview can still validate and import in a single step.
-  const stale = 'The service map or its text changed, or the preview is missing. Click Preview again.';
+  const stale = assets ? 'The Assets map changed or its preview is missing. Click Preview again.'
+    : 'The service map or its text changed, or the preview is missing. Click Preview again.';
   if (previewHash !== undefined && (typeof previewHash !== 'string' || !/^[a-f0-9]{64}$/.test(previewHash)
     || !previewHash.startsWith(mapFingerprint(text, await store.getSettings())))) {
     throw new Error(stale);
   }
-  const result = validatedMap(String(text ?? ''));
+  const result = validatedMap(assets?.topology || text);
   const accept = new Set(acceptIds || []);
   let topology = result.topology;
   let rewired = 0;
@@ -171,21 +197,35 @@ export async function importApply(text, acceptIds, force, browserTz, previewHash
   setupView(topology, {}, [], []); // Fail before saving if setup cannot display the map.
   // Keep network reads outside the writer. Check the resulting snapshot
   // under the lock before using its orphan list or publishing its rows.
-  const prepared = await prepareMapRefresh(topology, deadline - 10_000);
+  const prepared = await prepareMapRefresh(topology, deadline - (assets ? 3000 : 10_000));
   const saved = await store.withWriter(async () => {
     const [settings, windows, revision] = await Promise.all([store.getSettings(), store.getWindows(), store.getRevision()]);
+    if (settings.mapSource === 'assets' && !assets) throw new Error('Edit the map in Assets and click Read again, or choose “Edit in Last Path instead”.');
+    if (assets && Date.now() + 1500 >= deadline) throw new Error('The Assets read timed out. Narrow the service query or try again.');
+    if (scheduled && (settings.mapSource !== 'assets' || settings.topologyVersion !== scheduled.topologyVersion)) throw new Error(stale);
     if (previewHash !== undefined && !previewHash.startsWith(mapFingerprint(text, settings))) throw new Error(stale);
     if (revision !== prepared.revision || settings.syncGeneration !== prepared.syncGeneration) {
       throw new Error('The schedule changed while checking the map. Click Preview again.');
     }
     const orphans = orphansFor(topology, prepared.changes);
-    if (orphans.length && (force !== true || (previewHash !== undefined && !previewHash.endsWith(orphanFingerprint(orphans))))) {
-      throw new Error(`${orphans.length} tracked change${orphans.length === 1 ? ' now takes' : 's now take'} down items outside this map. Preview again to review them.`);
+    // An existing gap must not freeze every future refresh. An automatic
+    // read must never extend that gap, even by one item on the same row.
+    let unconfirmed = orphans.length;
+    if (scheduled && orphans.length) {
+      const previous = new Map(orphansFor(prepared.currentTopology, prepared.currentChanges));
+      unconfirmed = orphans.filter(([id, items]) => items.some((ci) => !previous.get(id)?.includes(ci))).length;
+    } else if (force === true && (previewHash === undefined || previewHash.endsWith(orphanFingerprint(orphans)))) {
+      unconfirmed = 0;
+    }
+    if (unconfirmed) {
+      throw new Error(`${unconfirmed} tracked change${unconfirmed === 1 ? ' now takes' : 's now take'} down items outside this map. Preview again to review them.`);
     }
     // Preserve explicit UTC too, including sites created before the tzSet flag.
     const established = zoneEstablished(settings, windows);
     const tz = safeZone(established ? settings.tz : browserTz);
-    const next = { ...settings, tz, tzSet: true, mapSource: 'import', topologyVersion: (settings.topologyVersion || 0) + 1 };
+    const next = { ...settings, tz, tzSet: true, mapSource: assets ? 'assets' : 'import', topologyVersion: (settings.topologyVersion || 0) + 1 };
+    if (assets) next.assets = { config: assets.config, schemaName: assets.schemaName, readAt: Date.now(), error: '' };
+    else delete next.assets;
     delete next.sourceCursor;
     if (prepared.settings.source.lastSync) next.source = { ...settings.source, lastSync: prepared.settings.source.lastSync };
     let initialWindows;
@@ -200,7 +240,9 @@ export async function importApply(text, acceptIds, force, browserTz, previewHash
     if (settings.seeded) {
       const backup = await store.teamSetup();
       const team = backup.settings;
-      importedTeam = { ...team, mapSource: 'import', tz: team?.tzSet || team?.mapSource || team?.windowRules ? team.tz : tz, tzSet: true };
+      importedTeam = { ...team, mapSource: next.mapSource, tz: team?.tzSet || team?.mapSource || team?.windowRules ? team.tz : tz, tzSet: true };
+      if (assets) importedTeam.assets = next.assets;
+      else delete importedTeam.assets;
       importedTeam.windowRules ??= defaultRules();
       importedTeam.freezes ??= [];
     }
@@ -209,7 +251,7 @@ export async function importApply(text, acceptIds, force, browserTz, previewHash
     } else await store.commitMap(topology, next, initialWindows, importedTeam);
     return { cis: topology.cis.length, groups: topology.groups.length, services: topology.services.length, orphans: orphans.length, rewired, windowsAdded: !windows.length && !!initialWindows?.length };
   });
-  await syncQuietly(undefined, { deadline });
+  if (!scheduled) await syncQuietly(undefined, { deadline });
   return saved;
 }
 
@@ -238,7 +280,7 @@ async function whatIfLines(state, candidate, label) {
   const tz = safeZone(settings.tz);
   const others = changes.filter((c) => c.id !== candidate.key);
   const checkWindow = candidate.key === 'WHAT-IF';
-  const r = extras.whatIf({ rollingBudgetMs: 1200, topology, changes: asEngineChanges(others), candidate, bufferMin: settings.bufferMin,
+  const r = extras.whatIf({ ...pricing(settings), rollingBudgetMs: 1200, topology, changes: asEngineChanges(others), candidate, bufferMin: settings.bufferMin,
     now: Date.now(), includeExisting: checkWindow });
   if (r.error) return { error: `${r.error} Nothing was saved.` };
   const lines = [];
@@ -261,12 +303,29 @@ async function whatIfLines(state, candidate, label) {
   if (vis.failed) lines.push('Jira could not confirm visibility. Partner work items are unnamed.');
   const byId = new Map(others.map((c) => [c.id, c]));
   const keyOf = (id) => vis.failed ? 'an unnamed change' : (byId.has(id) && display(byId.get(id), vis).key) || 'a work item you cannot see';
+  const detailsFor = (ids, includeCandidate) => {
+    const info = [];
+    const bookings = [];
+    for (const id of new Set(ids)) {
+      const ch = byId.get(id);
+      if (!ch || !vis.map[id]) continue;
+      const { labelWarning } = displayWork(ch);
+      const mode = [batchName(ch), labelWarning].filter(Boolean).join(' · ');
+      if (mode) info.push(`${keyOf(id)} · ${mode}${labelWarning ? '' : '.'}`);
+      if (ch.downtimeMin) bookings.push({ row: ch, key: keyOf(id) });
+    }
+    if (includeCandidate && candidate.downtimeMin) bookings.push({ row: candidate, key: label });
+    const hint = caseDowntimeText(bookings);
+    if (hint) info.push(hint);
+    return info;
+  };
   function explain(event, outage) {
+    const info = detailsFor((event.alternatives || [event.with]).flat(), true);
     const verdict = (outage ? 'Outage' : 'No redundancy left') + (event.rollingFallback ? ' · ' + rollingMessage(event) : '');
     const existing = event.already ? ' The existing schedule already has this risk then.' +
       (checkWindow && outage ? ' Use the existing change lists in point 3 for its cause.' : '') : '';
     if (event.conservative) {
-      lines.push(`${verdict} · ${range(event.start, event.end, tz)}. ${subject} may contribute to the risk for ${event.services.join(', ')}. The cause search was limited.${existing}`);
+      lines.push(`${verdict} · ${range(event.start, event.end, tz)}. ${subject} may contribute to the risk for ${event.services.join(', ')}. The cause search was limited.${existing}`, ...info);
       return;
     }
     const sets = event.alternatives?.length ? event.alternatives : [event.with];
@@ -280,15 +339,16 @@ async function whatIfLines(state, candidate, label) {
     const minutes = [...new Set(roll.map((c) => c.bufferMin ?? settings.bufferMin))];
     // Only the actual item choices belong in the phase description.
     // Object keys are internal Jira IDs and may include restricted work.
-    const down = [...new Set(Object.values(event.choices || {}))];
-    const phase = !outage && down.length ? ` Rolling phase with ${down.join(' and ')} down.` : '';
+    const down = [...new Set(Object.values(event.choices || {}).flat())];
+    const phase = !outage && down.length ? ` Rolling phase with ${down.length > 5 ? phaseItems(down) : down.join(' and ')} down.` : '';
     const when = range(event.start, event.end, tz) + (minutes.length ? ` (incl. ${minutes.join('/')}-min rollback)` : '');
     const effect = outage ? 'cuts every working path for' : 'leaves no spare for';
     const limited = event.alternativesComplete === false ? ' Other combinations may also be sufficient.' : '';
     const exact = sets.map((set) => [subject, ...set.map(keyOf)].join(' + ')).join(' or ');
-    lines.push(`${verdict} · ${when}.${phase} Together ${partners}, ${label} ${effect} ${event.services.join(', ')}${common}. Hypothetical combination · ${exact}.${limited}${existing}`);
+    lines.push(`${verdict} · ${when}.${phase} Together ${partners}, ${label} ${effect} ${event.services.join(', ')}${common}. Hypothetical combination · ${exact}.${limited}${existing}`, ...info);
   }
   r.collisions.forEach((event) => explain(event, true));
+  if (r.costAtRisk != null) lines.push(`New joint downtime · about ${money(r.costAtRisk)} at risk${basis(r)}, from illustrative service rates.`);
   r.exposures.forEach((event) => explain(event, false));
   const existing = [];
   for (const event of r.existingOutages || []) {
@@ -307,6 +367,7 @@ async function whatIfLines(state, candidate, label) {
         existing.push(`Existing outage · ${service.name} · ${causes || 'cause not established'} · ${range(start, end, tz)}.${limited}`);
       }
     }
+    if (event.type !== 'alone') existing.push(...detailsFor(event.changes, false));
   }
   return { lines, planned, notes, warning, existing, services: r.servicesTouched };
 }
@@ -320,9 +381,9 @@ async function readState() {
 }
 
 export const checkWindowText = async (input) => boundedText(await checkWindow(input));
-async function checkWindow({ cis, start, durationMinutes, rolling = false }) {
+async function checkWindow({ cis, start, durationMinutes, rolling, batchSize }) {
   if (typeof rolling === 'string' && /^(true|false)$/i.test(rolling.trim())) rolling = rolling.trim().toLowerCase() === 'true';
-  if (typeof rolling !== 'boolean') return 'Set rolling to true for one item at a time or false for all items together. Nothing was saved.';
+  if (rolling !== undefined && typeof rolling !== 'boolean') return 'Set rolling to true for one item at a time or false for all items together. Nothing was saved.';
   const dur = durationMinutes === undefined ? 60 : Number(durationMinutes);
   if (!Number.isFinite(dur) || dur < 5 || dur > 10080 || Array.isArray(durationMinutes)) {
     return 'Duration must be at least 5 minutes and at most 10,080 minutes. Nothing was saved.';
@@ -332,7 +393,13 @@ async function checkWindow({ cis, start, durationMinutes, rolling = false }) {
   if (!(topology.services || []).length) return 'Last Path has no service map yet. A Jira administrator can load the demo or import a map in Jira settings > Marketplace apps > Last Path setup.';
   const tz = safeZone(settings.tz);
   const known = new Set((topology.cis || []).map((c) => c.id));
-  const list = String(cis || '').split(/[,;\s]+/).filter(Boolean);
+  // An Assets item id can be a multi-word label. Use the same longest
+  // match as Jira text fields, including aliases and unresolved tokens.
+  const parsedItems = [];
+  ciMatcher(topology).parse(cis, { ciField: { kind: 'text' } }, (hit, raw) => parsedItems.push(hit || raw));
+  const list = [...new Set(parsedItems)];
+  const mode = checkBatch(batchSize, rolling, list.length);
+  if (mode.error) return mode.error;
   if (!list.some((x) => known.has(x))) {
     return `Not checked. I need at least one configuration item from the service map (for example ${[...known].slice(0, 4).join(', ')}).${list.length ? ' Unknown items include ' + list.join(', ') + '.' : ''}`;
   }
@@ -340,9 +407,9 @@ async function checkWindow({ cis, start, durationMinutes, rolling = false }) {
   const t = parsed.ms;
   if (!Number.isFinite(t)) return invalidStart(start, parsed, tz);
   const end = t + dur * MIN;
-  const r = await whatIfLines(state, { key: 'WHAT-IF', cis: list, start: t, end, rolling }, 'this work');
+  const r = await whatIfLines(state, { key: 'WHAT-IF', cis: list, start: t, end, ...mode }, 'this work');
   if (r.error) return r.error;
-  const head = `What-if · ${rolling ? 'Rolling (one item at a time) · ' : ''}${list.join(', ')} down ${range(t, end, tz)} (${tz}), plus a ${settings.bufferMin}-minute rollback buffer. Services affected — ${r.services.join(', ') || 'none identified'}.`;
+  const head = `What-if · ${mode.batchText ? mode.batchText + ' · ' : ''}${list.join(', ')} down ${range(t, end, tz)} (${tz}), plus a ${settings.bufferMin}-minute rollback buffer. Services affected — ${r.services.join(', ') || 'none identified'}.`;
   return [...(r.warning ? [r.warning] : []), head, 'Keep all four points. Quote each full change list exactly, including every + and each alternative.',
     '1. Window fit', ...placeNotes(t, end, schedulingWindows(state, t), tz, settings.bufferMin),
     '2. Collisions and loss of redundancy with this work', ...r.lines,
@@ -362,20 +429,21 @@ async function whatIfMove({ issueKey, newStart }) {
   catch (e) { return [403, 404].includes(e.status) ? notFound : 'Jira could not confirm visibility. Try again later.'; }
   const ch = changes.find((c) => c.id === basics.id);
   if (!ch) return notFound;
-  const rolling = ch.origin === 'jira' && basics.labelsKnown ? isRolling(basics.labels) : !!ch.rolling;
+  const work = displayWork(ch, basics.labelsKnown ? readWork(ch, basics.labels) : ch);
   const searchPinned = ch.searchPinned;
   const pinnedNote = searchPinned ? `${basics.key} · ${searchPinnedMessage}. ` : basics.labelsKnown && isPinned(basics.labels) ? `${basics.key} is pinned: the re-slot will not move it. ` : '';
   const parsed = parseTime(newStart, settings);
   const t = parsed.ms;
   if (!Number.isFinite(t)) return invalidStart(newStart, parsed, tz);
   const end = t + (ch.end - ch.start);
-  const r = await whatIfLines(state, { key: ch.id, cis: ch.cis, rolling, start: t, end, bufferMin: ch.bufferMin }, basics.key);
+  const r = await whatIfLines(state, { key: ch.id, cis: ch.cis, ...work, pinned: !!pinnedNote, start: t, end, bufferMin: ch.bufferMin }, basics.key);
   if (r.error) return r.error;
   const notes = placeNotes(t, end, schedulingWindows(state, t), tz, ch.bufferMin ?? settings.bufferMin);
   if (ch.start <= Date.now()) notes.unshift(`${basics.key} has already started, so it cannot be moved.`);
   if (r.warning) notes.unshift(r.warning);
+  if (work.labelWarning) notes.unshift(work.labelWarning);
   if (pinnedNote) notes.unshift(pinnedNote.trim());
-  return [`What-if · ${basics.key}${rolling ? ' · Rolling (one item at a time) ·' : ''} moved from ${range(ch.start, ch.end, tz)} to ${range(t, end, tz)} (${tz}), plus a ${ch.bufferMin ?? settings.bufferMin}-minute rollback buffer.`, ...notes, ...r.lines, 'Nothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.'].join('\n');
+  return [`What-if · ${basics.key}${batchName(work) ? ' · ' + batchName(work) + ' ·' : ''} moved from ${range(ch.start, ch.end, tz)} to ${range(t, end, tz)} (${tz}), plus a ${ch.bufferMin ?? settings.bufferMin}-minute rollback buffer.`, ...notes, ...r.lines, 'Nothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.'].join('\n');
 }
 
 // ---------------------------------------------------------------- CAB pack
@@ -398,7 +466,7 @@ function cabTitle(scope, b) {
 
 function cabDocument(b, chosen, scope, accountId, names) {
   const t = chosen ? chosen.totals : b.totals;
-  const summary = `A plain change calendar shows ${plural(t.naive, 'overlap warning')} between changes on the same service. Last Path finds ${outageCount(t)} with ${money(t.costAtRisk)} at risk (estimated, from the map's cost per hour), ${plural(t.exposures, 'case')} with no redundancy left and ${plural(t.alone, 'planned outage')}.`;
+  const summary = `A plain change calendar shows ${plural(t.naive, 'overlap warning')} between changes on the same service. Last Path finds ${outageCount(t)} with ${money(t.costAtRisk)} at risk ${t.costBasis ? '(estimated, ' + t.costBasis + ', from illustrative service rates)' : "(estimated, from the map's cost per hour)"}, ${plural(t.exposures, 'case')} with no redundancy left and ${plural(t.alone, 'planned outage')}.`;
   const panelType = (b.warning || t.collisions || t.exposures || t.unchecked || t.alone) ? 'warning' : 'info';
   const intro = [
     { type: 'panel', attrs: { panelType }, content: [para(summary)] },
@@ -414,8 +482,9 @@ function cabDocument(b, chosen, scope, accountId, names) {
   if (b.factsFailed) intro.push(para('The facts scan failed. Retry it on the board before approval.'));
   const footer = para(...(accountId ? ['Requested by ', jira.mention(accountId), ' with Last Path.'] : ['Created with Last Path.']));
   const partial = new Set(b.changes.filter((c) => c.unknownCis.length).map((c) => c.id));
-  const rolling = new Set(b.changes.filter((c) => c.rolling).map((c) => c.id));
-  const name = (x) => names.has(x.id) ? names.get(x.id).text + (rolling.has(x.id) ? ' · Rolling (one item at a time)' : '') +
+  const rows = new Map(b.changes.map((c) => [c.id, c]));
+  const modeFor = (id) => names.has(id) && rows.has(id) ? batchName(rows.get(id)) : '';
+  const name = (x) => names.has(x.id) ? names.get(x.id).text + (modeFor(x.id) ? ' · ' + modeFor(x.id) : '') +
     (partial.has(x.id) ? ' (unmapped items not checked)' : '') : 'a restricted change';
   // The same event may have several sufficient sets. Resolve each
   // member via cabNames, including every placeholder for restricted work.
@@ -425,7 +494,15 @@ function cabDocument(b, chosen, scope, accountId, names) {
     const byKey = new Map(event.changes.filter((c) => c.key).map((c) => [c.key, c]));
     const keyFor = (key) => names.get(byKey.get(key)?.id)?.key || 'a restricted change';
     const combinations = event.alternatives.map((set) => set.map(keyFor).join(' + ')).join(' or ');
-    return combinations + (event.changes.some((c) => rolling.has(c.id)) ? ' · Rolling (one item at a time)' : '');
+    return [combinations, ...event.changes.filter((c) => modeFor(c.id))
+      .map((c) => names.get(c.id).key + ' · ' + modeFor(c.id))].join(' · ');
+  };
+  // Rebuild the hint with the CAB audience's names. An administrator
+  // creating the pack may see more Jira details than the eventual reader.
+  const when = (event) => {
+    const hint = caseDowntimeText(event.changes.filter((c) => names.has(c.id) && c.downtimeMin)
+      .map((c) => ({ row: rows.get(c.id), key: names.get(c.id).key })));
+    return hint ? `${event.when} ${hint}` : event.when;
   };
   const services = (event) => event.services.map((s) => `${s.name} (${s.minutes} min)`)
     .join(event.rollingAlternatives ? ' or ' : ', ') + (event.rollingFallback ? ' · ' + rollingMessage(event) : '');
@@ -469,7 +546,7 @@ function cabDocument(b, chosen, scope, accountId, names) {
       if (w.collisions.length) {
         content.push(heading('Outages to resolve', 3),
           table(['Changes', 'Services down', 'When', 'Items down together', 'At risk'], w.collisions,
-            (c) => [work(c), services(c), c.when, c.rollingCuts || c.lastPath.join(', '), money(c.costAtRisk)], max));
+            (c) => [work(c), services(c), when(c), c.rollingCuts || c.lastPath.join(', '), money(c.costAtRisk) + basis(c)], max));
         const runs = w.collisions.slice(0, max).flatMap((c) => c.runUps || []);
         if (runs.length) {
           const details = runs.flatMap((r) => r.services.map(runUp)).join('. ');
@@ -480,17 +557,20 @@ function cabDocument(b, chosen, scope, accountId, names) {
       }
       if (w.exposures.length) content.push(heading('No redundancy left', 3),
         table(['Changes', 'Services with no spare', 'When', w.exposures.some((e) => e.phaseText) ? 'Critical items by phase' : 'Everything depends on'], w.exposures,
-          (e) => [work(e), services(e), e.when, e.phaseText || e.singlePoints.join(', ')], max));
+          (e) => [work(e), services(e), when(e), e.phaseText || e.singlePoints.join(', ')], max));
       if (w.alone.length) content.push(heading('Planned outages (approve as downtime)', 3),
         table(['Change', 'Services down', 'When'], w.alone, (e) => [work(e), services(e), e.when], max));
       if (w.coveredCollisions.length) content.push(heading('Joint risks during planned downtime (already counted)', 3),
-        table(['Changes', 'Services down', 'When'], w.coveredCollisions, (e) => [work(e), services(e), e.when], max));
+        table(['Changes', 'Services down', 'When'], w.coveredCollisions, (e) => [work(e), services(e), when(e)], max));
+      const invalid = w.visibleIds.filter((id) => names.has(id) && rows.get(id)?.labelWarning);
+      if (invalid.length) content.push(para(bounded(invalid.map((id) =>
+        `${names.get(id).key} · ${rows.get(id).labelWarning}`).join(' '))));
       const notes = w.lastPaths.filter((p) => !seenNotes.has(p));
       for (const p of notes) seenNotes.add(p);
       if (notes.length) content.push(heading('On its last path', 3),
         table(['Change', 'Service', 'New single points of failure', 'When (rollback included)'], notes,
           (p) => [name(p) + (p.safe && !b.warning ? ' · Safe' : ''), namedList(p.services, p.moreServices),
-            (p.whileDown ? `With ${namedList([p.whileDown])} down · ` : '') + namedList(p.items, p.moreItems),
+            (p.whileDown ? `With ${phaseItems(p.whileDown)} down · ` : '') + namedList(p.items, p.moreItems),
             range(p.from, p.to, b.tz)], max, 'in individual work items'),
         para(b.warning ? 'Check the schedule warning before approval. During each change on its own, failure of any listed item takes the service down.'
           : (notes.every((p) => p.safe) ? 'These changes are safe as scheduled' : 'Check each verdict separately. Only changes marked Safe are safe as scheduled') +
@@ -535,6 +615,8 @@ async function cabNames(scope, projectKey, deadline, changes) {
   // Information-only findings do not create additional Jira links.
   const linkable = new Set(ids);
   for (const w of scope) for (const p of w.lastPaths) if (p.id && shareable.has(p.id)) ids.add(p.id);
+  const warned = new Set(changes.filter((c) => c.labelWarning).map((c) => c.id));
+  for (const w of scope) for (const id of w.visibleIds) if (warned.has(id) && shareable.has(id)) ids.add(id);
   const map = await jira.visibleIssues([...ids], { asUserIdentity: false, deadline });
   const names = new Map();
   for (const id of ids) {
@@ -546,8 +628,8 @@ async function cabNames(scope, projectKey, deadline, changes) {
   return { names, linkable };
 }
 
-async function createPack(projectKey, title, adf, deadline, accountId) {
-  const types = await jira.issueTypeCandidates(projectKey, { cab: true, deadline });
+async function createPack(projectKey, title, adf, deadline, accountId, configured) {
+  const types = configured ? [configured.type] : await jira.issueTypeCandidates(projectKey, { cab: true, deadline });
   const claim = `cabpack:${accountId || 'anon'}`;
   if (!(await store.claimCabPack(claim))) {
     throw new Error('A CAB pack was just created or is being created. Check Jira before trying again in a minute.');
@@ -572,7 +654,7 @@ async function createPack(projectKey, title, adf, deadline, accountId) {
       }
       try {
         waitingForResponse = true;
-        const issue = await jira.createIssueAdf(projectKey, type.id, title, adf, deadline);
+        const issue = await jira.createIssueAdf(projectKey, type.id, title, adf, deadline, configured?.projectId);
         return { issue, issueType, typeWarnings };
       } catch (e) {
         // Jira may already have committed the POST, even when a gateway replied.
@@ -583,6 +665,7 @@ async function createPack(projectKey, title, adf, deadline, accountId) {
         typeWarnings.push(`${issueType} — ${e.message}`);
       }
     }
+    if (configured) throw new Error(typeWarnings.join(' '));
     throw new Error(`No issue type in ${projectKey} can take this CAB pack. ${typeWarnings.join(' ')}`);
   } catch (e) {
     // A transport failure may hide a successful POST. Keep the claim in that case.
@@ -658,15 +741,21 @@ export async function cabPack({ accountId }, windowName, { deferLinks = false } 
   if (b.visibilityFailed) throw new Error('Jira could not confirm visibility. Try creating the CAB pack again later.');
   const chosen = resolveScope(b.windows, windowName);
   const scope = chosen ? [chosen] : b.windows;
-  // An empty window still supports a no-changes report. For nonempty
-  // windows only an in-scope project can receive the pack, even when the
-  // requester lacks Browse or Create on every project in that window.
+  // Automatic selection still requires a visible in-scope change. An
+  // explicit site destination may be a central CAB project, in which case
+  // other projects' changes remain anonymous and are never linked.
   const idsInWindow = chosen?.totals.changes ? new Set(chosen.visibleIds) : null;
   const candidates = idsInWindow ? b.changes.filter((c) => idsInWindow.has(c.id)) : b.changes;
-  const { projectKey, linkPermission } = await destination(candidates, deadline);
+  const configured = await configuredCab(deadline);
+  if (configured && !candidates.length) throw new Error('You need a visible tracked change to create the CAB pack.');
+  const { projectKey, linkPermission } = configured || await destination(candidates, deadline);
   const { names, linkable } = await cabNames(scope, projectKey, deadline, b.changes);
   const { adf, shortened } = cabDocument(b, chosen, scope, accountId, names);
-  const { issue, issueType, typeWarnings } = await createPack(projectKey, cabTitle(scope, b), adf, deadline, accountId);
+  const { issue, issueType, typeWarnings } = await createPack(projectKey, cabTitle(scope, b), adf, deadline, accountId, configured)
+    .catch((e) => {
+      if (!configured) throw e;
+      throw new Error(`CAB pack in ${projectKey} (${configured.type.name}). ${e.message}`);
+    });
   const links = [...names.keys()].filter((id) => linkable.has(id));
   const total = links.length;
   const result = {

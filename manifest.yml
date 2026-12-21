@@ -1,4 +1,12 @@
 modules:
+  trigger:
+    - key: last-path-change-check
+      function: change-check
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
   scheduledTrigger:
     - key: last-path-hourly
       function: hourly-sync
@@ -60,7 +68,7 @@ modules:
         causes separated by "or". Never combine alternatives. Never suggest moving a pinned change.
         "On its last path" is information only. The change alone keeps the service up but creates a new
         single point of failure. Never treat this note as an amber verdict or propose moving work because of it.
-        Rolling work takes down one listed item at a time. Quote any warning about checking all items down
+        Rolling work takes down at most the stated batch at once. Quote the batch, rate basis and any warning about checking all items down
         and keep different worst cases separate. Repeat warnings about an incomplete Jira search or unmapped items
         before giving verdicts or proposing moves. Do not confirm a plan from a shortened response.
         A change is pinned by the last-path-pinned Jira label or
@@ -73,7 +81,7 @@ modules:
         - To explain one work item, call explain-change with its key (for example KAN-12).
         - To check whether some work would be safe before anyone schedules it ("can we patch san-b on Saturday at
           01:30 for an hour?"), call check-window with the configuration items, the start and the duration.
-          Pass rolling as true if the work takes down one item at a time. Otherwise omit it.
+          Use batchSize for a count or percent (2 or "25%"), or rolling=true for one at a time. Omit both for all together.
           Always return all four points in order, even when the answer is none: (1) whether it fits the window
           including rollback and freezes, (2) collisions with this work and loss of redundancy, (3) outages the
           schedule already has, with their exact change lists, (4) planned outage from this work alone and any last-path notes as information only.
@@ -83,7 +91,8 @@ modules:
           example "Saturday 01:30"); do not turn them into calendar dates yourself, because the demo week may differ.
         - When asked to find a safe time, try a few starts inside the maintenance windows with these tools and
           suggest the first one that is safe and inside a window.
-        - To fix collisions, call propose-reslot and present each proposed move with its reason. Do NOT apply anything
+        - To fix collisions, call propose-reslot and present each proposal with its reason.
+          Say "Set an exact time" for work narrowed inside its booking. Declared downtime alone does not reduce risk. Do NOT apply anything
           yet. Ask the user to confirm explicitly. Only after the user clearly says yes, call apply-reslot with the plan
           id from propose-reslot. If the user names moves, pass only those exact work item keys in moveIds.
           Pass "all" in moveIds only when the user confirms the whole plan. Never omit moveIds or leave it blank.
@@ -131,7 +140,7 @@ modules:
       name: Check a maintenance window
       function: act-check
       actionVerb: GET
-      description: Checks simultaneous or rolling work without saving. Return all four points including none. Keep window fit, collisions, existing outages with their exact change lists, and planned outage separate.
+      description: Checks simultaneous or rolling work in batches without saving. Return all four points including none. Keep window fit, collisions, existing outages with their exact change lists, and planned outage separate.
       inputs:
         configurationItems:
           title: Configuration items
@@ -147,7 +156,12 @@ modules:
           title: Rolling work
           type: boolean
           required: false
-          description: True for one item at a time. Defaults to false, all items together.
+          description: True for one item at a time. Omit both inputs for all items together.
+        batchSize:
+          title: Maximum items down at once
+          type: string
+          required: false
+          description: Positive item count or percentage rounded up, for example 2 or 25%. Omit rolling when using this input.
         durationMinutes:
           title: Duration in minutes
           type: number
@@ -216,6 +230,8 @@ modules:
         - check-window
         - what-if-move
   function:
+    - key: change-check
+      handler: index.changeCheck
     - key: hourly-sync
       handler: index.hourlySync
     - key: ui
@@ -252,6 +268,11 @@ permissions:
     - read:jira-work
     - write:jira-work
     - storage:app
+    - read:servicedesk-request
+    - read:cmdb-object:jira
+    - read:cmdb-schema:jira
+    - read:cmdb-type:jira
+    - read:cmdb-attribute:jira
 app:
   runtime:
     name: nodejs26.x
