@@ -49,7 +49,7 @@ check('property has no partner keys (with)', sanA.props['last-path'] && !('with'
 check('startIso has no milliseconds', sanA.props['last-path'] && /T\d\d:\d\d:\d\dZ$/.test(sanA.props['last-path'].startIso), sanA.props['last-path'] && sanA.props['last-path'].startIso);
 check('verdict stored apart (vrd:)', KV.has(`vrd:${sanA.id}`) && !('verdict' in KV.get(`chg:${sanA.id}`)), KV.get(`chg:${sanA.id}`));
 r = await feat.issueStatus(sanA.id);
-check('sidebar lozenge reads the stored verdict', r.status && r.status.value.label === 'Outage risk', r);
+check('sidebar lozenge reads the stored verdict', r.status && r.status.value.label === 'Outage', r);
 
 // ---------------------------------------------------------------- 2. a stale sync never undoes an edit (F1)
 const stale = await svc.loadAll();
@@ -157,7 +157,7 @@ r = await svc.apply(ctx('alice'), plan.id);
 check('a fresh plan applies', r.applied.length === plan.moves.length, r);
 b = await svc.board({ persist: true });
 check('after applying there is no outage', b.totals.collisions === 0, b.totals);
-const moved = J.issues.get(plan.moves[0].id);
+const moved = [...J.issues.values()].find((it) => it.key === plan.moves[0].key);
 check('the moved work item got a comment', moved.comments.length === 1, moved.comments.length);
 
 // Comments never name a confidential change, even when the person applying can see it.
@@ -203,7 +203,7 @@ await svc.saveChange({ issueId: own.id, issueKey: own.key }, { date: satDate(), 
 const dropped = demoIssue('Patch DNS server dns-1');
 await svc.removeChange({ issueId: dropped.id, issueKey: dropped.key });
 J.user = 'admin';
-r = await svc.resetDemo();
+r = await svc.resetDemo({ confirmDrops: 1 });
 check('reset tracks every demo change again', KV.has(`chg:${dropped.id}`) && r.changeCount === 25, { has: KV.has(`chg:${dropped.id}`), n: r.changeCount });
 check('reset removes the property from your own change', !('last-path' in own.props), own.props);
 J.user = 'alice';
@@ -218,7 +218,7 @@ reset();
 J.user = 'admin';
 await svc.seed({ projectKey: 'OPS', tz: 'UTC' });
 r = await tryIt(() => feat.importApply(feat.TINY_SAMPLE, [], false));
-check('import refuses while tracked changes use unknown items', r.error && /Replace anyway/.test(r.error), r);
+check('import refuses while tracked changes use unknown items', r.error && /^\d+ tracked changes now take down items outside this map\. Preview again to review them\.$/.test(r.error), r);
 r = await feat.importApply(feat.TINY_SAMPLE, ['g-app', 'app'], true);
 check('import with force replaces the map', r.services === 1, r);
 r = await tryIt(() => svc.seed({ projectKey: 'OPS', tz: 'UTC' }));
@@ -253,18 +253,19 @@ check('check-window says when a start is in a freeze', /freeze/i.test(r), r);
 r = await idx.actCheckWindow({ configurationItems: 'san-b', start: 'Saturday 04:00', durationMinutes: 60 }, { principal: { accountId: 'alice' } });
 check('check-window says when work fits a window', /fits inside the Saturday night window/.test(r), r);
 
-// ---------------------------------------------------------------- 10. failures and limits (round 2, «fallos» lens)
+// ---------------------------------------------------------------- 10. failures and limits (round 2, failures lens)
 // A failed transaction leaves nothing half-applied, and the plan can be applied once storage works again.
 reset();
 J.user = 'admin';
 await svc.seed({ projectKey: 'OPS', tz: 'UTC' });
 J.user = 'alice';
 plan = await svc.propose(ctx('alice'));
-const startsBefore = plan.moves.map((m) => KV.get(`chg:${m.id}`).start);
+const storedMoves = KV.get(`plan:${plan.id}`).moves;
+const startsBefore = storedMoves.map((m) => KV.get(`chg:${m.id}`).start);
 globalThis.__kvsTransactFails = true;
 r = await tryIt(() => svc.apply(ctx('alice'), plan.id));
 globalThis.__kvsTransactFails = false;
-check('a failed save moves nothing', r.error && plan.moves.every((m, i) => KV.get(`chg:${m.id}`).start === startsBefore[i]), r);
+check('a failed save moves nothing', r.error && storedMoves.every((m, i) => KV.get(`chg:${m.id}`).start === startsBefore[i]), r);
 r = await tryIt(() => svc.apply(ctx('alice'), plan.id));
 check('the same plan applies once storage works again', r.applied && r.applied.length === plan.moves.length, r);
 check('the applied plan is gone', !KV.has(`plan:${plan.id}`));
@@ -353,10 +354,14 @@ r = await feat.importPreview(chain.join('\n'));
 check('a map that multiplies when resolved is refused', r.ok === false && /item references/.test(JSON.stringify(r.report.errors)), r.report && r.report.errors);
 
 // A lock past its own expiry does not block.
-KV.set('seed-lock', { at: Date.now() - 3600e3, until: Date.now() - 60000 });
-await svc.removeDemo({ deleteIssues: false });
+// This busy schedule can require multiple bounded removal calls. Finish them before testing a new seed.
+let removal = await svc.removeDemo({ deleteIssues: false });
+for (let n = 0; n < 4 && !removal.done; n += 1) removal = await svc.removeDemo({ deleteIssues: false });
+check('resumable removal completes before the expired lock check', removal.done && !removal.remaining, removal);
+KV.set('schedule-writer', { at: Date.now() - 3600e3, until: Date.now() - 60000 });
 r = await tryIt(() => svc.seed({ projectKey: 'OPS', tz: 'UTC' }));
 check('an expired lock does not block loading the demo', r.count === 25, r);
 
 console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail ? 1 : 0);
+export { pass, fail };
+if (import.meta.main && fail) process.exitCode = 1;

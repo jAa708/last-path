@@ -1,72 +1,95 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, DynamicTable, EmptyState, Heading, Inline, Link, LinkButton, LoadingButton, Lozenge, SectionMessage,
-  Spinner, Stack, Strong, Text, xcss,
+  Box, Button, Code, DynamicTable, EmptyState, Heading, Icon, Inline, LinkButton, LoadingButton, Lozenge,
+  SectionMessage, SectionMessageAction, Stack, Text, xcss,
 } from '@forge/react';
-import { call, appLinks, money, SETUP_PATH } from './api';
-import { Diagrams, Timeline, useRovo, AskCabPrep } from './parts';
+import { call, appLinks, goTo, money, plural, verdictOf, MODULES, SETUP_PATH } from './api';
+import { Changes, Diagrams, Failure, Item, Loading, Rich, StatusIcon, Timeline, useRovo, AskCabPrep } from './parts';
 
-const card = xcss({ padding: 'space.200', borderColor: 'color.border', borderWidth: 'border.width', borderStyle: 'solid', borderRadius: 'radius.medium' });
-const stat = xcss({ padding: 'space.150', borderColor: 'color.border', borderWidth: 'border.width', borderStyle: 'solid', borderRadius: 'radius.medium', minWidth: '150px' });
-
-const STATUS = {
-  red: { text: 'Outage', appearance: 'removed' },
-  planned: { text: 'Planned outage', appearance: 'default' },
-  amber: { text: 'No redundancy left', appearance: 'moved' },
-  green: { text: 'Safe', appearance: 'success' },
+// ---------------------------------------------------------------- styles
+const edge = (color) => xcss({
+  padding: 'space.200', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised',
+  boxShadow: 'elevation.shadow.raised', borderLeftStyle: 'solid', borderLeftWidth: '4px', borderLeftColor: color,
+});
+const CARD = {
+  red: edge('color.border.danger'), amber: edge('color.border.warning'), planned: edge('color.border.discovery'),
+  plain: xcss({ padding: 'space.200', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' }),
 };
+const tile = (color, sunken) => xcss({
+  paddingBlock: 'space.150', paddingInline: 'space.200', minWidth: '150px', borderRadius: 'radius.large',
+  backgroundColor: sunken ? 'elevation.surface.sunken' : 'elevation.surface.raised',
+  ...(sunken ? {} : { boxShadow: 'elevation.shadow.raised' }),
+  borderLeftStyle: 'solid', borderLeftWidth: '4px', borderLeftColor: color,
+});
+const TILE = {
+  calendar: tile('color.border', true), red: tile('color.border.danger'), amber: tile('color.border.warning'),
+  planned: tile('color.border.discovery'), green: tile('color.border.success'), unchecked: tile('color.border.bold'),
+};
+const prose = xcss({ maxWidth: '980px' });
+const SYNC_PASSES = 5; // continue the Jira mirror at most this many times per load, a few seconds apart
+const RANK = { red: 0, amber: 1, planned: 2, unchecked: 3, green: 4, done: 5 };
 
-const Item = ({ c }) => (c.key ? <Link href={`/browse/${c.key}`}>{c.key}</Link> : <Text>restricted</Text>);
-
-function Changes({ list }) {
+// ---------------------------------------------------------------- pieces
+function Stat({ value, label, tone }) {
   return (
-    <Inline space="space.100" shouldWrap>
-      {list.map((c, i) => (
-        <Inline key={`${c.key}-${i}`} space="space.050" alignBlock="center">
-          {i > 0 ? <Text>+</Text> : null}
-          <Item c={c} />
-          <Text>{c.summary}</Text>
-        </Inline>
-      ))}
-    </Inline>
-  );
-}
-
-function Stat({ value, label, appearance }) {
-  return (
-    <Box xcss={stat}>
+    <Box xcss={TILE[tone]}>
       <Stack space="space.050">
-        <Heading size="large">{String(value)}</Heading>
-        {appearance ? <Lozenge appearance={appearance}>{label}</Lozenge> : <Text>{label}</Text>}
+        <Heading size="large" as="div">{String(value)}</Heading>
+        <Text size="small" color="color.text.subtle">{label}</Text>
       </Stack>
     </Box>
   );
 }
 
-function Collision({ ev, rovo }) {
+const Small = ({ children }) => <Text size="small" color="color.text.subtle">{children}</Text>;
+
+function CardTitle({ status, title, when }) {
   return (
-    <Box xcss={card}>
-      <Stack space="space.100">
+    <Stack space="space.050">
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <StatusIcon status={status} />
+        <Text size="large" weight="bold">{title}</Text>
+      </Inline>
+      {when ? <Text color="color.text.subtle">{when}</Text> : null}
+    </Stack>
+  );
+}
+
+const serviceNames = (ev, sep) => ev.services.map((s) => s.name).join(sep);
+const goesDown = (ev) => `${serviceNames(ev, ' + ')} ${ev.services.length > 1 ? 'go' : 'goes'} down`;
+const alternativesText = (list) => list.map((a) => a.join(' + ')).join(', or ');
+const DiagramsNote = ({ n }) => (n ? <Small>{`${plural(n, 'more service diagram')} did not fit here; open the work items for the full picture.`}</Small> : null);
+
+function Collision({ ev, rovo }) {
+  const perService = ev.services.filter((s) => s.alternatives && s.alternatives.length > 1);
+  const unproven = ev.services.filter((s) => s.alternativesComplete === false && !(s.alternatives && s.alternatives.length));
+  // “Each change is safe on its own” only when every member was fully checked and none is a planned outage alone.
+  const lead = ev.someMemberAlone || ev.allMembersChecked !== true
+    ? 'Together these changes cut every working path: '
+    : 'Each change is safe on its own. Together they cut every working path: ';
+  return (
+    <Box xcss={CARD.red}>
+      <Stack space="space.150">
+        <CardTitle status="red" title={ev.coveredByPlanned ? `During planned downtime: ${goesDown(ev)}` : goesDown(ev)} when={ev.when} />
+        {ev.coveredByPlanned ? <Small>A single change already takes this service down at this time (a planned outage); these changes would also take it down together. The minutes and cost are counted once, under the planned outage.</Small> : null}
         <Inline space="space.100" alignBlock="center" shouldWrap>
-          <Lozenge appearance="removed" isBold>Outage</Lozenge>
-          <Text><Strong>{`${ev.services.map((s) => s.name).join(' + ')} goes down`}</Strong></Text>
-          <Text>{ev.when}</Text>
+          <Text>{ev.services.map((s) => `${s.name}: ${s.minutes} min, ${s.users.toLocaleString('en-US')} users`).join(' · ')}</Text>
+          {ev.coveredByPlanned ? <Lozenge appearance="new">counted under the planned outage</Lozenge> : <Lozenge appearance="removed">{`about ${money(ev.costAtRisk)} at risk`}</Lozenge>}
         </Inline>
         <Changes list={ev.changes} />
-        <Text>
-          {ev.someMemberAlone ? 'Together these changes cut every working path: ' : 'Each change is safe on its own. Together they cut every working path: '}
-          <Strong>{ev.lastPath.join(' and ')}</Strong>{' are down at the same time.'}
-        </Text>
-        {!ev.calendarFlags ? <Text>A change calendar does not warn about this one: the changes do not overlap in planned time, only within the rollback buffer.</Text> : null}
-        {ev.services.filter((s) => s.alternatives && s.alternatives.length > 1).map((s) => <Text key={`alt-${s.id}`}>{`For ${s.name}, any of these is enough: ${s.alternatives.map((a) => a.join(' + ')).join(' · ')}.`}</Text>)}
-        {!ev.services.some((s) => s.alternatives && s.alternatives.length) && ev.alternatives.length > 1 ? <Text>{`Any of these combinations is enough: ${ev.alternatives.map((a) => a.join(' + ')).join(' · ')}.`}</Text> : null}
-        {ev.alternativesComplete === false ? <Text>Other combinations of these changes may also be enough.</Text> : null}
-        <Text>
-          {ev.services.map((s) => `${s.name}: ${s.minutes} min, ${s.users.toLocaleString('en-US')} users`).join(' · ')} · about <Strong>{money(ev.costAtRisk)}</Strong> at risk
-        </Text>
-        {ev.runUps && ev.runUps.length ? <Text>{`Just before and after the outage: ${ev.runUps.map((r) => `${r.changes.join(' + ')} leave ${r.services.map((s) => `${s.name} with no spare for ${s.minutes} min`).join(', ')}`).join('; ')}.`}</Text> : null}
+        {ev.lastPath && ev.lastPath.length
+          ? <Rich>{lead}<Text as="strong">{ev.lastPath.join(' and ')}</Text>{' are down at the same time.'}</Rich>
+          : <Text>These changes are active while the service is down; Last Path did not prove which combination is enough.</Text>}
+        {unproven.length ? <Small>{`For ${unproven.map((s) => s.name).join(', ')}, some of these changes may contribute; not every combination was proven in the time available.`}</Small> : null}
+        {ev.allMembersChecked === false ? <Small>Some of these changes also take down items outside the service map; those parts are not checked.</Small> : null}
         <Diagrams list={ev.diagrams} />
-        <Inline><AskCabPrep enabled={rovo} text="Ask CAB Prep about this" prompt={`Explain why ${ev.changes.map((c) => c.key || 'a restricted change').join(' + ')} take ${ev.services.map((s) => s.name).join(', ')} down ${ev.when}, and what we can do about it.`} /></Inline>
+        <DiagramsNote n={ev.diagramsOmitted} />
+        {perService.map((s) => <Small key={`alt-${s.id}`}>{`For ${s.name}, any one of these is enough: ${alternativesText(s.alternatives)}.`}</Small>)}
+        {!ev.services.some((s) => s.alternatives && s.alternatives.length) && ev.alternatives && ev.alternatives.length > 1 ? <Small>{`Any one of these is enough: ${alternativesText(ev.alternatives)}.`}</Small> : null}
+        {ev.alternativesComplete === false ? <Small>Other combinations of these changes may also be enough.</Small> : null}
+        {ev.runUps && ev.runUps.length ? <Small>{`Just before and after the outage: ${ev.runUps.map((r) => `${r.changes.join(' + ')} leave ${r.services.map((s) => `${s.name} with no spare for ${s.minutes} min`).join(', ')}`).join('; ')}.`}</Small> : null}
+        {(ev.plannedOverlap === undefined ? !ev.calendarFlags : ev.plannedOverlap === false) ? <Small>A plain overlap check misses this one: the changes do not overlap in planned time, only within the rollback buffer.</Small> : null}
+        <Inline><AskCabPrep enabled={rovo} text="Ask CAB Prep about this" prompt={`Explain why ${ev.changes.map((c) => c.key || 'a restricted change').join(' + ')} take ${serviceNames(ev, ', ')} down ${ev.when}, and what we can do about it.`} /></Inline>
       </Stack>
     </Box>
   );
@@ -74,215 +97,494 @@ function Collision({ ev, rovo }) {
 
 function Exposure({ ev }) {
   return (
-    <Box xcss={card}>
-      <Stack space="space.100">
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          <Lozenge appearance="moved" isBold>No redundancy left</Lozenge>
-          <Text><Strong>{ev.services.map((s) => s.name).join(', ')}</Strong></Text>
-          <Text>{ev.when}</Text>
-        </Inline>
+    <Box xcss={CARD.amber}>
+      <Stack space="space.150">
+        <CardTitle status="amber" title={`No redundancy left · ${serviceNames(ev, ', ')}`} when={ev.when} />
         <Changes list={ev.changes} />
         <Text>{`Still up, but with no spare: everything now depends on ${ev.singlePoints.join(', ')}. One more failure in this window is an outage.`}</Text>
         <Diagrams list={ev.diagrams} />
+        <DiagramsNote n={ev.diagramsOmitted} />
+        <Small>A single change that uses a group&apos;s own spare is normal maintenance and stays Safe; only combinations are flagged.</Small>
       </Stack>
     </Box>
   );
 }
 
 function Planned({ ev }) {
-  const c = ev.changes[0];
+  const c = ev.changes[0] || {};
   return (
-    <Box xcss={card}>
-      <Inline space="space.100" alignBlock="center" shouldWrap>
-        <Lozenge appearance="default">Planned outage</Lozenge>
-        <Item c={c} />
-        <Text>{`${c.summary} takes ${ev.services.map((s) => s.name).join(', ')} down on its own (${ev.when}). Approve it as downtime.`}</Text>
-      </Inline>
+    <Box xcss={CARD.planned}>
+      <Stack space="space.100">
+        <CardTitle status="planned" title={`Planned outage · ${serviceNames(ev, ', ')}`} when={ev.when} />
+        {c.key
+          ? <Rich><Item c={c} />{` ${c.summary || ''} takes ${serviceNames(ev, ', ')} down on its own. Approve it as downtime.`}</Rich>
+          : <Text>{`${c.summary || 'A change you cannot see'} takes ${serviceNames(ev, ', ')} down on its own. Approve it as downtime.`}</Text>}
+      </Stack>
     </Box>
   );
 }
 
-function Plan({ plan, onApply, onDiscard, applying }) {
+function Delta({ label, from, to, good }) {
+  return (
+    <Inline space="space.075" alignBlock="center">
+      <Text size="small" color="color.text.subtle">{label}</Text>
+      <Lozenge appearance={good ? 'removed' : 'default'}>{String(from)}</Lozenge>
+      <Icon glyph="arrow-right" label="to" size="small" />
+      <Lozenge appearance={good ? 'success' : 'default'}>{String(to)}</Lozenge>
+    </Inline>
+  );
+}
+
+function PlanNotes({ plan }) {
+  const hasMoves = plan.moves && plan.moves.length > 0;
+  return (
+    <Stack space="space.050">
+      {plan.newExposures && plan.newExposures.length ? <Text>{`After the moves, ${plan.newExposures.map((e) => `${e.changes.join(' + ')} leave ${e.services.join(', ')} with no spare`).join('; ')} (still up).${plan.newExposuresOmitted ? ` And ${plural(plan.newExposuresOmitted, 'more case')} with no redundancy left.` : ''}`}</Text> : null}
+      {plan.truncated ? <Text>{hasMoves ? 'The search stopped at its time limit on this busy schedule. Apply these moves, then plan again to continue.' : 'The search stopped at its time limit on this busy schedule. Try again later, or move some changes by hand first.'}</Text> : null}
+      {plan.searchLimited ? <Text>{`${plural(plan.untried || 0, 'case')} could not be fully searched (too many candidate slots)${hasMoves ? '; plan again after applying to keep going' : ''}.`}</Text> : null}
+      {plan.unsolved ? <Text>{`${plural(plan.unsolved, 'outage')} ${plan.unsolved === 1 ? 'has' : 'have'} no allowed move inside the maintenance windows; ${plan.unsolved === 1 ? 'it needs' : 'they need'} a decision at the CAB.`}</Text> : null}
+      {plan.unsolvedExposures ? <Text>{`${plural(plan.unsolvedExposures, 'case')} with no redundancy left could not be fixed by a move.`}</Text> : null}
+      {plan.lockedCount ? <Small>{`${plural(plan.lockedCount, 'upcoming change')} ${plan.lockedCount === 1 ? 'counts' : 'count'} in the analysis but cannot be moved by you (hidden from you, or read-only).`}</Small> : null}
+    </Stack>
+  );
+}
+
+function Purpose({ m }) {
+  if (m.partial) return <Lozenge appearance="moved">Partial improvement</Lozenge>;
+  return m.kind === 'redundancy' ? <Lozenge appearance="inprogress">Restores redundancy</Lozenge> : <Lozenge appearance="success">Removes an outage</Lozenge>;
+}
+
+function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) {
   if (!plan.moves.length) {
+    const actions = [
+      <SectionMessageAction key="again" onClick={onReplan}>Plan again</SectionMessageAction>,
+      <SectionMessageAction key="dismiss" onClick={onDiscard}>Dismiss</SectionMessageAction>,
+    ];
+    const limited = plan.truncated || plan.searchLimited;
     return (
-      <SectionMessage appearance="information" title="No re-slot found">
-        <Text>{`${plan.before && plan.before.collisions ? 'No move inside the allowed maintenance windows (and outside freezes) removes these outages without creating another.' : 'No move inside the allowed maintenance windows (and outside freezes) restores this redundancy without creating an outage.'} Changes that have already started, and work items you cannot see, are never moved.${plan.truncated ? ' The search stopped at its time limit before trying every slot; try again later or move some changes first.' : ''}${plan.searchLimited ? ` ${plan.untried} case(s) were not fully searched.` : ''}`}</Text>
+      <SectionMessage appearance="information" title={limited ? 'No move found within the search limits' : 'No re-slot found'} actions={actions}>
+        <Stack space="space.050">
+          {!limited ? <Text>{plan.before && plan.before.collisions
+            ? 'No move inside the allowed maintenance windows (and outside freezes) removes these outages without creating another.'
+            : 'No move inside the allowed maintenance windows (and outside freezes) restores this redundancy without creating an outage.'}</Text> : null}
+          <Text>Changes that have already started, start within 30 minutes, or that you cannot see or edit are never moved.</Text>
+          <PlanNotes plan={plan} />
+        </Stack>
       </SectionMessage>
     );
   }
   const rows = plan.moves.map((m) => ({
     key: m.id,
     cells: [
-      { key: 'why', content: m.kind === 'redundancy' ? <Lozenge appearance="moved">Restores redundancy</Lozenge> : <Lozenge appearance="removed">Removes an outage</Lozenge> },
-      { key: 'k', content: <Item c={m} /> },
-      { key: 's', content: <Text>{m.summary}</Text> },
-      { key: 'f', content: <Text>{m.fromLabel}</Text> },
-      { key: 't', content: <Text><Strong>{m.toLabel}</Strong></Text> },
+      { key: 'why', content: <Purpose m={m} /> },
+      { key: 'k', content: <Rich><Item c={m} /></Rich> },
+      { key: 's', content: <Stack space="space.025"><Text>{m.summary}</Text>{m.reason ? <Small>{m.reason}</Small> : null}</Stack> },
+      { key: 'f', content: <Text as="strike" color="color.text.subtle">{m.fromLabel}</Text> },
+      { key: 't', content: <Text weight="bold">{m.toLabel}</Text> },
       { key: 'w', content: <Text>{m.window}</Text> },
     ],
   }));
+  const n = plan.moves.length;
+  const head = [['Purpose', 14], ['Change', 8], ['Summary', 26], ['From', 18], ['To', 18], ['Window', 16]].map(([h, w]) => ({ key: h, content: h, width: w }));
   return (
-    <Box xcss={card}>
-      <Stack space="space.150">
-        <Heading size="small">{`Proposed re-slot: ${plan.moves.length} move(s)`}</Heading>
-        <Text>
-          {`Outages ${plan.before.collisions} → ${plan.after.collisions} · money at risk ${money(plan.before.costAtRisk)} → ${money(plan.after.costAtRisk)} · no redundancy left ${plan.before.exposures} → ${plan.after.exposures}. Every move stays inside a maintenance window and outside freezes. Times ${plan.zone}.`}
-        </Text>
-        {plan.newExposures.length ? (
-          <Text>{`After the moves, ${plan.newExposures.map((e) => `${e.changes.join(' + ')} leave ${e.services.join(', ')} with no spare`).join('; ')} (still up).`}</Text>
-        ) : null}
-        {plan.truncated ? <Text>The search stopped at its time limit on this busy schedule. Apply these moves, then plan again to continue.</Text> : null}
-        {plan.searchLimited ? <Text>{`${plan.untried} case(s) were not fully searched (too many candidate slots); plan again after applying to keep going.`}</Text> : null}
-        {plan.unsolved ? <Text>{`${plan.unsolved} outage(s) have no allowed move inside the maintenance windows; they need a decision at the CAB.`}</Text> : null}
-        <DynamicTable head={{ cells: ['Purpose', 'Change', 'Summary', 'From', 'To', 'Window'].map((h) => ({ key: h, content: h })) }} rows={rows} />
-        <Inline space="space.100">
-          <LoadingButton appearance="primary" isLoading={applying} onClick={onApply}>Apply all moves</LoadingButton>
-          <Button appearance="subtle" onClick={onDiscard}>Discard</Button>
+    <Box xcss={CARD.plain}>
+      <Stack space="space.200">
+        <Inline space="space.100" alignBlock="center">
+          <Icon glyph="calendar" color="color.icon.brand" label="" />
+          <Heading size="small">{`Proposed re-slot: ${plural(n, 'move')}`}</Heading>
         </Inline>
-        <Text>Applying updates each planned window in Last Path and adds a comment with the reason to each moved work item (an internal note in Jira Service Management projects). Only you can apply this plan, once, within an hour, and only if the schedule has not changed since.</Text>
+        <Inline space="space.300" alignBlock="center" shouldWrap>
+          <Delta label="Outages" from={plan.before.collisions} to={plan.after.collisions} good={plan.after.collisions < plan.before.collisions} />
+          <Delta label="At risk" from={money(plan.before.costAtRisk)} to={money(plan.after.costAtRisk)} good={plan.after.costAtRisk < plan.before.costAtRisk} />
+          <Delta label="No redundancy left" from={plan.before.exposures} to={plan.after.exposures} good={plan.after.exposures < plan.before.exposures} />
+        </Inline>
+        <Small>{`Every move stays inside a maintenance window and outside freezes. Times ${plan.zone}.`}</Small>
+        {boardExposures !== undefined && plan.before.exposures !== boardExposures ? <Small>{`The plan counts a period with no spare that leads straight into an outage as part of that outage, so it starts from ${plan.before.exposures} where the board shows ${boardExposures}.`}</Small> : null}
+        <PlanNotes plan={plan} />
+        <DynamicTable head={{ cells: head }} rows={rows} />
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <LoadingButton appearance="primary" isLoading={applying} onClick={onApply}>Apply all moves</LoadingButton>
+          <Button appearance="subtle" isDisabled={applying} onClick={onDiscard}>Discard</Button>
+          {applying ? <Small>{`Moving ${plural(n, 'change')} and adding a comment to each…`}</Small> : null}
+        </Inline>
+        <Small>Applying updates each planned window in Last Path and adds a comment with the reason to each moved work item (an internal note in Jira Service Management projects). Only you can apply this plan, once, within an hour, and only if the schedule has not changed since.</Small>
       </Stack>
     </Box>
   );
 }
 
+// “If the group "X" must have 2 of 2 up (not 1): consequence” → the group is in the first column, so the second
+// column keeps only the assumption and its consequence.
+const factConsequence = (f) => {
+  const at = f.sentence.indexOf('): ');
+  if (at < 0 || !f.variantK || !f.n) return f.sentence;
+  return `If ${f.variantK} of ${f.n} must be up: ${f.sentence.slice(at + 3)}`;
+};
+
+function Facts({ facts, truncated, pending, failed, onRetry }) {
+  if (!facts.length && !truncated && !pending && !failed) return null;
+  const rows = facts.map((f, i) => ({
+    key: `${f.groupId}-${f.variantK}-${i}`,
+    cells: [
+      { key: 'g', content: <Stack space="space.025"><Text weight="bold">{f.groupName || f.groupId}</Text>{f.k && f.n ? <Small>{`map says ${f.k} of ${f.n}`}</Small> : null}</Stack> },
+      { key: 's', content: <Text>{factConsequence(f)}</Text> },
+    ],
+  }));
+  return (
+    <Box xcss={CARD.plain}>
+      <Stack space="space.150">
+        <Inline space="space.100" alignBlock="center">
+          <Icon glyph="lightbulb" color="color.icon.discovery" label="" />
+          <Heading size="small">Facts to verify before the CAB</Heading>
+        </Inline>
+        <Small>These verdicts rest on the redundancy recorded in the service map. If one of these numbers is wrong, the verdicts change. They cover the whole schedule.</Small>
+        {rows.length ? <DynamicTable head={{ cells: [{ key: 'g', content: 'Group', width: 28 }, { key: 's', content: 'If the recorded redundancy is wrong' }] }} rows={rows} /> : null}
+        {pending && !failed ? <Small>Testing each redundancy group one step stricter and one step looser…</Small> : null}
+        {!pending && !failed && !rows.length && !truncated ? <Small>No single redundancy assumption changes a verdict.</Small> : null}
+        {truncated && !failed ? <Small>Facts scan partial: more groups may matter.</Small> : null}
+        {failed ? <Inline space="space.100" alignBlock="center"><Small>The facts could not be calculated.</Small><Button appearance="subtle" onClick={onRetry}>Try again</Button></Inline> : null}
+      </Stack>
+    </Box>
+  );
+}
+
+// How the tracked changes split by verdict: the tiles count findings, this line counts changes, so both add up.
+function Breakdown({ changes: all, hidden, unverified }) {
+  const changes = all.filter((c) => c.status !== 'done'); // finished work is listed in the table, not counted here
+  const finished = all.length - changes.length;
+  const count = (s) => changes.filter((c) => c.status === s).length;
+  const parts = [
+    [count('red'), 'in an outage', 'in an outage'], [count('amber'), 'with no redundancy left', 'with no redundancy left'],
+    [count('planned'), 'planned outage', 'planned outages'], [count('unchecked'), 'not checked', 'not checked'], [count('green'), 'safe', 'safe'],
+  ].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  if (hidden) parts.push(`${hidden} you cannot see`);
+  if (unverified) parts.push(`${unverified} not named`);
+  const total = changes.length + (hidden || 0) + (unverified || 0);
+  return <Small>{`${plural(total, 'upcoming change')}${parts.length ? `: ${parts.join(' · ')}` : ''}.${finished ? ` ${finished} finished ${finished === 1 ? 'change is' : 'changes are'} hidden under the table.` : ''}`}</Small>;
+}
+
+function WindowSection({ w, names, moved, rovo }) {
+  const tot = w.totals || { changes: w.changes, naive: w.naive };
+  const covered = w.coveredCollisions || [];
+  const cards = w.collisions.length + w.exposures.length + w.alone.length + covered.length;
+  const omitted = w.omitted || {};
+  const omittedCount = (omitted.collisions || 0) + (omitted.exposures || 0) + (omitted.alone || 0) + (omitted.coveredCollisions || 0);
+  const partlyUnchecked = tot.notFullyChecked !== undefined ? tot.notFullyChecked : tot.unchecked;
+  const allSafe = tot.changes > 0 && !cards && !omittedCount && (tot.safe === undefined ? !tot.unchecked : tot.safe === tot.changes);
+  return (
+    <Stack space="space.150">
+      <Inline space="space.150" alignBlock="center" shouldWrap>
+        <Heading size="medium">{w.label}</Heading>
+        <Small>{`${plural(tot.changes || 0, 'change')}  ·  ${plural(tot.naive || 0, 'calendar overlap warning')}`}</Small>
+        {tot.collisions ? <Lozenge appearance="removed">{plural(tot.collisions, 'outage')}</Lozenge> : null}
+        {tot.exposures ? <Lozenge appearance="moved">{`${tot.exposures} no redundancy left`}</Lozenge> : null}
+        {tot.alone ? <Lozenge appearance="new">{plural(tot.alone, 'planned outage')}</Lozenge> : null}
+        {tot.unchecked ? <Lozenge appearance="default">{`${tot.unchecked} not checked`}</Lozenge> : null}
+        {tot.coveredCollisions ? <Lozenge appearance="new">{`${tot.coveredCollisions} during planned downtime`}</Lozenge> : null}
+      </Inline>
+      {!tot.changes && !cards ? <Small>No upcoming changes in this window.</Small> : null}
+      {allSafe ? (
+        <Inline space="space.100" alignBlock="center"><Icon glyph="status-success" color="color.icon.success" label="Safe" /><Text>{tot.changes === 1 ? 'The change in this window is safe as scheduled.' : 'Every change in this window is safe as scheduled.'}</Text></Inline>
+      ) : null}
+      {partlyUnchecked ? <Small>{`${plural(partlyUnchecked, 'change')} in this window ${partlyUnchecked === 1 ? 'takes' : 'take'} down items outside the service map; those items are not checked.`}</Small> : null}
+      {w.timelineOmitted ? <Small>{`The timeline for this window is too large to draw here.${omittedCount ? ' The counts above are complete; the cards below are the first ones.' : ' The findings below are complete.'}`}</Small> : <Timeline t={w.timeline} names={names} highlight={moved} />}
+      {w.collisions.map((ev) => <Collision key={`${w.id}-${ev.id}`} ev={ev} rovo={rovo} />)}
+      {w.exposures.map((ev) => <Exposure key={`${w.id}-${ev.id}`} ev={ev} />)}
+      {w.alone.map((ev) => <Planned key={`${w.id}-${ev.id}`} ev={ev} />)}
+      {covered.map((ev) => <Collision key={`${w.id}-c-${ev.id}`} ev={ev} rovo={rovo} />)}
+      {omittedCount ? <Small>{`${plural(omittedCount, 'more finding')} in this window did not fit on the page (${[omitted.collisions ? plural(omitted.collisions, 'outage') : null, omitted.exposures ? `${omitted.exposures} with no redundancy left` : null, omitted.alone ? plural(omitted.alone, 'planned outage') : null, omitted.coveredCollisions ? `${omitted.coveredCollisions} during planned downtime` : null].filter(Boolean).join(', ')}). The totals above include them.`}</Small> : null}
+    </Stack>
+  );
+}
+
+function PackMessage({ pack }) {
+  const failed = Number(pack.linksFailed || 0);
+  const skipped = Number(pack.linksSkipped || 0);
+  const pending = Number(pack.linksPending || 0);
+  const actions = pack.key ? [<SectionMessageAction key="open" href={`/browse/${pack.key}`}>{`Open ${pack.key}`}</SectionMessageAction>] : undefined;
+  const lines = [];
+  lines.push(`Created ${pack.key}${pack.issueType ? ` (${pack.issueType})` : ''}${pack.windows ? ` for ${plural(pack.windows, 'maintenance window')}` : ''}, with the outages, the cases with no spare left, the planned outages and the facts to verify${pack.shortened ? ' (long tables shortened; the board has the rest)' : ''}.`);
+  if (pack.linkPermission === false) lines.push('It is not linked to the changes because you cannot link work items in that project.');
+  else if (pending) lines.push(`Linking it to ${plural(pending, 'change')}…`);
+  else if (pack.linkError) lines.push('The links to the changes could not be confirmed; check the work item.');
+  else lines.push(`Linked to ${plural(pack.links || 0, 'change')}.${failed ? ` ${plural(failed, 'link')} failed.` : ''}${skipped ? ` ${plural(skipped, 'change')} ${skipped === 1 ? 'was' : 'were'} not linked (over the limit or not available).` : ''}${pack.linksUnconfirmed ? ` ${plural(pack.linksUnconfirmed, 'link')} could not be confirmed; check the work item before linking again.` : ''}`);
+  if (pack.typeWarnings && pack.typeWarnings.length) lines.push(`Other work types were refused: ${pack.typeWarnings.join(' ')}`);
+  return (
+    <SectionMessage appearance={failed || pack.linkError ? 'warning' : 'success'} title="CAB pack created" actions={actions}>
+      <Stack space="space.050">{lines.map((l, i) => <Text key={i}>{l}</Text>)}</Stack>
+    </SectionMessage>
+  );
+}
+
+const SetupLink = ({ links, appearance, children }) => (links.setup
+  ? <LinkButton appearance={appearance} href={links.setup}>{children}</LinkButton>
+  : <Button appearance={appearance} onClick={() => goTo(MODULES.setup)}>{children}</Button>);
+
+// Jira search (JQL) mirror state, on the empty and the populated board alike.
+function SyncNote({ data, maint, syncing, onContinue }) {
+  if (maint.failed) return <Inline space="space.100" alignBlock="center" shouldWrap><Small>The follow-up work (facts and Jira search update) could not finish.</Small><Button appearance="subtle" isDisabled={syncing} onClick={onContinue}>Try again</Button></Inline>;
+  if (!data.syncPending && !data.syncFailed) return null;
+  return (
+    <Inline space="space.100" alignBlock="center" shouldWrap>
+      <Small>{data.syncFailed ? 'Jira refused part of the search (JQL) update; searches may be out of date.' : `Jira search (JQL) is still being updated${data.syncRemaining ? `: ${data.syncRemaining} left` : ''}.`}</Small>
+      <Button appearance="subtle" isDisabled={syncing} onClick={onContinue}>{syncing ? 'Syncing…' : 'Continue sync'}</Button>
+    </Inline>
+  );
+}
+
+const freezeText = (f) => (/freeze/i.test(f.name) ? `${f.name}, ${f.when}` : `Freeze: ${f.name}, ${f.when}`);
+
+// ---------------------------------------------------------------- page
 const App = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [maint, setMaint] = useState({ failed: false, stale: false });
   const [plan, setPlan] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [proposing, setProposing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [showDone, setShowDone] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [moved, setMoved] = useState([]);
   const [links, setLinks] = useState({});
   const [pack, setPack] = useState(null);
   const [packing, setPacking] = useState(false);
+  const request = useRef(0);
+  const passes = useRef({ load: 0, running: false, timer: null, queued: null });
   const rovo = useRovo();
 
+  // The board shows first; the slower work (facts, the Jira mirror, cleanup) runs after it. While the mirror still
+  // has work, it continues a few times, a few seconds apart. A late answer for an older load or another schedule
+  // revision never overwrites what is on screen.
+  const maintain = async (n, revision, pass = 1) => {
+    const p = passes.current;
+    if (n !== request.current) return;
+    if (p.running) { if (p.load !== n) p.queued = { n, revision }; return; } // a newer load runs right after
+    p.running = true; p.load = n; p.queued = null;
+    setMaint({ failed: false, stale: false });
+    try {
+      const m = await call('boardMaintenance');
+      if (n !== request.current) return;
+      if (m.revision !== revision) { setMaint({ failed: false, stale: true }); return; }
+      setData((d) => (d && d.revision === revision ? {
+        ...d,
+        ...(m.facts ? { facts: m.facts } : {}),
+        factsPending: !!m.factsPending,
+        factsTruncated: !!m.factsTruncated,
+        factsFailed: !!m.factsFailed,
+        syncPending: !!m.syncPending,
+        syncRemaining: m.syncRemaining || 0,
+        syncFailed: !!m.syncFailed,
+      } : d));
+      if (m.syncPending && pass < SYNC_PASSES) p.timer = setTimeout(() => { p.timer = null; maintain(n, revision, pass + 1); }, 3000);
+    } catch (e) {
+      if (n === request.current) setMaint({ failed: true, stale: false });
+    } finally {
+      p.running = false;
+      const q = p.queued;
+      p.queued = null;
+      if (q && q.n === request.current) maintain(q.n, q.revision);
+    }
+  };
+
   const load = async () => {
-    try { setData(await call('board')); } catch (e) { setError(e.message); }
+    const n = ++request.current;
+    if (passes.current.timer) { clearTimeout(passes.current.timer); passes.current.timer = null; }
+    setRefreshing(true);
+    try {
+      const d = await call('board');
+      if (n !== request.current) return true;
+      setData(d); setLoadError(null);
+      if (d.maintenancePending) maintain(n, d.revision);
+      return true;
+    } catch (e) {
+      if (n === request.current) setLoadError(e.message);
+      return false;
+    } finally {
+      if (n === request.current) setRefreshing(false);
+    }
   };
   useEffect(() => { load(); appLinks().then(setLinks); }, []);
 
   const propose = async () => {
-    setBusy(true); setNotice(null); setError(null);
+    if (busy) return;
+    setBusy(true); setProposing(true); setNotice(null); setError(null); setMoved([]);
     try { setPlan(await call('propose')); } catch (e) { setError(e.message); }
-    setBusy(false);
+    setBusy(false); setProposing(false);
   };
   const apply = async () => {
     if (busy) return;
     setBusy(true); setError(null);
     try {
       const r = await call('apply', { planId: plan.id });
-      const failed = r.applied.filter((a) => !a.commented).map((a) => a.key || 'a restricted item');
-      setNotice(`Moved ${r.applied.map((a) => `${a.key || 'a restricted item'} to ${a.toLabel}`).join('; ')} (${r.zone}).${failed.length ? ` The comment could not be added on ${failed.join(', ')}.` : ' Each moved work item has a comment explaining why.'}`);
+      const failed = r.applied.filter((a) => !a.commented && !a.commentUnconfirmed).map((a) => a.key || 'a restricted item');
+      const unsure = r.applied.filter((a) => !a.commented && a.commentUnconfirmed).map((a) => a.key || 'a restricted item');
+      const text = `Moved ${r.applied.map((a) => `${a.key || 'a restricted item'} to ${a.toLabel}`).join('; ')} (${r.zone}).${failed.length ? ` The comment could not be added on ${failed.join(', ')}.` : ''}${unsure.length ? ` Jira did not confirm the comment on ${unsure.join(', ')}; check before adding it again.` : ''}${!failed.length && !unsure.length ? ' Each moved work item has a comment explaining why.' : ''}`;
+      setPlan(null);
+      const fresh = await load();
+      setMoved(r.applied.map((a) => a.key).filter(Boolean));
+      setNotice(text);
+      if (!fresh) setError('The moves were saved, but the board could not reload. Click Refresh to see the new schedule.');
+    } catch (e) {
+      setError(`${e.message} Plan re-slot again to get a plan for the current schedule.`);
       setPlan(null);
       await load();
-    } catch (e) { setError(e.message); }
+    }
     setBusy(false);
   };
   const makePack = async () => {
     if (packing) return;
     setPacking(true); setError(null); setPack(null);
-    try { setPack(await call('cabPack', {})); } catch (e) { setError(e.message); }
+    try {
+      const created = await call('cabPack', {});
+      setPack(created);
+      if (created.linkToken) {
+        try {
+          const l = await call('linkCabPack', { linkToken: created.linkToken });
+          setPack({ ...created, ...l, linkToken: null });
+        } catch (e) {
+          setPack({ ...created, linkToken: null, linksPending: 0, linkError: true });
+        }
+      }
+    } catch (e) { setError(e.message); }
     setPacking(false);
   };
-  const refresh = async () => { setError(null); setNotice(null); setPlan(null); setData(null); await load(); };
+  const refresh = async () => { setError(null); setNotice(null); setPlan(null); setMoved([]); await load(); };
+  const continueSync = async () => {
+    if (syncing || passes.current.running) return;
+    if (passes.current.timer) { clearTimeout(passes.current.timer); passes.current.timer = null; }
+    setSyncing(true); await maintain(request.current, data.revision, SYNC_PASSES); setSyncing(false);
+  };
 
-  if (error && !data) return <SectionMessage appearance="error" title="Last Path could not load"><Text>{error}</Text></SectionMessage>;
-  if (!data) return <Spinner label="Loading the change schedule" />;
+  if (!data && loadError) return <Failure title="Last Path could not load the change board" error={loadError} onRetry={refresh} />;
+  if (!data) return <Loading text="Reading the change schedule and every service's redundancy…" />;
+  const isAdmin = data.isAdmin === true;
   if (data.empty) {
     return (
-      <EmptyState
-        header="No changes are tracked yet"
-        description={`A Jira administrator can load a ready-made demo in one click (45 configuration items, 8 business services, 25 planned changes): ${SETUP_PATH}. You can also add any work item to the schedule from the Last Path section in its right sidebar.`}
-        primaryAction={links.setup ? <LinkButton appearance="primary" href={links.setup}>Open Last Path setup</LinkButton> : null}
-      />
+      <Stack space="space.200">
+        {loadError ? <Failure title="Last Path could not check again" error={loadError} onRetry={refresh} /> : null}
+        <SyncNote data={data} maint={maint} syncing={syncing} onContinue={continueSync} />
+        <EmptyState
+          header="No changes are tracked yet"
+          description={isAdmin
+            ? `Load a ready-made demo in one click (45 configuration items, 8 business services, 25 planned changes) from ${SETUP_PATH}, or add any work item to the schedule from the Outage check section in its right sidebar.`
+            : 'Ask a Jira administrator to load the demo from Last Path setup. You can also add any work item to the schedule from the Outage check section in its right sidebar.'}
+          primaryAction={isAdmin ? <SetupLink links={links} appearance="primary">Open Last Path setup</SetupLink> : null}
+          secondaryAction={<Button isDisabled={refreshing} onClick={refresh}>{refreshing ? 'Checking…' : 'Check again'}</Button>}
+        />
+      </Stack>
     );
   }
 
   const t = data.totals;
-  const rows = data.changes.map((c) => ({
-    key: c.id,
-    cells: [
-      { key: 'k', content: <Item c={c} /> },
-      { key: 's', content: <Text>{c.summary}</Text> },
-      { key: 'w', content: <Text>{c.when}</Text> },
-      { key: 'c', content: <Text>{`${c.cis.join(', ')}${c.unknownCis && c.unknownCis.length ? ` (not in the map, not checked: ${c.unknownCis.join(', ')})` : ''}`}</Text> },
-      { key: 'st', content: <Lozenge appearance={STATUS[c.status].appearance}>{STATUS[c.status].text}</Lozenge> },
-      { key: 'p', content: <Text>{c.partners.join(', ')}</Text> },
-    ],
-  }));
+  const canPlan = !data.editCheckFailed;
+  const partial = t.notFullyChecked !== undefined ? t.notFullyChecked : t.unchecked;
+  const covered = t.coveredCollisions || 0;
+  const names = {};
+  for (const c of data.changes) if (c.key) names[c.key] = c.summary;
+  const more = (n) => (n ? ` (+${n} more)` : '');
+  const finished = data.changes.filter((c) => c.status === 'done');
+  const listed = [...data.changes.filter((c) => c.status !== 'done'), ...(showDone ? finished : [])];
+  const rows = listed.map((c) => {
+    const v = verdictOf(c.status);
+    return {
+      key: c.id,
+      isHighlighted: ['red', 'amber', 'planned', 'unchecked'].includes(c.status),
+      cells: [
+        { key: `k-${c.id}`, content: <Rich><Item c={c} /></Rich> },
+        { key: `s-${c.id}`, content: <Text>{c.summary}</Text> },
+        { key: Number(c.start) || 0, content: <Text>{c.when}</Text> },
+        { key: `c-${c.id}`, content: <Rich>{`${c.cis.join(', ')}${more(c.cisOmitted)}`}{c.unknownCis && c.unknownCis.length ? <Text size="small" color="color.text.warning">{` · not in the map: ${c.unknownCis.join(', ')}${more(c.unknownCisOmitted)}`}</Text> : null}</Rich> },
+        { key: RANK[c.status] === undefined ? 9 : RANK[c.status], content: <Lozenge appearance={v.appearance}>{v.text}</Lozenge> },
+        { key: `p-${c.id}`, content: <Text>{`${c.partners.join(', ')}${more(c.partnersOmitted)}`}</Text> },
+      ],
+    };
+  });
+  const tableHead = [
+    { key: 'Key', content: 'Key', width: 8 }, { key: 'Summary', content: 'Summary' }, { key: 'Planned', content: 'Planned', isSortable: true },
+    { key: 'Items', content: 'Configuration items' }, { key: 'Verdict', content: 'Verdict', isSortable: true, width: 12 }, { key: 'With', content: 'Combines with' },
+  ];
 
   return (
     <Stack space="space.300">
-      <Stack space="space.100">
-        <Text>{`Two changes that are each safe can take a service down together. Last Path reads every service's redundancy and shows only the combinations of changes that cut every working path of a service. Times are ${data.zone}. Verdicts include a ${data.bufferMin}-minute rollback buffer after each change; calendar warnings use planned times only.`}</Text>
-        <Text>{`Open any work item: the Last Path section in its right sidebar shows its verdict, or adds it to the schedule. Search with JQL: lastPathVerdict = outage.${data.freezes.length ? ` Freezes: ${data.freezes.map((f) => `${f.name} (${f.when})`).join('; ')}.` : ''}`}</Text>
-      </Stack>
-      <Inline space="space.200" shouldWrap>
-        <Stat value={t.naive} label="calendar overlap warnings" />
-        <Stat value={t.collisions} label="real outages" appearance="removed" />
-        <Stat value={t.exposures} label="no redundancy left" appearance="moved" />
-        <Stat value={t.alone} label="planned outage" appearance="default" />
-        <Stat value={t.safe} label="safe changes" appearance="success" />
-      </Inline>
-      <Inline space="space.100" shouldWrap>
-        <Button appearance="subtle" onClick={refresh}>Refresh</Button>
-        <LoadingButton appearance="subtle" isLoading={packing} onClick={makePack}>Create CAB pack</LoadingButton>
-        <AskCabPrep enabled={rovo} text="Prepare the CAB with Rovo" prompt="Prepare this week's CAB" />
-      </Inline>
-      {pack ? <SectionMessage appearance="success" title="CAB pack created"><Text>Created <Link href={`/browse/${pack.key}`}>{pack.key}</Link>{` with the outages, the cases with no spare left, the planned outages and the facts to verify${pack.shortened ? ' (long tables shortened; the board has the rest)' : ''}, linked to ${pack.links} change(s).${pack.linkPermission === false ? ' It is not linked to the changes because you cannot link work items in that project.' : ''}`}</Text></SectionMessage> : null}
-      {error ? <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage> : null}
-      {data.visibilityFailed ? <SectionMessage appearance="warning" title="Work items are not named"><Text>Jira could not confirm which work items you can see, so Last Path shows the findings without naming any work item. Try Refresh in a moment.</Text></SectionMessage> : null}
-      {notice ? <SectionMessage appearance="success" title="Re-slot applied"><Text>{notice}</Text></SectionMessage> : null}
-      {t.collisions > 0 && !plan ? (
-        <SectionMessage appearance="warning" title={`${t.collisions} combination(s) of changes take a service down · about ${money(t.costAtRisk)} at risk`}>
-          <Stack space="space.100">
-            <Text>{`A change calendar shows ${t.naive} overlap warnings between changes on the same service. These combinations are the ones that cut every working path of a service.`}</Text>
-            <Inline><LoadingButton appearance="primary" isLoading={busy} onClick={propose}>Plan re-slot</LoadingButton></Inline>
-          </Stack>
-        </SectionMessage>
-      ) : null}
-      {t.collisions === 0 ? (
-        <SectionMessage appearance="success" title="No combination of upcoming changes takes a service down">
-          <Stack space="space.100">
-            <Text>{`${t.changes} upcoming changes checked against every service's redundancy.${t.exposures ? ` ${t.exposures} still leave a service with no spare (amber below).` : ''}`}</Text>
-            {t.exposures && !plan ? <Inline><LoadingButton isLoading={busy} onClick={propose}>Plan re-slot to restore redundancy</LoadingButton></Inline> : null}
-          </Stack>
-        </SectionMessage>
-      ) : null}
-      {plan ? <Plan plan={plan} onApply={apply} onDiscard={() => setPlan(null)} applying={busy} /> : null}
-      {data.facts && data.facts.length ? (
-        <Box xcss={card}>
-          <Stack space="space.100">
-            <Heading size="small">Facts to verify before the CAB</Heading>
-            <Text>These verdicts rest on the redundancy recorded in the service map. If one of these numbers is wrong, the verdicts change:</Text>
-            {data.facts.map((f, i) => <Text key={`${f.groupId}-${f.variantK}-${i}`}>{`• ${f.sentence}`}</Text>)}
-            {data.factsTruncated ? <Text>Only part of the map was tested in the time available; other groups may matter too.</Text> : null}
-          </Stack>
+      {/* Hero: the whole idea in one sentence, then the numbers. */}
+      <Stack space="space.150">
+        <Box xcss={prose}>
+          <Text size="large">
+            {`A plain overlap check (two changes on the same service at the same time) raises ${plural(t.naive, 'warning')}. `}
+            <Text as="strong">{t.collisions ? `${plural(t.collisions, 'combination')} of changes really ${t.collisions === 1 ? 'takes' : 'take'} a service down${covered ? ` (and ${covered} more inside planned downtime)` : ''}.` : covered ? (partial ? 'None of the checked combinations takes a service down outside planned downtime.' : 'None takes a service down outside planned downtime.') : partial ? 'None of the checked combinations takes a service down.' : 'None of them takes a service down.'}</Text>
+          </Text>
         </Box>
-      ) : null}
-      {data.windows.map((w) => (
-        <Stack key={w.id} space="space.150">
-          <Inline space="space.100" alignBlock="center" shouldWrap>
-            <Heading size="small">{w.label}</Heading>
-            <Text>{`${w.changes} changes · ${w.naive} calendar overlap warnings`}</Text>
-          </Inline>
-          <Timeline t={w.timeline} />
-          {w.collisions.map((ev) => <Collision key={ev.id} ev={ev} rovo={rovo} />)}
-          {w.exposures.map((ev) => <Exposure key={ev.id} ev={ev} />)}
-          {w.alone.map((ev) => <Planned key={ev.id} ev={ev} />)}
-          {!w.collisions.length && !w.exposures.length && !w.alone.length ? <Text>Every change in this window is safe as scheduled.</Text> : null}
-        </Stack>
-      ))}
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Small>{[`Times ${data.zone}`, `${data.bufferMin}-minute rollback buffer after each change`, ...data.freezes.map(freezeText), 'Search with JQL'].join('  ·  ')}</Small>
+          <Code>lastPathVerdict = outage</Code>
+        </Inline>
+      </Stack>
       <Stack space="space.100">
-        <Heading size="small">Upcoming tracked changes</Heading>
-        {data.hiddenCount ? <Text>{`${data.hiddenCount} tracked change(s) are work items you cannot see; they count in the verdicts but are not listed or named.`}</Text> : null}
-        {data.missingCount ? <Text>{`${data.missingCount} tracked change(s) could not be read by Last Path at its last check (deleted in Jira, or hidden from the app). They still count in the verdicts; a Jira administrator can untrack them in Last Path setup.`}</Text> : null}
-        {data.pastCount ? <Text>{`${data.pastCount} finding(s) about changes that already happened are not shown.`}</Text> : null}
-        <DynamicTable
-          head={{ cells: ['Key', 'Summary', 'Planned', 'Configuration items', 'Verdict', 'Combines with'].map((h) => ({ key: h, content: h })) }}
-          rows={rows}
-          rowsPerPage={30}
-        />
+        <Inline space="space.200" shouldWrap>
+          <Stat tone="calendar" value={t.naive} label="calendar overlap warnings" />
+          <Stat tone="red" value={t.collisions} label="real outages" />
+          <Stat tone="red" value={money(t.costAtRisk)} label="downtime cost at risk" />
+          <Stat tone="amber" value={t.exposures} label="no redundancy left" />
+          <Stat tone="planned" value={t.alone} label={t.alone === 1 ? 'planned outage' : 'planned outages'} />
+          <Stat tone="green" value={t.safe} label="safe changes" />
+          {t.unchecked ? <Stat tone="unchecked" value={t.unchecked} label="not checked" /> : null}
+        </Inline>
+        <Breakdown changes={data.changes} hidden={data.hiddenCount} unverified={data.unverifiedCount} />
+      </Stack>
+
+      {/* Actions: one primary, the rest secondary; housekeeping on the right. */}
+      <Inline spread="space-between" alignBlock="center" shouldWrap>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          {canPlan && t.collisions > 0 && !plan ? <LoadingButton appearance="primary" isLoading={busy} onClick={propose}>Plan re-slot</LoadingButton> : null}
+          {canPlan && t.collisions === 0 && t.exposures && !plan ? <LoadingButton appearance="primary" isLoading={busy} onClick={propose}>Plan re-slot to restore redundancy</LoadingButton> : null}
+          <LoadingButton isLoading={packing} onClick={makePack}>Create CAB pack</LoadingButton>
+          <AskCabPrep enabled={rovo} appearance="default" text="Prepare the CAB with Rovo" prompt="Prepare this week's CAB" />
+          {proposing ? <Small>Looking for safe slots inside the maintenance windows…</Small> : null}
+          {packing ? <Small>Writing the CAB pack work item…</Small> : null}
+        </Inline>
+        <Inline space="space.100" alignBlock="center">
+          {isAdmin ? <SetupLink links={links} appearance="subtle">Setup</SetupLink> : null}
+          <Button appearance="subtle" iconBefore="refresh" isDisabled={refreshing} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</Button>
+        </Inline>
+      </Inline>
+
+      {pack ? <PackMessage pack={pack} /> : null}
+      {error ? <Failure error={error} /> : null}
+      {loadError ? <Failure title="The board could not reload" error={loadError} onRetry={refresh} /> : null}
+      {maint.stale ? <SectionMessage appearance="information" actions={[<SectionMessageAction key="r" onClick={refresh}>Refresh</SectionMessageAction>]}><Text>The schedule changed while this page was open.</Text></SectionMessage> : null}
+      {data.visibilityFailed ? <SectionMessage appearance="warning" title="Work items are not named"><Text>{`Jira could not confirm which work items you can see, so Last Path shows the findings without naming ${data.unverifiedCount ? plural(data.unverifiedCount, 'work item') : 'any work item'}. Try Refresh in a moment.`}</Text></SectionMessage> : null}
+      {data.editCheckFailed ? <SectionMessage appearance="warning"><Text>Jira could not check edit permissions, so moves are not offered until a successful Refresh.</Text></SectionMessage> : null}
+      {notice ? <SectionMessage appearance="success" title="Re-slot applied"><Text>{notice}</Text></SectionMessage> : null}
+      {t.collisions === 0 && !notice ? (
+        <SectionMessage appearance={partial || covered ? 'warning' : 'success'} title={partial ? (covered ? 'No checked combination takes a service down outside planned downtime' : 'No checked combination takes a service down') : covered ? 'No combination takes a service down outside planned downtime' : 'No combination of upcoming changes takes a service down'}>
+          <Text>{`${plural(t.changes, 'upcoming change')} compared with every service's redundancy.${covered ? ` ${covered === 1 ? 'One combination would' : `${covered} combinations would`} also take a service down during a planned outage (shown in the windows below).` : ''}${t.exposures ? ` ${t.exposures === 1 ? 'One combination still leaves' : `${t.exposures} combinations still leave`} a service with no spare (amber below).` : ''}${partial ? ` ${plural(partial, 'change')} also ${partial === 1 ? 'takes' : 'take'} down items outside the service map; those items are not checked.` : ''}`}</Text>
+        </SectionMessage>
+      ) : null}
+      {plan ? <Plan plan={plan} onApply={apply} onDiscard={() => setPlan(null)} onReplan={propose} applying={busy} boardExposures={t.exposures} /> : null}
+
+      {/* Each window: the picture first, then the findings. */}
+      {data.windows.map((w) => <WindowSection key={w.id} w={w} names={names} moved={moved} rovo={rovo} />)}
+
+      <Facts
+        facts={data.facts || []}
+        truncated={!!data.factsTruncated}
+        pending={!!data.factsPending && !maint.failed}
+        failed={!!data.factsFailed}
+        onRetry={() => maintain(request.current, data.revision)}
+      />
+
+      <Stack space="space.100">
+        <Heading size="medium">Upcoming tracked changes</Heading>
+        {data.hiddenCount ? <Small>{`${plural(data.hiddenCount, 'tracked change')} ${data.hiddenCount === 1 ? 'is a work item' : 'are work items'} you cannot see; ${data.hiddenCount === 1 ? 'it counts' : 'they count'} in the verdicts but ${data.hiddenCount === 1 ? 'is' : 'are'} not listed or named.`}</Small> : null}
+        {data.missingCount ? <Small>{`${plural(data.missingCount, 'tracked change')} could not be read by Last Path at its last check (deleted in Jira, or hidden from the app). They still count in the verdicts.${isAdmin ? ' You can untrack them in Last Path setup.' : ''}`}</Small> : null}
+        {data.pastCount ? <Small>{`${plural(data.pastCount, 'finding')} about changes that already happened ${data.pastCount === 1 ? 'is' : 'are'} not shown.`}</Small> : null}
+        <SyncNote data={data} maint={maint} syncing={syncing} onContinue={continueSync} />
+        <DynamicTable key={`changes-${data.revision}-${showDone ? 'all' : 'upcoming'}`} head={{ cells: tableHead }} rows={rows} rowsPerPage={30} />
+        {finished.length ? <Inline><Button appearance="subtle" onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide finished changes' : `Show ${plural(finished.length, 'finished change')}`}</Button></Inline> : null}
+        <Small>Open any work item: the Outage check section in its right sidebar shows its verdict, or adds it to the schedule.</Small>
       </Stack>
     </Stack>
   );

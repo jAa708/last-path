@@ -1,13 +1,16 @@
 // Features added on top of the core board: sidebar verdict, bring-your-own map, map health, what-if tools (Rovo and
 // MCP) and the CAB pack. Same rules as service.js: setup is admin-only, names only for what the viewer can see, and
 // the read-only tools (check-window, what-if-move) write nothing.
+import { createHash, randomUUID } from 'node:crypto';
+import { resolveScope } from './scope.js';
+import { fmt, range, safeZone, zoneLabel, nextSaturday, localAtFor, parseTime, plural } from './time.js';
+export { parseWhen } from './time.js';
 import * as demo from '../engine/demo.js';
 import * as extras from '../engine/extras.js';
 import * as store from './store.js';
 import * as jira from './jira.js';
 import {
-  loadAll, keepDemoFresh, visibility, display, publicNamer, asEngineChanges, requireAdmin, range, safeZone, zoneLabel,
-  localParts, BUFFER_MIN, syncQuietly, localToUtc, fmt, board, setupView, nextSaturday,
+  loadAll, keepDemoFresh, visibility, display, asEngineChanges, requireAdmin, BUFFER_MIN, syncQuietly, board, setupView, currentVerdict, completedAt, outageCount,
 } from './service.js';
 
 const MIN = 60 * 1000;
@@ -15,19 +18,27 @@ const money = (n) => `$${Math.round(n || 0).toLocaleString('en-US')}`;
 
 // ---------------------------------------------------------------- sidebar lozenge (jira:issueContext)
 const LOZENGE = {
-  outage: { label: 'Outage risk', type: 'removed' },
+  outage: { label: 'Outage', type: 'removed' },
   'no-redundancy': { label: 'No redundancy left', type: 'moved' },
-  'planned-outage': { label: 'Planned outage', type: 'default' },
+  'planned-outage': { label: 'Planned outage', type: 'new' },
   safe: { label: 'Safe', type: 'success' },
+  unchecked: { label: 'Not checked', type: 'default' },
+  done: { label: 'Done', type: 'default' },
 };
 export async function issueStatus(issueId) {
   if (!issueId) return {};
-  const v = await store.getVerdict(String(issueId));
-  if (!v) {
-    const c = await store.getChange(String(issueId));
-    return c ? { status: { type: 'lozenge', value: { label: 'Scheduled', type: 'default' } } } : {};
-  }
-  const l = LOZENGE[v.verdict] || { label: 'Scheduled', type: 'default' };
+  const id = String(issueId);
+  const [v, revision, settings] = await Promise.all([store.getVerdict(id), store.getRevision(), store.getSettings()]);
+  // A read-only projection can advance the demo without advancing the stored revision. Let the
+  // same projection as issueView decide those statuses, even when an old receipt looks current.
+  const canReuse = !settings.seeded && !settings.autoWindows && !settings.resetting && !settings.removal
+    && v?.revision === revision && v.validUntil > Date.now() && v.version === 2;
+  // The cached property is a historical Jira verdict. Even a legacy receipt
+  // with a future expiry cannot establish that this work is still active.
+  const change = canReuse ? await store.getChange(id) : null;
+  const verdict = change ? (completedAt(change, Date.now()) ? 'done' : v.verdict) : await currentVerdict(id);
+  if (!verdict) return {};
+  const l = LOZENGE[verdict] || { label: 'Scheduled', type: 'default' };
   return { status: { type: 'lozenge', value: { label: l.label, type: l.type } } };
 }
 
@@ -40,7 +51,7 @@ export async function mapHealth() {
 }
 
 export const TINY_SAMPLE = [
-  '# A tiny service map. Click Preview, then Replace the service map.',
+  '# Click Preview to see how Last Path reads a map. Replacing the demo map is optional.',
   'type,id,name,extra',
   'service,checkout,Checkout,users=5000;costPerHour=20000',
   'ci,lb-1,Load balancer 1,dc=DC1',
@@ -89,50 +100,37 @@ function rewireSuggestion(topology, g) {
 async function orphansFor(topology) {
   const changes = await store.listChanges();
   const known = new Set(((topology && topology.cis) || []).map((c) => c.id));
-  return changes.filter((c) => c.cis.some((ci) => !known.has(ci)));
+  return changes.map((c) => [c.id, c.cis.filter((ci) => !known.has(ci)).sort()])
+    .filter(([, missing]) => missing.length).sort(([a], [b]) => String(a).localeCompare(String(b)));
 }
 
-// Groups that depend on other groups are copied into every member path when resolved; a small map can expand into
-// millions of references. Count the resolved size with memoised group sizes and refuse maps that are too big.
-const MAX_RESOLVED = 20000;
-function resolvedSize(topology) {
-  const groups = Object.fromEntries((topology.groups || []).map((g) => [g.id, g]));
-  const memo = {};
-  const size = (node, depth = 0) => {
-    if (depth > 64) return Infinity;
-    if (typeof node === 'string') {
-      if (!node.startsWith('grp:')) return 1;
-      const id = node.slice(4);
-      if (memo[id] === undefined) { memo[id] = Infinity; memo[id] = groups[id] ? size({ of: groups[id].of }, depth + 1) : 1; }
-      return memo[id];
-    }
-    if (node && Array.isArray(node.all)) return node.all.reduce((a, x) => a + size(x, depth + 1), 0);
-    if (node && Array.isArray(node.of)) return node.of.reduce((a, x) => a + size(x, depth + 1), 0);
-    return 1;
-  };
-  return (topology.services || []).reduce((a, s) => a + size(s.structure), 0);
-}
-function checkSize(result) {
-  if (!result.ok || !result.topology) return result;
-  const n = resolvedSize(result.topology);
-  if (n > MAX_RESOLVED) {
-    const report = { ...result.report, errors: [...(result.report.errors || []), `When its groups are resolved, this map has ${Number.isFinite(n) ? n.toLocaleString('en-US') : 'too many'} item references (the limit is ${MAX_RESOLVED.toLocaleString('en-US')}). Groups that depend on other groups multiply: make a tier depend on the next tier once, in series, instead of inside every member.`] };
-    return { ...result, ok: false, topology: null, report };
-  }
-  return result;
-}
+// Keep one opaque 64-character preview token. The two halves distinguish an edited
+// map from new orphaned items, including a swap that leaves the count unchanged.
+const fingerprint = (text) => createHash('sha256').update(String(text ?? ''), 'utf8').digest('hex').slice(0, 32);
+const orphanFingerprint = (orphans) => fingerprint(JSON.stringify(orphans));
 
 export async function importPreview(text) {
   await requireAdmin();
-  const result = checkSize(extras.importMap(String(text || '')));
-  const orphans = result.ok ? (await orphansFor(result.topology)).length : 0;
-  return { ...result, orphans };
+  const result = extras.importMap(String(text ?? ''));
+  const orphans = result.ok ? await orphansFor(result.topology) : [];
+  return { ...result, orphans: orphans.length, previewHash: fingerprint(text) + orphanFingerprint(orphans) };
 }
 
-export async function importApply(text, acceptIds, force, browserTz) {
+function validatedMap(input) {
+  const result = extras.importMap(input);
+  if (!result.ok) throw new Error(`The map has errors. ${result.report.errors.slice(0, 3).join(' ')}`);
+  return result;
+}
+
+export async function importApply(text, acceptIds, force, browserTz, previewHash) {
   await requireAdmin();
-  const result = checkSize(extras.importMap(String(text || '')));
-  if (!result.ok) throw new Error(`The map has errors: ${(result.report.errors || []).slice(0, 3).join('; ')}`);
+  // The resolver always supplies a hash (empty when missing). Direct backend
+  // callers without a preview can still validate and import in a single step.
+  if (previewHash !== undefined && (typeof previewHash !== 'string' || !/^[a-f0-9]{64}$/.test(previewHash)
+    || !previewHash.startsWith(fingerprint(text)))) {
+    throw new Error('The map text changed or the preview is missing. Click Preview again.');
+  }
+  const result = validatedMap(String(text ?? ''));
   const accept = new Set(acceptIds || []);
   let topology = result.topology;
   let rewired = 0;
@@ -143,98 +141,96 @@ export async function importApply(text, acceptIds, force, browserTz) {
     topology = r.topology;
     rewired += r.rewired;
   }
-  const orphans = await orphansFor(topology);
-  if (orphans.length && !force) {
-    throw new Error(`${orphans.length} tracked change(s) take down items that are not in this map, so Last Path could not check them. Click "Replace anyway" to import it and fix those changes afterwards.`);
-  }
-  setupView(topology, {}, [], 0); // throws now, before saving, if the setup page could not show this map
-  const [settings, windows] = await Promise.all([store.getSettings(), store.getWindows()]);
-  await store.setTopology(topology);
-  let next = { ...settings, mapSource: 'import', topologyVersion: (settings.topologyVersion || 0) + 1 };
-  // A site without the demo has no schedule time zone yet: use the importing admin's (shown on every page).
-  if (!settings.seeded && (!settings.tz || settings.tz === 'UTC') && browserTz && safeZone(browserTz) === browserTz) next = { ...next, tz: browserTz };
-  // A site without the demo has no maintenance windows yet: start with two night windows next weekend, so re-slot has
-  // somewhere to move changes. They roll forward each week like the demo.
-  if (!windows.length) {
-    const tz = safeZone(next.tz);
-    const sat = nextSaturday(Date.now(), tz);
-    const at = (day, h) => {
-      const d = new Date(Date.UTC(sat.date.y, sat.date.mo - 1, sat.date.d + day));
-      return localToUtc(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), h, 0, tz);
-    };
-    await store.setWindows([
-      { id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: at(0, 0), end: at(0, 6) },
-      { id: 'w-sun', name: 'Sunday night window', type: 'maintenance', start: at(1, 0), end: at(1, 6) },
-    ].filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end)));
-    next = { ...next, autoWindows: true, saturday: next.saturday || sat.ms };
-  }
-  await store.setSettings(next);
+  if (topology !== result.topology) topology = validatedMap(topology).topology;
+  setupView(topology, {}, [], []); // Fail before saving if setup cannot display the map.
+  const saved = await store.withWriter(async () => {
+    const [settings, windows, orphans] = await Promise.all([store.getSettings(), store.getWindows(), orphansFor(topology)]);
+    if (orphans.length && (force !== true || (previewHash !== undefined && !previewHash.endsWith(orphanFingerprint(orphans))))) {
+      throw new Error(`${orphans.length} tracked change${orphans.length === 1 ? ' now takes' : 's now take'} down items outside this map. Preview again to review them.`);
+    }
+    // Preserve explicit UTC too, including sites created before the tzSet flag.
+    const established = settings.tzSet ?? Boolean(settings.seeded || settings.mapSource || windows.length || (settings.tz && settings.tz !== 'UTC'));
+    const tz = safeZone(established ? settings.tz : browserTz);
+    const next = { ...settings, tz, tzSet: true, mapSource: 'import', topologyVersion: (settings.topologyVersion || 0) + 1 };
+    let initialWindows;
+    if (!windows.length) {
+      const sat = nextSaturday(Date.now(), tz);
+      const at = localAtFor(sat.date, tz);
+      initialWindows = [
+        { id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: at(0, 0), end: at(0, 6) },
+        { id: 'w-sun', name: 'Sunday night window', type: 'maintenance', start: at(1, 0), end: at(1, 6) },
+      ];
+      next.autoWindows = true;
+      next.saturday = sat.ms;
+    }
+    await store.commitMap(topology, next, initialWindows);
+    return { cis: topology.cis.length, groups: topology.groups.length, services: topology.services.length, orphans: orphans.length, rewired, windowsAdded: !windows.length };
+  });
   await syncQuietly();
-  return { cis: topology.cis.length, groups: topology.groups.length, services: topology.services.length, orphans: orphans.length, rewired, windowsAdded: !windows.length };
+  return saved;
 }
 
 // ---------------------------------------------------------------- what-if (Rovo actions and MCP tools)
-// Parse a time a person or an agent typed: "2027-01-09 01:30" (site time zone), an ISO time with a zone, or a weekday
-// and time ("Saturday 01:30", "Sat at 1:30 am", "1:30pm Sunday"). Weekdays mean the demo week if a demo is loaded,
-// otherwise the next such day. Returns NaN for a time that does not exist in the site time zone.
-const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-export function parseWhen(raw, settings) {
-  const tz = safeZone(settings.tz);
-  const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ t](\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(z|[+-]\d{2}:?\d{2})?$/);
-  if (m) {
-    if (m[6]) { const t = Date.parse(String(raw).trim().replace(' ', 'T')); return Number.isFinite(t) ? t : NaN; }
-    return localToUtc(+m[1], +m[2], +m[3], +m[4], +m[5], tz);
-  }
-  const day = s.match(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/);
-  const clock = s.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?=$|[\s,.])/);
-  if (!day || !clock || (!clock[2] && !clock[3])) return NaN;
-  let h = +clock[1];
-  const mi = clock[2] ? +clock[2] : 0;
-  const ap = clock[3] ? clock[3][0] : null;
-  if (ap) { if (h < 1 || h > 12) return NaN; if (ap === 'p' && h !== 12) h += 12; if (ap === 'a' && h === 12) h = 0; }
-  const want = DAYS.indexOf(day[1]);
-  let base;
-  if (settings.saturday) {
-    const p = localParts(settings.saturday, tz);
-    base = new Date(Date.UTC(p.y, p.mo - 1, p.d + ((want - 6 + 7) % 7)));
-  } else {
-    const p = localParts(Date.now(), tz);
-    const today = DAYS.indexOf(p.wd.slice(0, 3).toLowerCase());
-    base = new Date(Date.UTC(p.y, p.mo - 1, p.d + ((want - today + 7) % 7)));
-  }
-  return localToUtc(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), h, mi, tz);
-}
-
 // Where a piece of work falls: inside which maintenance window, inside a freeze, or in the past.
 function placeNotes(t, end, windows, tz) {
   const notes = [];
   if (t <= Date.now()) notes.push(`That start (${fmt(t, tz)}) is already in the past.`);
   const freeze = windows.find((w) => w.type === 'freeze' && t < w.end && w.start < end + BUFFER_MIN * MIN);
-  if (freeze) notes.push(`It falls in the ${freeze.name} (${range(freeze.start, freeze.end, tz)}): changes are not allowed then.`);
+  if (freeze) notes.push(`It falls in the ${freeze.name} (${range(freeze.start, freeze.end, tz)}). Changes are not allowed then.`);
   const inside = windows.find((w) => w.type !== 'freeze' && t >= w.start && end + BUFFER_MIN * MIN <= w.end);
   if (inside) notes.push(`It fits inside the ${inside.name}, rollback buffer included.`);
   else if (!freeze) notes.push('It is not inside any maintenance window (rollback buffer included).');
   return notes;
 }
 
-function whatIfLines(r, label, tz, keyOf) {
+function invalidStart(raw, parsed, tz) {
+  if (parsed.offsets?.length > 1) {
+    return `That time occurs twice in ${tz}. Include a UTC offset (${parsed.offsets.join(' or ')}) in an ISO date and time.`;
+  }
+  return `I could not read "${String(raw).slice(0, 40)}", or that time does not exist in ${tz}. Use "YYYY-MM-DD HH:mm" or a weekday and time such as "Saturday 01:30".`;
+}
+
+async function whatIfLines(state, candidate, label) {
+  const { topology, changes, settings } = state;
+  const tz = safeZone(settings.tz);
+  const others = changes.filter((c) => c.id !== candidate.key);
+  const r = extras.whatIf({ topology, changes: asEngineChanges(others), candidate, bufferMin: BUFFER_MIN, now: Date.now() });
+  if (r.error) return { error: `${r.error} Nothing was saved.` };
   const lines = [];
-  lines.push(r.aloneSafe ? `${label} is safe on its own: every affected service keeps a working path.` : `${label} takes ${r.aloneServices.join(', ')} down on its own (a planned outage).`);
-  for (const c of r.collisions) {
-    const with_ = c.with.map(keyOf).join(' + ');
-    lines.push(c.already
-      ? `${c.services.join(', ')} is already down then because of ${with_} (${range(c.start, c.end, tz)}); this work adds to that outage.`
-      : `Together with ${with_} it takes down ${c.services.join(', ')} ${range(c.start, c.end, tz)}: every working path is cut (${c.lastPath.join(' and ')} down).`);
+  const subject = label === 'this work' ? 'This work' : label;
+  if (r.unknownCis?.length) lines.push(`Not checked · ${r.unknownCis.join(', ')} outside the service map. Any findings cover only mapped items.`);
+  if (r.aloneServices.length) lines.push(`Planned outage. ${subject} takes ${r.aloneServices.join(', ')} down on its own.`);
+  else if (r.aloneSafe && !r.unknownCis?.length) lines.push(`${subject} is safe on its own. Every affected service keeps a working path.`);
+  if (!r.collisions.length && !r.exposures.length) {
+    if (!r.unknownCis?.length) lines.push('It does not combine with any scheduled change into an outage or a loss of redundancy.');
+    return { lines, services: r.servicesTouched };
   }
-  for (const e of r.exposures) {
-    const with_ = e.with.map(keyOf).join(' + ');
-    lines.push(e.already
-      ? `${e.services.join(', ')} already has no spare then because of ${with_}.`
-      : `Together with ${with_} it leaves ${e.services.join(', ')} with no spare: everything depends on ${e.singlePoints.join(', ')} ${range(e.start, e.end, tz)}.`);
+  const vis = await visibility(others);
+  if (vis.failed) lines.push('Jira could not confirm visibility. Partner work items are unnamed.');
+  const byId = new Map(others.map((c) => [c.id, c]));
+  const keyOf = (id) => vis.failed ? 'an unnamed change' : (byId.has(id) && display(byId.get(id), vis).key) || 'a work item you cannot see';
+  function explain(event, outage) {
+    const verdict = outage ? 'Outage' : 'No redundancy left';
+    const existing = event.already ? ' The existing schedule already has this risk then.' : '';
+    if (event.conservative) {
+      lines.push(`${verdict} · ${range(event.start, event.end, tz)}. ${subject} may contribute to the risk for ${event.services.join(', ')}. The cause search was limited.${existing}`);
+      return;
+    }
+    const sets = event.alternatives?.length ? event.alternatives : [event.with];
+    const details = outage ? event.alternativeCuts : event.alternativePoints;
+    const different = details?.some((items) => JSON.stringify(items) !== JSON.stringify(details[0]));
+    const detail = (items) => outage ? `${items.join(' and ')} down` : `everything depends on ${items.join(', ')}`;
+    const partners = sets.map((set, i) => `with ${set.map(keyOf).join(' + ')}${different ? ' (' + detail(details[i]) + ')' : ''}`).join(', or ');
+    const common = different ? '' : ` (${detail(outage ? event.lastPath : event.singlePoints)})`;
+    const roll = [candidate, ...sets.flat().map((k) => byId.get(k))].some((c) => c && c.end < event.end && event.end <= c.end + BUFFER_MIN * MIN);
+    const when = range(event.start, event.end, tz) + (roll ? ` (incl. ${BUFFER_MIN}-min rollback)` : '');
+    const effect = outage ? 'cuts every working path for' : 'leaves no spare for';
+    const limited = event.alternativesComplete === false ? ' Other combinations may also be sufficient.' : '';
+    lines.push(`${verdict} · ${when}. Together ${partners}, ${label} ${effect} ${event.services.join(', ')}${common}.${existing}${limited}`);
   }
-  if (!r.collisions.length && !r.exposures.length) lines.push('It does not combine with any scheduled change into an outage or a loss of redundancy.');
-  return lines;
+  r.collisions.forEach((event) => explain(event, true));
+  r.exposures.forEach((event) => explain(event, false));
+  return { lines, services: r.servicesTouched };
 }
 
 async function readState() {
@@ -243,149 +239,324 @@ async function readState() {
 }
 
 export async function checkWindowText({ cis, start, durationMinutes }) {
-  const { topology, changes, settings, windows } = await readState();
-  if (!(topology.services || []).length) return 'Last Path has no service map yet. A Jira administrator can load the demo or import a map in Jira settings > Apps > Last Path setup.';
+  const dur = durationMinutes === undefined ? 60 : Number(durationMinutes);
+  if (!Number.isFinite(dur) || dur < 5 || dur > 10080 || Array.isArray(durationMinutes)) {
+    return 'Duration must be at least 5 minutes and at most 10,080 minutes. Nothing was saved.';
+  }
+  const state = await readState();
+  const { topology, settings, windows } = state;
+  if (!(topology.services || []).length) return 'Last Path has no service map yet. A Jira administrator can load the demo or import a map in Jira settings > Marketplace apps > Last Path setup.';
   const tz = safeZone(settings.tz);
   const known = new Set((topology.cis || []).map((c) => c.id));
-  const list = String(cis || '').split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
-  const unknown = list.filter((x) => !known.has(x));
-  const good = list.filter((x) => known.has(x));
-  if (!good.length) return `I need at least one configuration item from the service map (for example ${[...known].slice(0, 4).join(', ')}).${unknown.length ? ` Unknown: ${unknown.join(', ')}.` : ''}`;
-  const t = parseWhen(start, settings);
-  if (!Number.isFinite(t)) return `I could not read the start time "${String(start).slice(0, 40)}", or it does not exist in ${tz}. Use "YYYY-MM-DD HH:mm" (${zoneLabel(tz)}) or a weekday and time such as "Saturday 01:30".`;
-  const dur = Math.max(5, Math.min(7 * 24 * 60, Number(durationMinutes) || 60));
+  const list = String(cis || '').split(/[,;\s]+/).filter(Boolean);
+  if (!list.some((x) => known.has(x))) {
+    return `Not checked. I need at least one configuration item from the service map (for example ${[...known].slice(0, 4).join(', ')}).${list.length ? ' Unknown items include ' + list.join(', ') + '.' : ''}`;
+  }
+  const parsed = parseTime(start, settings);
+  const t = parsed.ms;
+  if (!Number.isFinite(t)) return invalidStart(start, parsed, tz);
   const end = t + dur * MIN;
-  const vis = await visibility(changes);
-  const byId = Object.fromEntries(changes.map((c) => [c.id, c]));
-  const keyOf = (id) => { const c = byId[id]; const d = c ? display(c, vis) : null; return d && d.visible ? d.key : 'a work item you cannot see'; };
-  const r = extras.whatIf({ topology, changes: asEngineChanges(changes), candidate: { key: 'WHAT-IF', cis: good, start: t, end }, bufferMin: BUFFER_MIN, now: Date.now() });
-  const head = `What-if: ${good.join(', ')} down ${range(t, end, tz)} (${zoneLabel(tz, t)}), plus a ${BUFFER_MIN}-minute rollback buffer. Services that depend on it: ${r.servicesTouched.join(', ') || 'none'}.${unknown.length ? ` Ignored unknown items: ${unknown.join(', ')}.` : ''}`;
-  return [head, ...placeNotes(t, end, windows, tz), ...whatIfLines(r, 'This work', tz, keyOf), 'Nothing was saved.'].join('\n');
+  const r = await whatIfLines(state, { key: 'WHAT-IF', cis: list, start: t, end }, 'this work');
+  if (r.error) return r.error;
+  const head = `What-if · ${list.join(', ')} down ${range(t, end, tz)} (${tz}), plus a ${BUFFER_MIN}-minute rollback buffer. Services affected — ${r.services.join(', ') || 'none identified'}.`;
+  return [head, ...placeNotes(t, end, windows, tz), ...r.lines, 'Nothing was saved.'].join('\n');
 }
 
 export async function whatIfMoveText({ issueKey, newStart }) {
-  const { topology, changes, settings, windows } = await readState();
+  const state = await readState();
+  const { changes, settings, windows } = state;
   const tz = safeZone(settings.tz);
   const notFound = `${issueKey} is not in the Last Path change schedule, or you cannot see it.`;
   let basics;
-  try { basics = await jira.getIssueBasics(issueKey, { asUserIdentity: true }); } catch (e) { return notFound; }
+  try { basics = await jira.getIssueBasics(issueKey, { asUserIdentity: true }); }
+  catch (e) { return [403, 404].includes(e.status) ? notFound : 'Jira could not confirm visibility. Try again later.'; }
   const ch = changes.find((c) => c.id === basics.id);
   if (!ch) return notFound;
-  const t = parseWhen(newStart, settings);
-  if (!Number.isFinite(t)) return `I could not read the new start "${String(newStart).slice(0, 40)}", or it does not exist in ${tz}. Use "YYYY-MM-DD HH:mm" (${zoneLabel(tz)}) or a weekday and time such as "Sunday 02:00".`;
+  const parsed = parseTime(newStart, settings);
+  const t = parsed.ms;
+  if (!Number.isFinite(t)) return invalidStart(newStart, parsed, tz);
   const end = t + (ch.end - ch.start);
-  const vis = await visibility(changes);
-  const byId = Object.fromEntries(changes.map((c) => [c.id, c]));
-  const keyOf = (id) => { const c = byId[id]; const d = c ? display(c, vis) : null; return d && d.visible ? d.key : 'a work item you cannot see'; };
-  const others = asEngineChanges(changes.filter((c) => c.id !== ch.id));
-  const r = extras.whatIf({ topology, changes: others, candidate: { key: ch.id, cis: ch.cis, start: t, end }, bufferMin: BUFFER_MIN, now: Date.now() });
+  const r = await whatIfLines(state, { key: ch.id, cis: ch.cis, start: t, end }, basics.key);
+  if (r.error) return r.error;
   const notes = placeNotes(t, end, windows, tz);
   if (ch.start <= Date.now()) notes.unshift(`${basics.key} has already started, so it cannot be moved.`);
-  return [`What-if: ${basics.key} moved from ${range(ch.start, ch.end, tz)} to ${range(t, end, tz)} (${zoneLabel(tz, t)}).`, ...notes, ...whatIfLines(r, basics.key, tz, keyOf), 'Nothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.'].join('\n');
+  return [`What-if · ${basics.key} moved from ${range(ch.start, ch.end, tz)} to ${range(t, end, tz)} (${tz}).`, ...notes, ...r.lines, 'Nothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.'].join('\n');
 }
 
 // ---------------------------------------------------------------- CAB pack
-const txt = (t) => ({ type: 'text', text: String(t) });
+const txt = (text) => ({ type: 'text', text: String(text || '—') });
 const para = (...parts) => ({ type: 'paragraph', content: parts.map((p) => (typeof p === 'string' ? txt(p) : p)) });
-const cell = (t, header) => ({ type: header ? 'tableHeader' : 'tableCell', content: [para(String(t))] });
-const table = (head, rows) => ({ type: 'table', attrs: { isNumberColumnEnabled: false, layout: 'default' }, content: [
-  { type: 'tableRow', content: head.map((h) => cell(h, true)) },
-  ...rows.map((r) => ({ type: 'tableRow', content: r.map((c) => cell(c, false)) })),
-] });
 const heading = (t, level = 2) => ({ type: 'heading', attrs: { level }, content: [txt(t)] });
 const MAX_LINKS = 30;
+const ADF_MAX = 30_000; // Local budget, measured on the entire serialized UTF-8 document.
+const bytes = (doc) => Buffer.byteLength(JSON.stringify(doc), 'utf8');
+const clip = (s, max) => s.length <= max ? s : s.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
 
-// Jira rejects descriptions over 32,767 characters of ADF JSON: tables are cut to the first rows, then the facts table
-// is dropped, until the pack fits.
-const ADF_MAX = 30000;
-// Keep the header and the first `max` rows of an ADF table, then one row saying how many were left out.
-const capTable = (t, max) => {
-  const [head, ...rows] = t.content;
-  if (rows.length <= max) return t;
-  const cols = head.content.length;
-  const more = { type: 'tableRow', content: [cell(`… and ${rows.length - max} more on the Last Path board`, false), ...Array.from({ length: cols - 1 }, () => cell('', false))] };
-  return { ...t, content: [head, ...rows.slice(0, max), more] };
-};
-const isFactsTable = (n) => n.type === 'table' && JSON.stringify(n.content[0]).includes('"Group"');
+function cabTitle(scope, b) {
+  const date = new Intl.DateTimeFormat('en-US', { timeZone: b.tz, month: 'short', day: 'numeric', year: 'numeric' });
+  const starts = scope.map((w) => w.start).filter(Number.isFinite);
+  // Do not borrow dates from in-window changes for a scoped "outside" report.
+  if (!starts.length && b.windows.length === 1) starts.push(...b.changes.map((c) => c.start).filter(Number.isFinite));
+  const span = starts.length ? `${date.format(Math.min(...starts))} – ${date.format(Math.max(...starts))}` : 'Outside maintenance windows';
+  return `CAB pack · ${span} (prepared ${fmt(Date.now(), b.tz)} ${zoneLabel(b.tz)})`;
+}
 
-export async function cabPack({ accountId }, windowName) {
-  const b = await board({ persist: false });
-  if (b.empty) throw new Error('No changes are tracked yet.');
-  const [settings, changes] = await Promise.all([store.getSettings(), store.listChanges()]);
-  // The pack goes to the demo project, or else to the project of the first tracked change the person can see.
-  let projectKey = settings.projectKey;
-  if (!projectKey) {
-    const vis = await visibility(changes);
-    const first = changes.find((c) => vis.map[c.id]);
-    projectKey = first ? vis.map[first.id].projectKey : null;
-  }
-  if (!projectKey) throw new Error('There is no project to write the CAB pack to: track at least one change you can see.');
-  let perm;
-  try { perm = await jira.myPermissions(['CREATE_ISSUES', 'LINK_ISSUES'], { projectKey }); } catch (e) { throw new Error(`Could not check your permissions: ${e.message}`); }
-  if (!perm.CREATE_ISSUES) throw new Error(`You need permission to create work items in ${projectKey}.`);
-  // A double click (or a retry after a slow first call) must not create two packs.
-  if (!(await store.claim(`cabpack:${accountId || 'anon'}`, { value: 1, unit: 'MINUTES' }))) throw new Error('A CAB pack was just created; wait a minute before creating another.');
-  const want = String(windowName || '').toLowerCase();
-  const matched = want ? b.windows.filter((w) => w.name.toLowerCase().includes(want)) : [];
-  const scope = matched.length ? matched : b.windows;
-  // Everyone who can see the project reads the pack: name only changes from this project without issue security.
-  const nameIn = await publicNamer(changes, projectKey);
-  const keyToId = Object.fromEntries(changes.map((c) => [c.key, c.id]));
-  const nameOfShown = (x) => (x.key && keyToId[x.key] ? nameIn(keyToId[x.key]) : 'a restricted change');
-  const isPublic = (x) => Boolean(x.key && keyToId[x.key] && nameIn(keyToId[x.key]) === x.key);
-  const content = [
-    para(`Prepared by Last Path. Times are ${b.zone}; verdicts include a ${b.bufferMin}-minute rollback buffer. A plain change calendar shows ${b.totals.naive} overlap warnings between changes on the same service; Last Path finds ${b.totals.collisions} real outage(s) (about ${money(b.totals.costAtRisk)} at risk), ${b.totals.exposures} case(s) with no redundancy left and ${b.totals.alone} planned outage(s).`),
+function cabDocument(b, chosen, scope, accountId, names) {
+  const t = chosen ? chosen.totals : b.totals;
+  const summary = `A plain change calendar shows ${plural(t.naive, 'overlap warning')} between changes on the same service. Last Path finds ${outageCount(t)} (about ${money(t.costAtRisk)} at risk), ${plural(t.exposures, 'case')} with no redundancy left and ${plural(t.alone, 'planned outage')}.`;
+  const panelType = (t.collisions || t.exposures || t.unchecked || t.alone) ? 'warning' : 'info';
+  const intro = [
+    { type: 'panel', attrs: { panelType }, content: [para(summary)] },
+    para(`Times in ${b.tz}. Verdicts include a ${b.bufferMin}-minute rollback buffer.`),
   ];
-  if (!matched.length && want) content.push(para(`No window matches "${String(windowName).slice(0, 40)}", so the pack covers every upcoming window.`));
-  const linked = new Set();
+  if (t.coveredCollisions) intro.push(para(`Planned downtime also covers ${plural(t.coveredCollisions, 'joint finding')}. Its cost is counted once as planned downtime.`));
+  if (t.unchecked) intro.push(para(`Not checked · ${plural(t.unchecked, 'change')} with unmapped items. Review the service map before approval.`));
+  if (t.notFullyChecked > t.unchecked) intro.push(para(`${plural(t.notFullyChecked - t.unchecked, 'change')} with proven risk also had unmapped items.`));
+  if (b.factsTruncated) intro.push(para('Schedule-wide facts to verify (partial: more groups may matter).'));
+  if (b.factsFailed) intro.push(para('The facts scan failed. Retry it on the board before approval.'));
+  const footer = para(...(accountId ? ['Requested by ', jira.mention(accountId), ' with Last Path.'] : ['Created with Last Path.']));
+  const partial = new Set(b.changes.filter((c) => c.unknownCis.length).map((c) => c.id));
+  const name = (x) => names.has(x.id) ? names.get(x.id).text + (partial.has(x.id) ? ' (unmapped items not checked)' : '') : 'a restricted change';
+  const work = (event) => event.alternativesComplete
+    ? event.changes.map(name).join(' + ')
+    : `Possible participants (limited search) · ${event.changes.map(name).join(', ')}`;
+  const services = (event) => event.services.map((s) => `${s.name} (${s.minutes} min)`).join(', ');
+  let shortened = false;
+  const bounded = (value, max = 360) => {
+    const s = String(value ?? '');
+    if (s.length > max) shortened = true;
+    return clip(s, max);
+  };
+  const table = (head, events, row, max) => {
+    const tr = (values, type) => ({ type: 'tableRow', content: values.map((s) => ({ type, content: [para(bounded(s))] })) });
+    const rows = events.slice(0, max).map((ev) => tr(row(ev), 'tableCell'));
+    if (events.length > max) {
+      shortened = true;
+      rows.push(tr([`… and ${events.length - max} more on the board`, ...head.slice(1).map(() => '—')], 'tableCell'));
+    }
+    return { type: 'table', attrs: { isNumberColumnEnabled: false, layout: 'default' }, content: [tr(head, 'tableHeader'), ...rows] };
+  };
+  const factsRow = (f) => {
+    const prefix = `If the group "${f.groupName}" `;
+    const sentence = f.sentence.startsWith(prefix) ? 'If it ' + f.sentence.slice(prefix.length) : f.sentence;
+    return [`${f.groupName} (recorded ${f.k} of ${f.n})`, sentence];
+  };
+
+  // Build complete sections so shortening never leaves an orphaned heading.
+  // Keep a visible notice even when no table at all fits the budget.
+  for (const max of [24, 12, 6, 3, 1, 0]) {
+    const content = [...intro];
+    for (const w of scope) {
+      if (!max) break;
+      content.push(heading(bounded(w.label)));
+      if (w.collisions.length) {
+        content.push(heading('Outages to resolve', 3),
+          table(['Changes', 'Services down', 'When', 'Items down together', 'At risk'], w.collisions,
+            (c) => [work(c), services(c), c.when, c.lastPath.join(', '), money(c.costAtRisk)], max));
+        const runs = w.collisions.slice(0, max).flatMap((c) => c.runUps || []);
+        if (runs.length) content.push(para(bounded(`No redundancy left next to these outages · ${runs.map(services).join(', ')}.`, 540)));
+      }
+      if (w.exposures.length) content.push(heading('No redundancy left', 3),
+        table(['Changes', 'Services with no spare', 'When', 'Everything depends on'], w.exposures,
+          (e) => [work(e), services(e), e.when, e.singlePoints.join(', ')], max));
+      if (w.alone.length) content.push(heading('Planned outages (approve as downtime)', 3),
+        table(['Change', 'Services down', 'When'], w.alone, (e) => [work(e), services(e), e.when], max));
+      if (w.coveredCollisions.length) content.push(heading('Joint risks during planned downtime (already counted)', 3),
+        table(['Changes', 'Services down', 'When'], w.coveredCollisions, (e) => [work(e), services(e), e.when], max));
+      if (w.totals.unchecked) content.push(para(`Not checked · ${plural(w.totals.unchecked, 'change')} with unmapped items.`));
+      if (!w.totals.changes) content.push(para('No changes are scheduled in this window.'));
+      else if (w.totals.changes === w.totals.safe) content.push(para('Every change in this window is safe as scheduled.'));
+    }
+    if (b.facts?.length && max >= 3) content.push(heading('Facts to verify before the CAB (whole schedule)'),
+      table(['Group', 'If the recorded redundancy is wrong'], b.facts, factsRow, max));
+    if (!max || (b.facts?.length && max < 3)) shortened = true;
+    if (shortened) content.push(para('This pack was shortened. Open the Last Path board for the full findings.'));
+    content.push(footer);
+    const adf = { type: 'doc', version: 1, content };
+    if (bytes(adf) <= ADF_MAX) return { adf, shortened };
+    shortened = true;
+  }
+  throw new Error('The CAB summary is too large to send to Jira.');
+}
+
+async function destination(changes, deadline) {
+  const projects = [...new Set(changes.map((c) => c.projectKey).filter(Boolean))];
+  for (const projectKey of projects) {
+    const perm = await jira.myPermissions(['CREATE_ISSUES', 'LINK_ISSUES'], { projectKey, deadline });
+    if (perm.CREATE_ISSUES) return { projectKey, linkPermission: perm.LINK_ISSUES };
+  }
+  throw new Error('You need permission to create work items in a project with a visible tracked change.');
+}
+
+// Use stable ids end to end. A CAB pack can be read by others in its own
+// project, so only publicly visible changes in that same project can be named.
+async function cabNames(scope, projectKey, deadline, changes) {
+  const shareable = new Set(changes.filter((c) => c.projectKey === projectKey && c.restricted === false).map((c) => c.id));
+  const ids = new Set();
   for (const w of scope) {
-    content.push(heading(w.label, 2));
-    if (w.collisions.length) {
-      content.push(heading('Outages to resolve', 3));
-      content.push(table(['Changes', 'Services down', 'When', 'Items down together', 'At risk'], w.collisions.map((c) => [c.changes.map(nameOfShown).join(' + '), c.services.map((s) => `${s.name} (${s.minutes} min)`).join(', '), c.when, c.lastPath.join(', '), money(c.costAtRisk)])));
-      const runUps = w.collisions.flatMap((c) => c.runUps || []);
-      if (runUps.length) content.push(para(`Just before and after these outages: ${runUps.map((r) => r.services.map((s) => `${s.name} has no spare for ${s.minutes} min`).join(', ')).join('; ')}.`));
+    for (const event of [...w.collisions, ...w.exposures, ...w.alone, ...w.coveredCollisions]) {
+      for (const c of event.changes) if (c.visible && shareable.has(c.id)) ids.add(c.id);
     }
-    if (w.exposures.length) {
-      content.push(heading('No redundancy left', 3));
-      content.push(table(['Changes', 'Services with no spare', 'When', 'Everything depends on'], w.exposures.map((e) => [e.changes.map(nameOfShown).join(' + '), e.services.map((s) => s.name).join(', '), e.when, e.singlePoints.join(', ')])));
+  }
+  const map = await jira.visibleIssues([...ids], { asUserIdentity: false, deadline });
+  const names = new Map();
+  for (const id of ids) {
+    const info = map[id];
+    if (info?.restricted === false && info.projectKey === projectKey) {
+      names.set(id, { key: info.key, text: `${info.key} ${clip(info.summary || '', 52)}`.trimEnd() });
     }
-    if (w.alone.length) {
-      content.push(heading('Planned outages (approve as downtime)', 3));
-      content.push(table(['Change', 'Services down', 'When'], w.alone.map((a) => [nameOfShown(a.changes[0]), a.services.map((s) => s.name).join(', '), a.when])));
+  }
+  return names;
+}
+
+async function createPack(projectKey, title, adf, deadline, accountId) {
+  const types = await jira.issueTypeCandidates(projectKey, { cab: true, deadline });
+  const claim = `cabpack:${accountId || 'anon'}`;
+  if (!(await store.claimCabPack(claim))) {
+    throw new Error('A CAB pack was just created or is being created. Check Jira before trying again in a minute.');
+  }
+  let waitingForResponse = false;
+  const typeWarnings = [];
+  try {
+    for (const type of types) {
+      const issueType = String(type.name || type.id);
+      let blocked;
+      try {
+        blocked = await jira.cabFieldBlockers(projectKey, type.id, deadline);
+      } catch (e) {
+        // Only a definitive refusal for this advertised type warrants trying the next one.
+        if (![400, 403, 404, 422].includes(e.status)) throw e;
+        typeWarnings.push(`${issueType} — field metadata unavailable (${e.status}). ${e.message}`);
+        continue;
+      }
+      if (blocked.length) {
+        typeWarnings.push(`${issueType} — ${blocked.join(', ')}.`);
+        continue;
+      }
+      try {
+        waitingForResponse = true;
+        const issue = await jira.createIssueAdf(projectKey, type.id, title, adf, deadline);
+        return { issue, issueType, typeWarnings };
+      } catch (e) {
+        // Jira may already have committed the POST, even when a gateway replied.
+        // Only a refusal or a pre-dispatch deferral can exclude a creation.
+        if (jira.uncertainWrite(e) || (!e.deferred && e.status < 400)) throw e;
+        waitingForResponse = false;
+        if (e.status !== 400 && e.status !== 422) throw e;
+        typeWarnings.push(`${issueType} — ${e.message}`);
+      }
     }
-    if (!w.collisions.length && !w.exposures.length && !w.alone.length) content.push(para('Every change in this window is safe as scheduled.'));
-    for (const ev of [...w.collisions, ...w.exposures, ...w.alone]) for (const x of ev.changes) if (isPublic(x)) linked.add(x.key);
+    throw new Error(`No issue type in ${projectKey} can take this CAB pack. ${typeWarnings.join(' ')}`);
+  } catch (e) {
+    // A transport failure may hide a successful POST. Keep the claim in that case.
+    if (!waitingForResponse) await store.release(claim);
+    else throw new Error('Jira did not confirm creation. Check the project for the CAB pack before trying again.');
+    throw e;
   }
-  if (b.facts && b.facts.length) {
-    content.push(heading('Facts to verify before the CAB', 2));
-    content.push(table(['Group', 'If the recorded redundancy is wrong'], b.facts.map((f) => [`${f.groupName} (recorded: ${f.k} of ${f.n})`, f.sentence])));
-  }
-  content.push(para(accountId ? 'Requested by ' : 'Created ', ...(accountId ? [jira.mention(accountId), txt(' with Last Path.')] : [txt('with Last Path.')])));
-  let adf = { type: 'doc', version: 1, content };
-  for (const max of [12, 6, 3]) {
-    if (JSON.stringify(adf).length <= ADF_MAX) break;
-    adf = { ...adf, content: content.map((n) => (n.type === 'table' ? capTable(n, max) : n)) };
-  }
-  if (JSON.stringify(adf).length > ADF_MAX) adf = { ...adf, content: adf.content.filter((n) => !isFactsTable(n)) };
-  const types = await jira.issueTypeCandidates(projectKey);
-  const task = types.find((t) => ['Task', 'Story'].includes(String(t.untranslatedName || t.name))) || types[0];
-  const title = `CAB pack: ${scope.length === 1 ? scope[0].name : 'upcoming change windows'} (${fmt(Date.now(), safeZone(settings.tz))})`;
-  const issue = await jira.createIssueAdf(projectKey, task.id, title, adf);
+}
+
+function linkCounts(total, links = 0, failed = 0, pending = 0, unconfirmed = 0) {
+  return {
+    links, notLinked: total - links, failed, linksFailed: failed,
+    linksPending: pending, linksUnconfirmed: unconfirmed, linksSkipped: total - links - failed - pending - unconfirmed,
+  };
+}
+
+async function linkBatch(key, keys, total, deadline) {
   let links = 0;
   let failed = 0;
-  const toLink = [...linked];
-  if (perm.LINK_ISSUES) {
-    for (const k of toLink.slice(0, MAX_LINKS)) {
-      // eslint-disable-next-line no-await-in-loop
-      try { await jira.linkIssues(issue.key, k); links += 1; } catch (e) { failed += 1; console.warn('link failed', e.message); }
-    }
+  let unconfirmed = 0;
+  let throttled = false;
+  for (let i = 0; i < keys.length && !throttled && Date.now() + 500 < deadline; i += 3) {
+    await Promise.all(keys.slice(i, i + 3).map(async (target) => {
+      try {
+        await jira.linkIssues(key, target, deadline);
+        links += 1;
+      } catch (e) {
+        if (jira.uncertainWrite(e)) unconfirmed += 1;
+        else if (!e.deferred || e.status) failed += 1;
+        if (e.status === 429 || e.deferred || e.ambiguous) throttled = true;
+      }
+    }));
   }
-  return { key: issue.key, links, notLinked: toLink.length - links, linkPermission: !!perm.LINK_ISSUES, failed, windows: scope.length, shortened: JSON.stringify(adf).length < JSON.stringify({ type: 'doc', version: 1, content }).length };
+  return linkCounts(total, links, failed, 0, unconfirmed);
+}
+
+// The UI can show the created key before any link request starts. Never accept
+// arbitrary issue keys from the client or rely on a cached permission decision.
+export async function linkCabPack({ accountId }, linkToken) {
+  const job = typeof linkToken === 'string' && /^[a-f0-9-]{36}$/.test(linkToken) && await store.getCabLinks(linkToken);
+  const checkJob = () => {
+    if (!job || !accountId || job.accountId !== accountId || !(Date.now() < job.createdAt + 60 * MIN)) {
+      throw new Error('This CAB link request has expired or belongs to someone else.');
+    }
+  };
+  checkJob();
+  const deadline = Date.now() + 10_000;
+  const { issue, ids, projectKey, total } = job;
+  const [perm, user, app] = await Promise.all([
+    jira.myPermissions(['LINK_ISSUES'], { issueId: issue.id, deadline }),
+    jira.visibleIssues([issue.id, ...ids], { deadline }),
+    jira.visibleIssues(ids, { asUserIdentity: false, deadline }),
+  ]);
+  const pack = user[issue.id];
+  if (pack?.projectKey !== projectKey || !pack.labels.includes('last-path-cab-pack')) {
+    throw new Error('The CAB pack is no longer available in its original project.');
+  }
+  if (!perm.LINK_ISSUES) return { key: pack.key, linkPermission: false, ...linkCounts(total) };
+  const allowed = ids.filter((id) => user[id]?.projectKey === projectKey && user[id].restricted === false
+    && app[id]?.projectKey === projectKey && app[id].restricted === false);
+  // Recheck access above even when returning the winning invocation's receipt.
+  const counts = await store.runCabLinksOnce(linkToken, () => {
+    checkJob(); // Permissions or storage can take us past the job and its original claim.
+    return linkBatch(pack.key, allowed.map((id) => app[id].key), total, deadline);
+  });
+  return { key: pack.key, linkPermission: true, ...counts };
+}
+
+export async function cabPack({ accountId }, windowName, { deferLinks = false } = {}) {
+  const deadline = Date.now() + 20_000;
+  const b = await board({ persist: false, details: false, textOnly: true });
+  if (b.empty || !b.totals.changes || !b.windows?.length) throw new Error('No upcoming changes are tracked yet.');
+  if (b.visibilityFailed) throw new Error('Jira could not confirm visibility. Try creating the CAB pack again later.');
+  const chosen = resolveScope(b.windows, windowName);
+  const scope = chosen ? [chosen] : b.windows;
+  const { projectKey, linkPermission } = await destination(b.changes, deadline);
+  const names = await cabNames(scope, projectKey, deadline, b.changes);
+  const { adf, shortened } = cabDocument(b, chosen, scope, accountId, names);
+  const { issue, issueType, typeWarnings } = await createPack(projectKey, cabTitle(scope, b), adf, deadline, accountId);
+  const total = names.size;
+  const result = {
+    key: issue.key, windows: scope.length, shortened, issueType, typeWarnings,
+    linkPermission, linkToken: null, ...linkCounts(total),
+  };
+  if (!linkPermission || !total) return result;
+  const ids = [...names.keys()].slice(0, MAX_LINKS);
+  if (!deferLinks) {
+    const counts = await linkBatch(issue.key, ids.map((id) => names.get(id).key), total, Math.min(deadline, Date.now() + 8000));
+    return { ...result, ...counts };
+  }
+  try {
+    const linkToken = randomUUID();
+    await store.saveCabLinks(linkToken, { accountId, issue, ids, total, projectKey, createdAt: Date.now() });
+    return { ...result, linkToken, ...linkCounts(total, 0, 0, ids.length) };
+  } catch (e) {
+    // The pack exists. Preserve its key and report the skipped links.
+    console.warn('Could not queue CAB links', e.message);
+    return result;
+  }
 }
 
 export async function cabPackText(ctx, windowName) {
   const r = await cabPack(ctx, windowName);
-  const extra = !r.linkPermission ? ' It is not linked to the changes because you cannot link work items in that project.' : (r.notLinked ? ` ${r.notLinked} change(s) were not linked.` : '');
-  return `Created the CAB pack ${r.key} covering ${r.windows} window(s), linked to ${r.links} change(s).${extra}`;
+  const lines = [`Created the CAB pack ${r.key} covering ${plural(r.windows, 'window')}, linked to ${plural(r.links, 'change')}.`];
+  if (!r.linkPermission) lines.push('You cannot link work items in that project.');
+  else {
+    if (r.linksFailed) lines.push(`${plural(r.linksFailed, 'link')} failed.`);
+    if (r.linksUnconfirmed) lines.push(`Jira did not confirm ${plural(r.linksUnconfirmed, 'link')}. Check the pack before retrying.`);
+    if (r.linksSkipped) lines.push(`${plural(r.linksSkipped, 'link was', 'links were')} skipped.`);
+  }
+  if (r.shortened) lines.push('Some details were shortened. See the board for the full findings.');
+  if (r.typeWarnings.length) lines.push(`Used ${r.issueType}. ${r.typeWarnings.join(' ')}`);
+  return lines.join(' ');
 }

@@ -4,27 +4,41 @@
 // property current never rewrites a change record (a stale copy could otherwise undo someone's edit).
 // Plans live under plan:<id> with a one-hour TTL; locks use FAIL_IF_EXISTS keys with a TTL.
 import { kvs, WhereConditions } from '@forge/kvs';
+import { randomUUID } from 'node:crypto';
 
 const KEYS = { topology: 'topology', windows: 'windows', settings: 'settings' };
 const CHANGE_PREFIX = 'chg:';
 const VERDICT_PREFIX = 'vrd:';
+const CLEANUP_PREFIX = 'cleanup:';
+const SCHEDULE = 'schedule-index';
+const PREVIOUS_MAP = 'demo:previous-map';
+const RESET_MESSAGE = 'The demo schedule is updating. Finish the reset in Last Path setup.';
 const HOUR = { value: 1, unit: 'HOURS' };
+const fits = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8') < 240 * 1024;
+function bounded(value) {
+  if (!fits(value)) throw new Error('This value is too large for Last Path storage. Reduce its size and try again.');
+  return value;
+}
 
-export async function getTopology() { return (await kvs.get(KEYS.topology)) || { cis: [], groups: [], services: [] }; }
-export async function setTopology(t) { await kvs.set(KEYS.topology, t); }
-export async function clearTopology() { await kvs.delete(KEYS.topology); }
+export async function getTopology() {
+  const [current, previous] = await Promise.all([kvs.get(KEYS.topology), kvs.get(PREVIOUS_MAP)]);
+  return previous || current || { cis: [], groups: [], services: [] };
+}
 
-export async function getWindows() { return (await kvs.get(KEYS.windows)) || []; }
-export async function setWindows(w) { await kvs.set(KEYS.windows, w); }
-export async function clearWindows() { await kvs.delete(KEYS.windows); }
+export async function getWindows() {
+  const windows = await kvs.get(KEYS.windows) || [];
+  // Existing demos retain the original label until the next weekly rollover or reset.
+  return windows.map((w) => w.id === 'f-qe' && w.name === 'Quarter-end freeze' ? { ...w, name: 'Change freeze' } : w);
+}
 
 export async function getSettings() { return (await kvs.get(KEYS.settings)) || { bufferMin: 30, tz: 'UTC' }; }
-export async function setSettings(s) { await kvs.set(KEYS.settings, s); }
+export async function setSettings(s) { await kvs.set(KEYS.settings, bounded(s)); }
 
-async function listPrefix(prefix) {
+async function listPrefix(prefix, deadline = Infinity) {
   const out = [];
   let cursor;
   do {
+    if (Date.now() + 250 >= deadline) break;
     let q = kvs.query().where('key', WhereConditions.beginsWith(prefix)).limit(100);
     if (cursor) q = q.cursor(cursor);
     // eslint-disable-next-line no-await-in-loop
@@ -38,8 +52,10 @@ async function listPrefix(prefix) {
 // Batch writes report per-key failures instead of failing as a whole: retry the failed keys once, then throw with the
 // count so the caller never reports a partial write as complete.
 async function batchSetChecked(entries) {
-  for (let i = 0; i < entries.length; i += 20) {
-    const slice = entries.slice(i, i + 20);
+  // 15 even at the 240 KiB per-value ceiling leaves space in a 4 MB request.
+  for (let i = 0; i < entries.length; i += 15) {
+    const slice = entries.slice(i, i + 15);
+    for (const entry of slice) bounded(entry.value);
     // eslint-disable-next-line no-await-in-loop
     let res = await kvs.batchSet(slice);
     let failed = (res && res.failedKeys) || [];
@@ -69,48 +85,237 @@ async function batchDeleteChecked(keys) {
 }
 
 // ----- changes (one key per tracked work item, keyed by the stable issue id) -----
-// listChanges uses a KVS query, which is eventually consistent: right after a write, read that key with getChange.
-export async function listChanges() { return (await listPrefix(CHANGE_PREFIX)).map((r) => r.value); }
-export async function getChange(id) { return kvs.get(CHANGE_PREFIX + id); }
-export async function putChange(c) { await kvs.set(CHANGE_PREFIX + c.id, c); }
-export async function putChanges(list) { await batchSetChecked(list.map((c) => ({ key: CHANGE_PREFIX + c.id, value: c }))); }
-export async function deleteChange(id) { await kvs.delete(CHANGE_PREFIX + id); }
-export async function deleteChanges(ids) { await batchDeleteChecked(ids.map((id) => CHANGE_PREFIX + id)); }
+// Query results can lag. Keep a small membership index for additions, and confirm rows by key (strictly
+// consistent). Include legacy keys from the query so existing installations need no offline migration.
+// https://developer.atlassian.com/platform/forge/storage-reference/kvs/#data-consistency
+const schedule = async () => await kvs.get(SCHEDULE) || { revision: 0, ids: [] };
+export const getRevision = async () => (await schedule()).revision;
+// Installations upgraded with existing rows have no aliases. Fill gaps under the same writer as edits.
+// This is bookkeeping only, so it must not invalidate a reviewed plan or add a stale issue to the index.
+export async function ensureAliases(ids, revision) {
+  const load = async () => {
+    const index = await schedule();
+    if (index.revision !== revision) throw new Error('The schedule changed. Refresh and try again.');
+    return index;
+  };
+  const current = await load();
+  if (ids.every((id) => current.aliases?.[id])) return current.aliases || {};
+  return withWriter(async () => {
+    const index = await load();
+    const aliases = { ...index.aliases };
+    for (const id of ids) aliases[id] ??= randomUUID();
+    await kvs.set(SCHEDULE, bounded({ ...index, aliases }));
+    return aliases;
+  }, { maintenance: true });
+}
+const byStart = (a, b) => a.start - b.start || String(a.key).localeCompare(String(b.key));
+function nextIndex(index, add = [], remove = []) {
+  const ids = new Set(index.ids);
+  const aliases = { ...index.aliases };
+  for (const id of add) {
+    ids.add(String(id));
+    aliases[id] ??= randomUUID();
+  }
+  for (const id of remove) {
+    ids.delete(String(id));
+    delete aliases[id];
+  }
+  return { ...index, aliases, revision: index.revision + 1, ids: [...ids] };
+}
+export async function listChanges(index) {
+  const [meta, rows] = await Promise.all([index || schedule(), listPrefix(CHANGE_PREFIX)]);
+  if (meta.resetting) throw new Error(RESET_MESSAGE);
+  const ids = [...new Set([...meta.ids, ...rows.map((r) => r.key.slice(CHANGE_PREFIX.length))])];
+  const out = [];
+  for (let i = 0; i < ids.length; i += 25) {
+    const values = await Promise.all(ids.slice(i, i + 25).map((id) => getChange(id, meta)));
+    for (const c of values) {
+      if (!c) continue;
+      const shifted = meta.rollover?.times[c.id];
+      out.push(shifted ? { ...c, ...shifted } : c);
+    }
+  }
+  if (!index && meta.revision !== await getRevision()) throw new Error('The schedule is updating. Refresh in a moment.');
+  return out.sort(byStart);
+}
+
+// A reader straddling a commit retries. During rollover the index contains the complete target week, even if
+// some of the change keys still contain last week's times. No reader needs to wait for batch writes to finish.
+export async function readState({ allowReset = false } = {}) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const index = await schedule();
+    if (index.resetting && !allowReset) throw new Error(RESET_MESSAGE);
+    // Only setup and reset request metadata while reset batches are being written. No intermediate
+    // combination of old and new rows can reach analysis, Jira mirrors or map import previews.
+    const [topology, windows, changes, settings] = await Promise.all([
+      getTopology(), getWindows(), index.resetting ? [] : listChanges(index), getSettings(),
+    ]);
+    if (index.revision !== await getRevision()) continue;
+    const shift = index.rollover;
+    return {
+      topology, windows: shift?.windows || windows, settings: shift?.settings || settings,
+      changes: index.seeding ? changes.filter((c) => !index.seeding.includes(c.id)) : changes,
+      revision: index.revision, rolling: !!shift,
+    };
+  }
+  throw new Error('The schedule is updating. Refresh in a moment.');
+}
+
+// All mutations below run under withWriter. Single edits, map commits and plan application include the
+// revision in the same transaction. Bulk demo writes first publish a resumable operation record.
+export async function getChange(id, index) {
+  const meta = index || await schedule();
+  if (meta.resetting) throw new Error(RESET_MESSAGE);
+  if (meta.discarded?.includes(String(id))) return undefined;
+  return kvs.get(CHANGE_PREFIX + id);
+}
+export async function putChange(c) {
+  const index = nextIndex(await schedule(), [c.id]);
+  await kvs.transact().set(CHANGE_PREFIX + c.id, bounded(c)).set(SCHEDULE, index).execute();
+}
+export async function deleteChange(id) { await deleteChanges([id]); }
+export async function deleteChanges(ids) {
+  let index = await schedule();
+  for (let i = 0; i < ids.length; i += 24) {
+    const slice = ids.slice(i, i + 24);
+    index = nextIndex(index, [], slice);
+    let tx = kvs.transact().set(SCHEDULE, index);
+    for (const id of slice) tx = tx.delete(CHANGE_PREFIX + id);
+    await tx.execute();
+  }
+}
+
+// A reset exceeds the transaction limit. Persist the full small demo target before overwriting any rows.
+// Publish the map, window, membership, missing list and end of the updating state in one transaction.
+// Until that transaction succeeds even the raw keys of unrelated tracked work remain untouched.
+export async function beginReset(settings, resetting) {
+  const index = { ...nextIndex(await schedule()), resetting: true };
+  await kvs.transact().set(SCHEDULE, index).set(KEYS.settings, bounded({ ...settings, resetting })).execute();
+}
+export async function finishReset(op, topology, settings, windows) {
+  const { rows, drop, unreadable } = op;
+  const ids = rows.map((c) => c.id);
+  await batchSetChecked(rows.map((c) => ({ key: CHANGE_PREFIX + c.id, value: c })));
+  await queueCleanup(drop);
+  const index = nextIndex(await schedule(), ids, drop);
+  delete index.resetting;
+  if (drop.length) index.discarded = drop;
+  const missing = unreadable.filter((id) => ids.includes(id));
+  const tx = kvs.transact().set(SCHEDULE, bounded(index)).set(KEYS.settings, bounded(settings))
+    .set(KEYS.topology, bounded(topology)).set(KEYS.windows, bounded(windows));
+  await (missing.length ? tx.set('missing', missing) : tx.delete('missing')).execute();
+  try { await discardRows(index); } catch (e) { console.warn('Reset row cleanup deferred', e.message); }
+}
+// Prefix queries also find pre-index rows. Keep the committed exclusion list until all those keys are
+// physically gone, even if cleanup was interrupted. Every writer completes this before re-adding a row.
+async function discardRows(index) {
+  if (!index.discarded?.length) return;
+  await batchDeleteChecked(index.discarded.map((id) => CHANGE_PREFIX + id));
+  const { discarded, ...clean } = index;
+  await kvs.set(SCHEDULE, clean);
+}
+// The 25 demo rows plus their map and settings do not fit in one transaction. Readers use the previous
+// map and skip staged rows until commitMap removes both guards atomically. A retry sees the previous map too.
+export async function stageDemo(previous, topology, rows) {
+  const ids = rows.map((c) => c.id);
+  const index = nextIndex(await schedule(), ids);
+  await kvs.transact().set(PREVIOUS_MAP, bounded(previous)).set(SCHEDULE, { ...index, seeding: ids }).execute();
+  await kvs.set(KEYS.topology, bounded(topology));
+  await batchSetChecked(rows.map((c) => ({ key: CHANGE_PREFIX + c.id, value: c })));
+}
+export async function cancelSeed(previous, settings) {
+  const { seeding } = await schedule();
+  if (!seeding) return setSettings(settings);
+  // Leave the staging guard in place if either deletion or the final commit is interrupted.
+  await deleteChanges(seeding);
+  await commitMap(previous, settings);
+}
+export async function commitMap(topology, settings, windows) {
+  const index = nextIndex(await schedule());
+  const staged = index.seeding;
+  delete index.seeding;
+  delete index.rollover;
+  let tx = kvs.transact().set(SCHEDULE, index).set(KEYS.settings, bounded(settings));
+  if (staged) tx = tx.delete(PREVIOUS_MAP);
+  if (topology !== undefined) tx = topology ? tx.set(KEYS.topology, bounded(topology)) : tx.delete(KEYS.topology);
+  if (windows !== undefined) tx = windows ? tx.set(KEYS.windows, bounded(windows)) : tx.delete(KEYS.windows);
+  await tx.execute();
+}
+export async function rollWeek({ changes, windows, settings }) {
+  const moved = changes.filter((c) => c.demo);
+  const times = Object.fromEntries(moved.map(({ id, start, end, weekOf }) => [id, { start, end, weekOf }]));
+  const index = nextIndex(await schedule(), moved.map((c) => c.id));
+  await kvs.set(SCHEDULE, bounded({ ...index, rollover: { times, windows, settings } }));
+  await batchSetChecked(moved.map((c) => ({ key: CHANGE_PREFIX + c.id, value: c })));
+  await commitMap(undefined, settings, windows);
+}
 
 // ----- last verdict written to each work item's issue property -----
-export async function listVerdicts() {
+export async function listVerdicts(deadline) {
   const out = {};
-  for (const r of await listPrefix(VERDICT_PREFIX)) out[r.key.slice(VERDICT_PREFIX.length)] = r.value;
+  for (const r of await listPrefix(VERDICT_PREFIX, deadline)) out[r.key.slice(VERDICT_PREFIX.length)] = r.value;
   return out;
 }
 export async function getVerdict(id) { return kvs.get(VERDICT_PREFIX + id); }
+export const getMirrorCursor = () => kvs.get('mirror-cursor');
+export const setMirrorCursor = (id) => kvs.set('mirror-cursor', String(id));
 export async function putVerdict(id, v) { await kvs.set(VERDICT_PREFIX + id, v); }
 export async function deleteVerdict(id) { await kvs.delete(VERDICT_PREFIX + id); }
 export async function deleteVerdicts(ids) { await batchDeleteChecked(ids.map((id) => VERDICT_PREFIX + id)); }
+
+// Queue work before removing a schedule row. One key per id keeps retries bounded even across many removals.
+export async function queueCleanup(ids) {
+  await batchSetChecked([...new Set(ids)].map((id) => ({ key: CLEANUP_PREFIX + id, value: Date.now() })));
+}
+export async function pendingCleanup(deadline) {
+  const rows = await listPrefix(CLEANUP_PREFIX, deadline);
+  return rows.sort((a, b) => a.value - b.value).map((r) => r.key.slice(CLEANUP_PREFIX.length));
+}
+export async function finishCleanup(ids) {
+  await batchDeleteChecked(ids.map((id) => CLEANUP_PREFIX + id));
+}
 
 // ----- tracked changes whose work item the app could not read at the last hourly check -----
 export async function getMissing() { return kvs.get('missing'); }
 export async function setMissing(ids) { if (ids.length) await kvs.set('missing', ids); else await kvs.delete('missing'); }
 
-// ----- cached "facts to verify" (recomputed when the map, the schedule or the hour changes) -----
+// ----- cached "facts to verify" (invalidated by edits and live schedule boundaries) -----
 export async function getFactsCache() { return kvs.get('facts-cache'); }
-export async function setFactsCache(v) { await kvs.set('facts-cache', v); }
+export async function setFactsCache(v) { if (fits(v)) await kvs.set('facts-cache', v); }
 
 // ----- plans (expire after an hour; callers also check createdAt, because expired keys can linger before deletion) -----
-export async function savePlan(plan) { await kvs.set(`plan:${plan.id}`, plan, { ttl: HOUR }); }
+export async function savePlan(plan) { await kvs.set(`plan:${plan.id}`, bounded(plan), { ttl: HOUR }); }
 export async function getPlan(id) { return kvs.get(`plan:${id}`); }
 export async function deletePlan(id) { await kvs.delete(`plan:${id}`); }
+export async function saveCabLinks(token, data) { await kvs.set(`cab-links:${token}`, bounded(data), { ttl: HOUR }); }
+export async function getCabLinks(token) { return kvs.get(`cab-links:${token}`); }
+// Keep the job for its original owner and expiry checks. A conditional marker
+// lives at least as long as the remaining job lifetime, including if posting is
+// interrupted. Replace it with aggregate counts only, never with a fresh job.
+export async function runCabLinksOnce(token, post) {
+  const key = `cab-link-result:${token}`;
+  if (!await claim(key, HOUR)) {
+    const receipt = await kvs.get(key);
+    if (receipt?.counts) return receipt.counts;
+    throw new Error('Last Path is already linking this CAB pack or could not confirm the result. Check the pack in Jira.');
+  }
+  const counts = await post();
+  try { await kvs.set(key, { counts }, { ttl: HOUR }); }
+  catch (e) {
+    // Never release the marker or hide what Jira confirmed after a receipt failure.
+    console.warn('Could not save CAB link counts', e.message);
+  }
+  return counts;
+}
 
 // Several changes and the plan deletion in one transaction (all or nothing; at most 25 operations).
-export async function applyMoves(changes, planId) {
-  if (changes.length + 1 > 25) {
-    await putChanges(changes);
-    await deletePlan(planId);
-    return;
-  }
-  let tx = kvs.transact();
-  for (const c of changes) tx = tx.set(CHANGE_PREFIX + c.id, c);
+export async function applyMoves(changes, planId, guard) {
+  if (changes.length > 12) throw new Error('This plan is too large to apply. Plan again.');
+  const index = nextIndex(await schedule(), changes.map((c) => c.id));
+  let tx = kvs.transact().set(SCHEDULE, index);
+  for (const c of changes) tx = tx.set(CHANGE_PREFIX + c.id, bounded(c));
   tx = tx.delete(`plan:${planId}`);
+  if (guard) guard();
   await tx.execute();
 }
 
@@ -121,17 +326,74 @@ const TTL_MS = { SECONDS: 1000, MINUTES: 60000, HOURS: 3600000, DAYS: 86400000 }
 export async function claim(key, ttl) {
   const now = Date.now();
   const until = now + ttl.value * (TTL_MS[ttl.unit] || 60000);
+  const value = { at: now, until, token: randomUUID() };
+  const reserve = () => kvs.set(key, value, { keyPolicy: 'FAIL_IF_EXISTS', ttl });
   try {
-    await kvs.set(key, { at: now, until }, { keyPolicy: 'FAIL_IF_EXISTS', ttl });
+    await reserve();
     return true;
   } catch (e) {
     const existing = await kvs.get(key);
-    if (existing && existing.until && existing.until < now) {
-      await kvs.set(key, { at: now, until }, { ttl });
+    if (!existing) {
+      // The previous owner may have released the lock between our conditional set and this read.
+      try { await reserve(); } catch (again) { if (await kvs.get(key)) return false; throw again; }
       return true;
     }
-    if (existing) return false;
-    throw e;
+    if (!existing.until || existing.until > now) return false;
+    // TTL deletion may lag expiry. Only one contender may retire this generation. Never unconditionally
+    // overwrite the original key, since a fresh owner may already hold it by the time we get here.
+    const marker = `retire:${existing.token || key + ':' + existing.at}`;
+    if (!await claim(marker, { value: 90, unit: 'SECONDS' })) return false;
+    const stale = await kvs.get(key);
+    if (stale && (stale.token !== existing.token || stale.until !== existing.until)) return false;
+    if (stale) await kvs.delete(key);
+    try { await reserve(); } catch (again) { if (await kvs.get(key)) return false; throw again; }
+    return true;
   }
 }
 export async function release(key) { await kvs.delete(key); }
+
+// Storage can expire an old marker between the final read and the delete
+// in claim(). Serialize just that acquisition per creator. This short guard
+// is never retired manually by a contender, even if TTL cleanup is late.
+export async function claimCabPack(key) {
+  const guard = 'acquire:' + key;
+  try {
+    await kvs.set(guard, true, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 1, unit: 'MINUTES' } });
+  } catch (e) {
+    if (await kvs.get(guard)) return false;
+    throw e;
+  }
+  try { return await claim(key, { value: 1, unit: 'MINUTES' }); }
+  finally {
+    try { await release(guard); }
+    catch (e) { console.warn('CAB acquisition guard will expire', e.message); }
+  }
+}
+
+// Forge KVS is installation-scoped. One conditional lock serializes all schedule writers across invocations,
+// including the revision check and commit. It lasts longer than either a UI invocation or a Rovo action.
+// https://developer.atlassian.com/platform/forge/storage-reference/kvs-api/#change-write-conflict-strategy
+const WRITER = 'schedule-writer';
+export async function withWriter(fn, { maintenance = false, wait = true, resumeReset = false } = {}) {
+  for (let attempt = 0; attempt < (wait ? 16 : 1); attempt += 1) {
+    if (attempt) await new Promise((resolve) => { setTimeout(resolve, 75); });
+    if (!await claim(WRITER, { value: 90, unit: 'SECONDS' })) continue;
+    try {
+      const [index, settings] = await Promise.all([schedule(), maintenance ? null : getSettings()]);
+      if (index.resetting && !resumeReset) throw new Error(RESET_MESSAGE);
+      if (index.discarded) await discardRows(index);
+      if (!maintenance) {
+        if (settings.removal) throw new Error('Demo removal is in progress. Finish it in Last Path setup.');
+        if (settings.pendingDemo) throw new Error('Demo loading is in progress. Click Load demo again in Last Path setup.');
+        if (index.rollover) throw new Error('The demo week is updating. Refresh in a moment.');
+      }
+      return await fn();
+    } finally {
+      // The write may already have committed. Preserve its receipt (or its original error).
+      // An unreleased lock expires and can then be reclaimed by the next writer.
+      try { await release(WRITER); } catch (e) { console.warn('Writer lock will expire', e.message); }
+    }
+  }
+  if (!wait) return undefined;
+  throw new Error('The schedule is updating. Try again in a moment.');
+}

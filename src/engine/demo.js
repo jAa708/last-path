@@ -115,7 +115,7 @@ function windows(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
     { id: 'w-sun', name: 'Sunday night window', type: 'maintenance', start: localAt(1, 0), end: localAt(1, 6) },
     { id: 'w-tue', name: 'Tuesday evening window', type: 'maintenance', start: localAt(3, 22), end: localAt(4, 2) },
     { id: 'w-thu', name: 'Thursday evening window', type: 'maintenance', start: localAt(5, 22), end: localAt(6, 2) },
-    { id: 'f-qe', name: 'Quarter-end freeze', type: 'freeze', start: localAt(2, 8), end: localAt(3, 20) },
+    { id: 'f-qe', name: 'Change freeze', type: 'freeze', start: localAt(2, 8), end: localAt(3, 20) },
   ];
 }
 

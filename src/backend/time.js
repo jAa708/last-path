@@ -1,0 +1,167 @@
+// One wall-clock parser for the sidebar, Rovo and MCP. No implicit machine time zone.
+const MIN = 60_000;
+const DAY = 1440 * MIN;
+export const pad = (n) => String(n).padStart(2, '0');
+export const plural = (n, singular, many = `${singular}s`) => `${n} ${n === 1 ? singular : many}`;
+const dates = new Map();
+function formatter(tz, kind = 'parts') {
+  const key = `${tz}/${kind}`;
+  if (!dates.has(key)) {
+    if (dates.size >= 48) dates.clear();
+    const detail = {
+      parts: { year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', second: '2-digit' },
+      date: { weekday: 'short', month: 'short', day: 'numeric' },
+      time: {},
+    }[kind];
+    dates.set(key, new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', ...detail,
+    }));
+  }
+  return dates.get(key);
+}
+export function safeZone(tz) {
+  if (!tz || typeof tz !== 'string') return 'UTC';
+  try { formatter(tz); return tz; } catch (e) { return 'UTC'; }
+}
+export function localParts(ms, tz) {
+  const p = Object.fromEntries(formatter(tz).formatToParts(ms).map((x) => [x.type, x.value]));
+  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, wd: p.weekday, sec: +p.second };
+}
+function tzOffsetMs(ms, tz) {
+  const p = localParts(ms, tz);
+  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.sec) - Math.floor(ms / 1000) * 1000;
+}
+export function offsetLabel(ms, tz) {
+  const minutes = Math.round(tzOffsetMs(ms, tz) / MIN);
+  const abs = Math.abs(minutes);
+  return `${minutes < 0 ? '-' : '+'}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+}
+export function zoneLabel(tz, ms = Date.now()) {
+  return tz === 'UTC' ? 'UTC' : `UTC${offsetLabel(ms, tz)}`;
+}
+function validWall(y, mo, d, h, mi) {
+  return [y, mo, d, h, mi].every(Number.isInteger) && y >= 1000 && y <= 9999 && mo >= 1 && mo <= 12
+    && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate() && h >= 0 && h < 24 && mi >= 0 && mi < 60;
+}
+// Try the offsets on both sides of the date and round-trip each candidate. This handles half-hour changes too.
+function wallInstants(wall, tz) {
+  const offsets = new Set([wall - DAY, wall, wall + DAY].map((t) => tzOffsetMs(t, tz)));
+  return [...offsets].map((off) => wall - off).filter((t) => t + tzOffsetMs(t, tz) === wall).sort((a, b) => a - b);
+}
+// Automatic demo dates use the earlier instant on a fold and advance by the gap on a skipped clock time.
+export function zonedToUtc(y, mo, d, h, mi, tz) {
+  const wall = Date.UTC(y, mo - 1, d, h, mi);
+  return wallInstants(wall, tz)[0] ?? (wall - tzOffsetMs(wall - DAY, tz));
+}
+export function localToUtc(y, mo, d, h, mi, tz) {
+  if (!validWall(y, mo, d, h, mi)) return NaN;
+  const hits = wallInstants(Date.UTC(y, mo - 1, d, h, mi), tz);
+  return hits.length === 1 ? hits[0] : NaN;
+}
+
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function humanTime(s, settings, tz) {
+  const clock = s.match(/\b(\d{1,2})(?:[:.](\d{2})\s*([ap]\.?m\.?)?|\s*([ap]\.?m\.?))(?=$|[\s,])/);
+  if (!clock) return null;
+  const ap = clock[3] || clock[4];
+  let h = +clock[1];
+  const mi = +(clock[2] || 0);
+  if (ap) {
+    if (h < 1 || h > 12) return null;
+    h = h % 12 + (ap[0] === 'p' ? 12 : 0);
+  }
+  let rest = s.replace(clock[0], ' ').replace(/\b(?:at|on|this)\b|,/g, ' ');
+  const day = rest.match(/\b(sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\b/);
+  const want = day ? DAYS.indexOf(day[0].slice(0, 3)) : -1;
+  if (day) rest = rest.replace(day[0], ' ');
+  rest = rest.trim().replace(/\s+/g, ' ');
+  const p = localParts(settings.saturday || Date.now(), tz);
+  const anchor = Date.UTC(p.y, p.mo - 1, p.d);
+  if (!rest && day) {
+    const base = new Date(anchor + (want - new Date(anchor).getUTCDay() + 7) % 7 * DAY);
+    return [base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), h, mi];
+  }
+  const date = rest.match(/^(?:(\d{1,2}) ([a-z]+)|([a-z]+) (\d{1,2}))(?: (\d{4}))?$/);
+  if (!date) return null;
+  const month = date[2] || date[3];
+  if (!/^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/.test(month)) return null;
+  const mo = MONTHS.indexOf(month.slice(0, 3)) + 1;
+  const d = +(date[1] || date[4]);
+  // A date without a year denotes the closest occurrence to the demo week (or today), including New Year.
+  const distance = (y) => Math.abs(Date.UTC(y, mo - 1, d) - anchor);
+  const y = date[5] ? +date[5] : [p.y, p.y + 1, p.y - 1].sort((a, b) => distance(a) - distance(b))[0];
+  if (day && new Date(Date.UTC(y, mo - 1, d)).getUTCDay() !== want) return null;
+  return [y, mo, d, h, mi];
+}
+
+export function parseTime(raw, settings = {}) {
+  const tz = safeZone(settings.tz);
+  const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const iso = s.match(/^(\d{4})-(\d\d)-(\d\d)[ t](\d{1,2}):(\d\d)(?::(\d\d)(?:\.(\d+))?)?\s*(z|[+-]\d\d:?\d\d)?$/);
+  const fields = iso ? iso.slice(1, 6).map(Number) : humanTime(s, settings, tz);
+  if (!fields || !validWall(...fields) || +(iso?.[6] || 0) > 59) return { ms: NaN };
+  const [y, mo, d, h, mi] = fields;
+  const wall = Date.UTC(y, mo - 1, d, h, mi, +(iso?.[6] || 0), Number((iso?.[7] || '').padEnd(3, '0').slice(0, 3)));
+  const offset = iso?.[8];
+  if (offset) {
+    if (offset === 'z') return { ms: wall };
+    const hours = +offset.slice(1, 3);
+    const mins = +offset.slice(-2);
+    if (hours > 23 || mins > 59) return { ms: NaN };
+    return { ms: wall - (offset[0] === '+' ? 1 : -1) * (hours * 60 + mins) * MIN };
+  }
+  const hits = wallInstants(wall, tz);
+  return { ms: hits.length === 1 ? hits[0] : NaN, offsets: hits.map((ms) => offsetLabel(ms, tz)) };
+}
+export const parseWhen = (raw, settings) => parseTime(raw, settings).ms;
+
+export function fmt(ms, tz = 'UTC') {
+  try { return formatter(tz, 'date').format(ms); } catch (e) { return 'invalid date'; }
+}
+export function fmtTime(ms, tz = 'UTC') {
+  try { return formatter(tz, 'time').format(ms); } catch (e) { return '--:--'; }
+}
+export function range(a, b, tz) {
+  const from = zoneLabel(tz, a);
+  const to = zoneLabel(tz, b);
+  const end = localDayDiff(a, b, tz) ? fmt(b, tz) : fmtTime(b, tz);
+  return `${fmt(a, tz)}${from !== to ? ' ' + from : ''} – ${end}${tz === 'UTC' ? '' : ' ' + to}`;
+}
+export const rangesText = (intervals, tz) => intervals.map(([a, b]) => range(a, b, tz)).join(' and ');
+
+// Whole local days from the date of `a` to the date of `b`.
+export function localDayDiff(a, b, tz) {
+  const p = localParts(a, tz);
+  const q = localParts(b, tz);
+  return Math.round((Date.UTC(q.y, q.mo - 1, q.d) - Date.UTC(p.y, p.mo - 1, p.d)) / DAY);
+}
+// Same wall-clock time, `days` later (keeps 01:30 at 01:30 across a daylight saving change).
+export function shiftLocal(ms, days, tz) {
+  const p = localParts(ms, tz);
+  const base = new Date(Date.UTC(p.y, p.mo - 1, p.d + days));
+  return zonedToUtc(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), p.h, p.mi, tz);
+}
+
+// Next Saturday 00:00 in `tz`, at least two days ahead so the whole demo week is in the future.
+export function nextSaturday(nowMs, tz) {
+  const zone = safeZone(tz);
+  const p = localParts(nowMs, zone);
+  const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.wd);
+  let add = (6 - dow + 7) % 7;
+  if (add < 2) add += 7;
+  const base = new Date(Date.UTC(p.y, p.mo - 1, p.d + add));
+  const sat = { y: base.getUTCFullYear(), mo: base.getUTCMonth() + 1, d: base.getUTCDate() };
+  return { ms: zonedToUtc(sat.y, sat.mo, sat.d, 0, 0, zone), date: sat, tz: zone };
+}
+// localAt(day, hour) for the demo builder: local wall-clock time on Saturday + day.
+export function localAtFor(sat, tz) {
+  return (day, hour) => {
+    const base = new Date(Date.UTC(sat.y, sat.mo - 1, sat.d + day));
+    const h = Math.floor(hour);
+    const mi = Math.round((hour - h) * 60);
+    return zonedToUtc(base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), h, mi, tz);
+  };
+}
+export const satOf = (ms, tz) => { const p = localParts(ms, tz); return { ms, date: { y: p.y, mo: p.mo, d: p.d } }; };
+

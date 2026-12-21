@@ -55,6 +55,16 @@ function handle(who, path, options = {}) {
     for (const k of keys) out[k] = { key: k, havePermission: set.has(k) };
     return resp(200, { permissions: out });
   }
+  if (p === '/rest/api/3/permissions/check' && method === 'POST') {
+    const projectPermissions = body.projectPermissions.flatMap(({ issues, permissions }) => permissions.map((permission) => ({
+      permission,
+      issues: issues.filter((id) => {
+        const issue = find(id);
+        return issue && canSee(who, issue) && perms(who, issue.project).has(permission);
+      }),
+    })));
+    return resp(200, { projectPermissions });
+  }
   if (p === '/rest/api/3/project/search') {
     const values = Object.values(J.projects).filter((pr) => perms(who, pr.key).has('CREATE_ISSUES')).map((pr) => ({ id: pr.id, key: pr.key, name: pr.name, projectTypeKey: pr.projectTypeKey }));
     return resp(200, { values, isLast: true });
@@ -62,8 +72,15 @@ function handle(who, path, options = {}) {
   if ((m = p.match(/^\/rest\/api\/3\/issue\/createmeta\/([^/]+)\/issuetypes$/))) {
     return resp(200, { issueTypes: [{ id: '3', name: 'Task', untranslatedName: 'Task', subtask: false }] });
   }
+  if (/^\/rest\/api\/3\/issue\/createmeta\/[^/]+\/issuetypes\/[^/]+$/.test(p)) {
+    return resp(200, { fields: [{ fieldId: 'summary', required: true }, { fieldId: 'description' }, { fieldId: 'labels' }], total: 3 });
+  }
   if (p === '/rest/api/3/issue/bulk' && method === 'POST') {
-    const issues = body.issueUpdates.map((u) => J.createIssue(u.fields.project.key, u.fields.summary, u.fields.labels || [], u.fields.description || null)).map((i) => ({ id: i.id, key: i.key }));
+    const issues = body.issueUpdates.map((u) => {
+      const i = J.createIssue(u.fields.project.key, u.fields.summary, u.fields.labels || [], u.fields.description || null);
+      for (const prop of u.properties || []) i.props[prop.key] = prop.value;
+      return { id: i.id, key: i.key };
+    });
     return resp(201, { issues, errors: [] });
   }
   if (p === '/rest/api/3/issue' && method === 'POST') {
@@ -76,7 +93,7 @@ function handle(who, path, options = {}) {
     const issueErrors = [];
     for (const id of body.issueIdsOrKeys) {
       const issue = find(id);
-      if (issue && canSee(who, issue)) issues.push({ id: issue.id, key: issue.key, fields: { summary: issue.summary, project: { key: issue.project }, security: issue.security ? { id: '1', name: 'Confidential' } : null } });
+      if (issue && canSee(who, issue)) issues.push({ id: issue.id, key: issue.key, fields: { summary: issue.summary, labels: issue.labels, project: { key: issue.project }, security: issue.security ? { id: '1', name: 'Confidential' } : null } });
       else issueErrors.push({ id, error: 'not found' });
     }
     return resp(200, { issues, issueErrors });
@@ -97,9 +114,9 @@ function handle(who, path, options = {}) {
       const found = ids.map((id) => J.issues.get(id)).filter((i) => i && canSee(who, i));
       return resp(200, { issues: found.map((i) => ({ id: i.id, key: i.key, fields: { summary: i.summary, labels: i.labels } })), isLast: true });
     }
-    if ((m = jql.match(/^project = "([^"]+)" AND labels = last-path-demo/))) {
+    if ((m = jql.match(/^project = "([^"]+)" AND labels = "?last-path-demo/))) {
       const found = [...J.issues.values()].filter((i) => i.project === m[1] && i.labels.includes('last-path-demo') && canSee(who, i));
-      return resp(200, { issues: found.map((i) => ({ id: i.id, key: i.key, fields: { summary: i.summary, labels: i.labels } })), isLast: true });
+      return resp(200, { issues: found.map((i) => ({ id: i.id, key: i.key, fields: { summary: i.summary, labels: i.labels }, properties: Object.fromEntries((body.properties || []).map((key) => [key, i.props[key]])) })), isLast: true });
     }
     return err(400, `fake jira: unsupported JQL ${jql}`);
   }
@@ -125,7 +142,7 @@ function handle(who, path, options = {}) {
       if (!perms(who, issue.project).has('DELETE_ISSUES')) return err(403, 'You do not have permission to delete issues in this project.');
       J.issues.delete(issue.id); return resp(204, null);
     }
-    return resp(200, { id: issue.id, key: issue.key, fields: { summary: issue.summary } });
+    return resp(200, { id: issue.id, key: issue.key, fields: { summary: issue.summary, labels: issue.labels } });
   }
   return err(400, `fake jira: unsupported ${method} ${p}`);
 }

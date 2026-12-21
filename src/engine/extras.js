@@ -7,7 +7,8 @@
 const E = require('./index.js');
 
 const MINUTE = 60 * 1000;
-const LIMITS = { cis: 2000, groups: 500, services: 100, lines: 50000, chars: 5000000, bytes: 200000, depth: 12 };
+const LIMITS = { cis: 2000, groups: 500, services: 100, lines: 50000, chars: 5000000, bytes: 200000, depth: 12,
+  resolved: 20000, resolvedDepth: 64 };
 const ROW_TYPES = ['service', 'ci', 'group', 'member', 'depends'];
 const EXTRA_KEYS = {
   service: { users: 'users', costperhour: 'costPerHour' },
@@ -57,7 +58,8 @@ function explainService(topology, serviceId, downByCi = {}) {
     // A k-of-n group. Paths and nested groups inside a member are summarised into that member.
     const members = node.of.map((m) => {
       const cis = [...E.leafCis(m)];
-      return { label: cis.map(label).join(' + '), cis, state: E.isUp(m, down) ? 'up' : 'down', by: keysOf(cis) };
+      return { label: cis.map(label).join(' + '), cis, state: E.isUp(m, down) ? 'up' : 'down',
+        touched: cis.some((ci) => down.has(ci)), by: keysOf(cis) };
     });
     const upCount = members.filter((m) => m.state === 'up').length;
     const spare = upCount - node.k;
@@ -81,15 +83,32 @@ function explainService(topology, serviceId, downByCi = {}) {
 // sensitivity: which verdicts flip if a group's k is one stricter or one looser than recorded.
 
 // Compare the affected services, including a change of timing or cause even when the number of events is unchanged.
-function liveSummary(res, checkBudget) {
+function liveSummary(res, now, checkBudget) {
+  const roles = new Map();
   const byService = (events) => {
     const entries = new Map();
     for (const ev of events) {
       checkBudget();
       if (ev.past) continue;
       for (const s of ev.services) {
+        const live = s.slices.filter((part) => now == null || part.end > now);
+        if (!live.length) continue;
+        // A hand-off can leave both the event id and its intervals unchanged. Remember
+        // who participates on this service *now*, even in a limited cause search.
+        if (!roles.has(s.id)) roles.set(s.id, new Map());
+        const members = roles.get(s.id);
+        // One bit per kind: the same job can have several roles on a service.
+        const role = ev.type === 'collision' ? 4 : ev.type === 'alone' ? 2 : 1;
+        for (const part of live) {
+          checkBudget();
+          for (const key of part.members) members.set(key, (members.get(key) || 0) | role);
+        }
         if (!entries.has(s.id)) entries.set(s.id, []);
-        entries.get(s.id).push(`${ev.id}@${JSON.stringify(s.intervals)}`);
+        // For a covered cause the merged id can contain partners that left
+        // hours ago. Compare only the remaining witnesses and their times.
+        const signature = ev.coveredByPlanned ? live.map((p) => [p.start, p.end, p.members, p.alternatives])
+          : [ev.id, s.intervals];
+        entries.get(s.id).push(JSON.stringify(signature));
       }
     }
     for (const [id, items] of entries) entries.set(id, items.sort().join(' '));
@@ -99,12 +118,15 @@ function liveSummary(res, checkBudget) {
     totals: res.totals,
     outages: byService([...res.collisions, ...res.alone]),
     exposures: byService(res.exposures),
+    covered: byService(res.coveredCollisions),
+    roles,
+    verdicts: new Map(Object.values(res.perChange).map((c) => [c.key, c.status])),
   };
 }
 
 // Keep the counts in the sentence consistent with the net change. One outage from a single change can cover
 // an entire joint outage. In that case the cause changes even though the number of outages stays the same.
-function factSentence(fact, outages, exposures, changeInAlone) {
+function factSentence(fact, outages, exposures, changeInAlone, covered, flips) {
   const { groupName, k, n, variantK, delta } = fact;
   const requirement = variantK > k ? `must have ${variantK} of ${n} up` : `can work with ${variantK} of ${n}`;
   const count = (v, noun) => `${Math.abs(v)} ${v > 0 ? 'more' : 'fewer'} ${plural(v, noun, `${noun}s`)}`;
@@ -112,7 +134,7 @@ function factSentence(fact, outages, exposures, changeInAlone) {
   const parts = [];
   // "1 fewer outage and 1 more period with no redundancy left on Online store" when both counts concern the same
   // services; otherwise each part names its own services.
-  if (outages.length && exposures.length && delta.outages && delta.exposures && listNames(outages) === listNames(exposures)) {
+  if (!covered.length && outages.length && exposures.length && delta.outages && delta.exposures && listNames(outages) === listNames(exposures)) {
     const tail0 = cost ? `, with about ${money(cost)} ${cost > 0 ? 'more' : 'less'} downtime cost` : '';
     return `If the group "${groupName}" ${requirement} (not ${k}): ${count(delta.outages, 'outage')} and ${count(delta.exposures, 'period')} with no redundancy left on ${listNames(outages)}${tail0}.`;
   }
@@ -126,14 +148,20 @@ function factSentence(fact, outages, exposures, changeInAlone) {
   }
   if (exposures.length) {
     const on = listNames(exposures);
-    parts.push(delta.exposures ? `${count(delta.exposures, 'period')} with no redundancy left on ${on}` : `the periods with no redundancy left on ${on} change`);
+    parts.push(delta.exposures ? `${count(delta.exposures, 'period')} with no redundancy left on ${on}` : `the times with no spare left on ${on} shift`);
+  }
+  if (covered.length) parts.push(`joint causes during planned downtime change on ${listNames(covered)}`);
+  // Do not disclose issue identities in a fact shared with all board readers.
+  if (flips && (covered.length || !parts.length)) {
+    const where = parts.length ? '' : ` on ${listNames(fact.services)}`;
+    parts.push(`${flips} ${plural(flips, 'change gets a different verdict', 'changes get different verdicts')}${where}`);
   }
   const tail = cost ? `, with about ${money(cost)} ${cost > 0 ? 'more' : 'less'} downtime cost` : '';
   return `If the group "${groupName}" ${requirement} (not ${k}): ${parts.join('; ')}${tail}.`;
 }
 
-function sensitivity({ topology, changes = [], bufferMin = 30, now = null }) {
-  const deadline = Date.now() + 3000;
+function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budgetMs = 3000 }) {
+  const deadline = Date.now() + budgetMs;
   const exhausted = Symbol('sensitivity budget exhausted');
   const checkBudget = () => { if (Date.now() >= deadline) throw exhausted; };
   let remaining = 60; // Include the baseline and count even variants that produce no fact.
@@ -143,9 +171,9 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null }) {
     checkBudget();
     if (!remaining) throw exhausted;
     remaining -= 1;
-    const res = E.analyze({ topology: map, changes, bufferMin, now, checkBudget });
+    const res = E.analyze({ topology: map, changes, bufferMin, now, checkBudget, includeSlices: true });
     checkBudget();
-    return liveSummary(res, checkBudget);
+    return liveSummary(res, now, checkBudget);
   };
   try {
     const touched = new Set();
@@ -176,7 +204,10 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null }) {
         const res = summarize(variant);
         const outageChanged = (s) => base.outages.get(s.id) !== res.outages.get(s.id);
         const exposureChanged = (s) => base.exposures.get(s.id) !== res.exposures.get(s.id);
-        const changed = (topology.services || []).filter((s) => outageChanged(s) || exposureChanged(s));
+        const coveredChanged = (s) => base.covered.get(s.id) !== res.covered.get(s.id);
+        const flips = [...base.verdicts.keys()].filter((key) => base.verdicts.get(key) !== res.verdicts.get(key));
+        const verdictChanged = (s) => flips.some((key) => base.roles.get(s.id)?.get(key) !== res.roles.get(s.id)?.get(key));
+        const changed = (topology.services || []).filter((s) => outageChanged(s) || exposureChanged(s) || coveredChanged(s) || verdictChanged(s));
         if (!changed.length) continue;
         const name = (s) => s.name || s.id;
         const changeInAlone = res.totals.alone - base.totals.alone;
@@ -187,7 +218,8 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null }) {
           costAtRisk: res.totals.downtimeCost - base.totals.downtimeCost,
         };
         const fact = { groupId: g.id, groupName: g.name || g.id, k, n, variantK, direction, delta, services: changed.map(name) };
-        fact.sentence = factSentence(fact, changed.filter(outageChanged).map(name), changed.filter(exposureChanged).map(name), changeInAlone);
+        fact.sentence = factSentence(fact, changed.filter(outageChanged).map(name), changed.filter(exposureChanged).map(name),
+          changeInAlone, changed.filter(coveredChanged).map(name), flips.length);
         facts.push(fact);
       }
     }
@@ -205,6 +237,7 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null }) {
 // mapHealth: single points of failure, what each CI takes with it, and groups whose redundancy shares one fate.
 
 function mapHealth(topology) {
+  checkExpansion(topology);
   const services = E.compileServices(topology);
   const singlePoints = services
     .filter((s) => s.baselineSpof.size)
@@ -391,7 +424,7 @@ function fromCsv(text, report) {
     } else {
       const hasK = kv.k != null && kv.k !== '';
       if (!hasK) report.unconfirmedGroups.push(id);
-      groups.push({ id, name: name || id, k: hasK ? Number(kv.k) : 1, of: [] });
+      groups.push({ id, name: name || id, k: hasK ? Number(kv.k) : 1, ...(!hasK && { kAssumed: true }), of: [] });
     }
   }
 
@@ -474,9 +507,11 @@ function fromJson(input, report) {
   const groups = arr('groups').filter(withId('Group')).map((g) => {
     const { id } = g;
     const hasK = g.k != null && g.k !== '';
-    if (!hasK) report.unconfirmedGroups.push(id);
     const k = !hasK ? 1 : (typeof g.k === 'string' ? Number(g.k) : g.k);
-    return { id, name: g.name == null || g.name === '' ? id : String(g.name), k, of: Array.isArray(g.of) ? copy(g.of) : [] };
+    const assumed = !hasK || (k === 1 && g.kAssumed === true);
+    if (assumed) report.unconfirmedGroups.push(id);
+    return { id, name: g.name == null || g.name === '' ? id : String(g.name), k,
+      ...(assumed && { kAssumed: true }), of: Array.isArray(g.of) ? copy(g.of) : [] };
   });
   const services = arr('services').filter(withId('Service')).map((s) => {
     const { id } = s;
@@ -528,6 +563,41 @@ function fitsStorage(topo, errors) {
   if (bytes <= LIMITS.bytes && depth <= LIMITS.depth) return true;
   errors.push(`The service map needs ${thousands(bytes)} UTF-8 bytes and ${depth} levels of nesting. The limits are ${thousands(LIMITS.bytes)} bytes and ${LIMITS.depth} levels.`);
   return false;
+}
+
+// The stored DAG can expand exponentially. Count each copy of a group's leaves without
+// building its tree, including every independent group root that mapHealth resolves.
+function checkExpansion(topo) {
+  const groups = indexBy(topo.groups);
+  const memo = new Map();
+  const charge = (size) => {
+    if (size > LIMITS.resolved) {
+      throw new RangeError(`This map expands beyond ${thousands(LIMITS.resolved)} item references across services and groups. Put shared dependencies in series instead of copying them into every member.`);
+    }
+    return size;
+  };
+  const visit = (node, depth = 0) => {
+    if (depth > LIMITS.resolvedDepth) throw new RangeError(`Resolved paths may have at most ${LIMITS.resolvedDepth} levels.`);
+    if (isCiRef(node)) return { size: 1, height: 0 };
+    if (isGrpRef(node)) {
+      const id = node.slice(4);
+      if (!memo.has(id)) memo.set(id, visit(groups[id], depth + 1));
+      const counts = memo.get(id);
+      if (depth + 1 + counts.height > LIMITS.resolvedDepth) throw new RangeError(`Resolved paths may have at most ${LIMITS.resolvedDepth} levels.`);
+      return { size: counts.size, height: counts.height + 1 };
+    }
+    let size = 0;
+    let height = 0;
+    for (const child of node.all || node.of) {
+      const part = visit(child, depth + 1);
+      size = charge(size + part.size);
+      height = Math.max(height, part.height + 1);
+    }
+    return { size, height };
+  };
+  let total = 0;
+  for (const g of topo.groups || []) total = charge(total + visit(`grp:${g.id}`).size);
+  for (const s of topo.services || []) total = charge(total + visit(s.structure).size);
 }
 
 // Check votes after reference and cycle validation. A series has the same meaning in any order, with or
@@ -646,7 +716,10 @@ function validateTopology(topo, report, jsonSource) {
   };
   for (const g of topo.groups) visit(g.id, []);
 
-  if (!errors.length) checkMembers(topo, errors);
+  if (!errors.length) {
+    checkExpansion(topo);
+    checkMembers(topo, errors);
+  }
   if (errors.length) return;
   try {
     const compiled = E.compileServices(topo);
@@ -737,7 +810,8 @@ function exportCsv(topology) {
     return '';
   };
   function emitGroup(g) {
-    const lines = [row('group', g.id, g.name || g.id, settings([['k', g.k]]))];
+    // Omitting the threshold encodes the importer's original "assume 1" convention.
+    const lines = [row('group', g.id, g.name || g.id, g.kAssumed ? '' : settings([['k', g.k]]))];
     for (const m of g.of || []) lines.push(row('member', g.id, refOf(m, g.id)));
     groupLines.push(...lines);
   }
@@ -795,6 +869,10 @@ function timeline({ window: win, changes = [], events = [], bufferMin = 30, free
   for (const f of freezes || []) if (f) add('freeze', f.start, f.end, [f.name || 'Change freeze']);
   for (const e of events || []) {
     if (!e) continue;
+    if (e.services?.length && e.services.every((s) => Array.isArray(s?.intervals))) {
+      for (const s of e.services) for (const [from, to] of s.intervals) add(e.type, from, to, [s.name || s.id]);
+      continue;
+    }
     const names = (e.services || []).map((s) => (typeof s === 'string' ? s : s && s.name)).filter(Boolean);
     const labels = names.length ? names : [String(e.type || 'event')];
     const intervals = Array.isArray(e.intervals) ? e.intervals : [[e.start, e.end]];
@@ -832,6 +910,9 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null 
     || !Number.isFinite(candidate.end) || candidate.end <= candidate.start) {
     return { ...result, aloneSafe: false, error: 'The what-if change needs at least one CI and an end after its start.' };
   }
+  if (now != null && candidate.end + bufferMin * MINUTE <= now) {
+    return { ...result, aloneSafe: false, error: 'That work and its rollback buffer have already ended. Choose a later time.' };
+  }
   const key = candidate.key || 'WHAT-IF';
   const cand = { key, summary: candidate.summary || 'What-if change', cis: [...candidate.cis], start: candidate.start, end: candidate.end };
   const others = (changes || []).filter((c) => c && c.key !== key);
@@ -843,10 +924,12 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null 
   const mine = (arr) => arr.filter((e) => !e.past && e.changes.includes(key));
   const svcNames = (ev) => ev.services.map((s) => s.name);
   result.aloneServices = [...new Set(mine(res.alone).flatMap(svcNames))].sort((a, b) => order.get(a) - order.get(b));
-  result.aloneSafe = result.aloneServices.length === 0;
+  const unknown = res.perChange[key]?.unknownCis;
+  if (unknown) result.unknownCis = unknown;
+  result.aloneSafe = result.aloneServices.length ? false : unknown ? null : true;
   result.servicesTouched = services.filter((s) => cand.cis.some((c) => s.cis.has(c))).map((s) => s.name);
-  const collisions = mine(res.collisions);
-  const exposures = mine(res.exposures);
+  const collisions = mine([...res.collisions, ...res.coveredCollisions]);
+  const exposures = mine([...res.exposures, ...res.runUps]);
   if (!collisions.length && !exposures.length) return result;
 
   // Removing the candidate can only remove time boundaries. Each slice with it therefore lies entirely
@@ -869,29 +952,47 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null 
         const existing = prior.get(s.id) || [];
         const parts = new Map();
         for (const slice of s.slices) {
-          const cause = slice.alternatives.find((alt) => alt.includes(key));
-          if (!cause) continue;
+          if (!slice.members.includes(key)) continue;
+          const causes = slice.alternatives.filter((alt) => alt.includes(key));
           const { start, end } = slice;
           const already = existing.some((old) => old.start <= start && old.end >= end
             && slice.singlePoints.every((ci) => old.singlePoints.includes(ci)));
           // Several CIs can become indispensable together. Separate new points from ones already exposed.
-          const id = JSON.stringify([start, end, already]);
-          if (!parts.has(id)) parts.set(id, { start, end, already, cause, partners: new Set(), points: new Set() });
+          const conservative = !causes.length;
+          const id = JSON.stringify([start, end, already, conservative]);
+          if (!parts.has(id)) parts.set(id, { start, end, already, conservative, complete: true, causes: new Map() });
           const part = parts.get(id);
-          for (const alt of slice.alternatives) for (const k of alt) if (k !== key) part.partners.add(k);
-          for (const ci of slice.singlePoints) part.points.add(ci);
+          if (!slice.complete) part.complete = false;
+          for (const alt of causes) {
+            const partners = alt.filter((k) => k !== key);
+            const signature = JSON.stringify(partners);
+            if (!part.causes.has(signature)) part.causes.set(signature, { partners, points: new Set() });
+            for (const ci of slice.singlePoints) part.causes.get(signature).points.add(ci);
+          }
         }
         // Coalesce adjacent slices split only by unrelated activity, then group services with the same explanation.
         const spans = [];
         const latest = new Map();
-        for (const { start, end, already, cause, partners, points } of parts.values()) {
-          const detail = {};
+        for (const { start, end, already, conservative, complete, causes } of parts.values()) {
+          const alternatives = [...causes.values()].map((cause) => cause.partners);
+          const info = { with: alternatives[0] || [], already };
+          if (!complete) info.alternativesComplete = false;
+          // An unproven participant gets a warning without an invented list of partners.
+          if (conservative) info.conservative = true;
+          if (alternatives.length > 1) info.alternatives = alternatives;
           if (ev.type === 'collision') {
             const svc = byId.get(s.id);
-            const down = cause.flatMap((k) => byKey.get(k).cis).filter((ci) => svc.cis.has(ci));
-            detail.lastPath = E.minimalCut(svc.structure, new Set(down));
-          } else detail.singlePoints = [...points].sort();
-          const info = { with: [...partners].sort(), ...detail, already };
+            const cuts = alternatives.map((partners) => {
+              const down = [key, ...partners].flatMap((k) => byKey.get(k).cis).filter((ci) => svc.cis.has(ci));
+              return E.minimalCut(svc.structure, new Set(down));
+            });
+            info.lastPath = cuts[0] || [];
+            if (cuts.length > 1) info.alternativeCuts = cuts;
+          } else {
+            const points = [...causes.values()].map((cause) => [...cause.points].sort());
+            info.singlePoints = [...new Set(points.flat())].sort();
+            if (points.length > 1) info.alternativePoints = points;
+          }
           const signature = JSON.stringify(info);
           const previous = latest.get(signature);
           if (previous && previous.end === start) previous.end = end;

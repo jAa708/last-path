@@ -1,6 +1,7 @@
 // Thin wrappers over the Jira Cloud REST API. Reads that depend on who is looking and permission checks run as the
 // user (asUser); writes the app makes on the user's behalf run as the app (asApp) only after a permission check.
 import api, { route } from '@forge/api';
+import { setTimeout as startTimer, clearTimeout as stopTimer } from 'node:timers';
 
 // Turn any Jira error body into one readable sentence.
 function readable(status, body) {
@@ -20,19 +21,50 @@ function readable(status, body) {
 }
 
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
-async function send(who, path, options = {}) {
-  const call = () => who.requestJira(path, {
-    ...options,
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(options.headers || {}) },
-  });
-  let res = await call();
-  if (res.status === 429) {
-    // Rate limited: wait as asked (at most 2 seconds, to stay inside the invocation time) and try once more.
-    const after = Number(res.headers && res.headers.get ? res.headers.get('Retry-After') : NaN);
-    await sleep(Math.min(2000, Number.isFinite(after) ? after * 1000 : 1000));
-    res = await call();
+// A missing transport receipt differs from a refusal or a request deferred before dispatch.
+export const uncertainWrite = (e) => !!(e.ambiguous || (!e.status && !e.deferred) || e.status >= 500 || e.status === 408);
+// Long-running callers share an absolute deadline across requests. Short calls get a
+// small local retry allowance. Never shorten Jira's requested delay to fit either.
+function checkDeadline(deadline) {
+  if (Date.now() + 250 >= deadline) {
+    throw Object.assign(new Error('Jira needs more time. Please try again later.'), { deferred: true });
   }
-  const text = await res.text();
+}
+async function send(who, path, options = {}, deadline = Date.now() + 3500, expectedStatus) {
+  // Bound both the request and the body read. A transport can ignore abort, and Jira can still
+  // commit a write after our timeout. Only the caller can reconcile such an outcome. In particular,
+  // keep retry decisions outside the race so that late responses never launch another request.
+  const call = async () => {
+    checkDeadline(deadline);
+    const controller = new AbortController();
+    const late = () => Object.assign(new Error('Jira did not confirm the request in time.'), { ambiguous: true });
+    const read = async () => {
+      const res = await who.requestJira(path, {
+        ...options, signal: controller.signal,
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(options.headers || {}) },
+      });
+      if (controller.signal.aborted || Date.now() >= deadline) throw late();
+      const text = await res.text();
+      if (Date.now() >= deadline) throw late();
+      return { res, text };
+    };
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = startTimer(() => { reject(late()); controller.abort(); }, deadline - Date.now());
+    });
+    try { return await Promise.race([read(), timeout]); } finally { stopTimer(timer); }
+  };
+  let { res, text } = await call();
+  if (res.status === 429) {
+    const header = res.headers?.get?.('Retry-After');
+    const seconds = String(header ?? '').trim();
+    const delay = /^\d+(?:\.\d+)?$/.test(seconds) ? Math.ceil(Number(seconds) * 1000) : 1000;
+    if (Date.now() + delay + 250 >= deadline) {
+      throw Object.assign(new Error(`Jira rate limit reached. Try again in ${Math.ceil(delay / 1000)} s.`), { status: 429, deferred: true });
+    }
+    await sleep(delay);
+    ({ res, text } = await call());
+  }
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
   if (!res.ok) {
@@ -41,54 +73,93 @@ async function send(who, path, options = {}) {
     err.body = body;
     throw err;
   }
+  if (expectedStatus != null && res.status !== expectedStatus) {
+    throw Object.assign(new Error('Jira did not return the expected confirmation.'), { ambiguous: true });
+  }
   return body;
 }
-const asApp = (path, options) => send(api.asApp(), path, options);
-const asUser = (path, options) => send(api.asUser(), path, options);
+const asApp = (path, options, deadline) => send(api.asApp(), path, options, deadline);
+const asUser = (path, options, deadline) => send(api.asUser(), path, options, deadline);
 
 // ---------- permissions (as the calling user) ----------
-export async function myPermissions(keys, { issueId, projectKey } = {}) {
+export async function myPermissions(keys, { issueId, projectKey, deadline } = {}) {
   const perms = keys.join(',');
   let path;
   if (issueId) path = route`/rest/api/3/mypermissions?permissions=${perms}&issueId=${issueId}`;
   else if (projectKey) path = route`/rest/api/3/mypermissions?permissions=${perms}&projectKey=${projectKey}`;
   else path = route`/rest/api/3/mypermissions?permissions=${perms}`;
-  const body = await asUser(path);
+  const body = await asUser(path, {}, deadline);
+  if (!body?.permissions) throw new Error('Jira returned no permission details.');
   const out = {};
   for (const k of keys) out[k] = !!(body && body.permissions && body.permissions[k] && body.permissions[k].havePermission);
   return out;
 }
-export async function isJiraAdmin() {
-  const p = await myPermissions(['ADMINISTER']);
+// Omit accountId: Jira checks the logged-in user. With the 250-change site cap
+// this fits in one permissions/check request and retains issue-level conditions.
+export async function editableIssueIds(ids) {
+  const issues = [...new Set(ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))];
+  if (!issues.length) return new Set();
+  const body = await asUser(route`/rest/api/3/permissions/check`, {
+    method: 'POST', body: JSON.stringify({ projectPermissions: [{ issues, permissions: ['EDIT_ISSUES'] }] }),
+  });
+  if (!Array.isArray(body?.projectPermissions)) throw new Error('Jira returned no issue permission details.');
+  const grants = body.projectPermissions.filter((p) => p.permission === 'EDIT_ISSUES');
+  return new Set(grants.flatMap((p) => p.issues || []).map(String));
+}
+export async function isJiraAdmin(deadline) {
+  const p = await myPermissions(['ADMINISTER'], { deadline });
   return p.ADMINISTER;
 }
 
 // ---------- projects and issue types ----------
-export async function listProjects() {
+// Some Jira sites clamp maxResults below the requested size. Advance by what
+// came back, not a fixed page size. Never present a partial list as complete.
+async function pages(fetchPage, key) {
   const out = [];
-  for (let startAt = 0; startAt < 500; startAt += 50) {
-    // eslint-disable-next-line no-await-in-loop
-    const body = await asUser(route`/rest/api/3/project/search?maxResults=50&startAt=${startAt}&orderBy=name&action=create`);
-    for (const p of body.values || []) {
-      if (['software', 'service_desk', 'business'].includes(p.projectTypeKey)) out.push({ id: p.id, key: p.key, name: p.name, type: p.projectTypeKey });
-    }
-    if (body.isLast || !(body.values || []).length) break;
+  while (true) {
+    const body = await fetchPage(out.length);
+    const values = body?.[key] ?? body?.values;
+    if (!Array.isArray(values) || (body.startAt != null && body.startAt !== out.length)) throw new Error('Jira returned an invalid page of results.');
+    out.push(...values);
+    if (body.isLast === true || (body.isLast == null && !body.nextPage && (body.total == null || out.length >= body.total))) return out;
+    if (!values.length) throw new Error('Jira returned an incomplete page of results. Please retry.');
   }
-  return out;
+}
+export async function listProjects() {
+  const deadline = Date.now() + 20_000;
+  const projects = await pages((startAt) => asUser(route`/rest/api/3/project/search?maxResults=50&startAt=${startAt}&orderBy=name&action=create`, {}, deadline), 'values');
+  return projects.filter((p) => ['software', 'service_desk', 'business'].includes(p.projectTypeKey))
+    .map((p) => ({ id: p.id, key: p.key, name: p.name, type: p.projectTypeKey }));
 }
 
 // Standard (non sub-task) issue types of the project, best first: a JSM "Change" type if the project has one,
 // then Task, Story and the rest. Names are compared untranslated so a site in another language still matches.
-export async function issueTypeCandidates(projectKey) {
-  const body = await asApp(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes?maxResults=200`);
-  const types = (body.issueTypes || body.values || []).filter((t) => !t.subtask);
-  if (!types.length) throw new Error(`Project ${projectKey} has no issue type the demo can use.`);
+export async function issueTypeCandidates(projectKey, { cab = false, deadline } = {}) {
+  const all = await pages((startAt) => asApp(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes?maxResults=100&startAt=${startAt}`, {}, deadline), 'issueTypes');
+  const types = all.filter((t) => !t.subtask && t.id);
+  if (!types.length) throw new Error(`Project ${projectKey} has no issue type Last Path can use.`);
   const nameOf = (t) => String(t.untranslatedName || t.name || '');
-  const prefer = ['Change', '[System] Change', 'Task', 'Story'];
+  const prefer = cab ? ['Task', 'Story'] : ['Change', '[System] Change', 'Task', 'Story'];
   const ranked = [];
   for (const n of prefer) for (const t of types) if (nameOf(t) === n && !ranked.includes(t)) ranked.push(t);
   for (const t of types) if (!ranked.includes(t)) ranked.push(t);
   return ranked;
+}
+
+export async function cabFieldBlockers(projectKey, typeId, deadline) {
+  const fields = await pages(async (startAt) => {
+    const body = await asApp(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes/${typeId}?maxResults=100&startAt=${startAt}`, {}, deadline);
+    // If field metadata is unavailable for an advertised type, let Jira
+    // validate the actual create request and handle its field-specific errors.
+    return body && !body.fields && !body.values ? { fields: [] } : body;
+  }, 'fields');
+  if (!fields.length) return [];
+  const provided = ['project', 'issuetype', 'summary', 'description', 'labels'];
+  const idOf = (f) => f.fieldId || f.key;
+  const writable = (f) => !Array.isArray(f.operations) || f.operations.includes('set');
+  const absent = ['summary', 'description', 'labels'].filter((id) => !fields.some((f) => idOf(f) === id && writable(f)));
+  const required = fields.filter((f) => f.required && !f.hasDefaultValue && !provided.includes(idOf(f)));
+  return [...absent.map((id) => `${id} unavailable`), ...required.map((f) => `${f.name || idOf(f)} (${idOf(f)}) required`)];
 }
 
 const adfDoc = (paragraphs) => ({
@@ -102,11 +173,12 @@ const adfDoc = (paragraphs) => ({
 export const mention = (accountId) => ({ type: 'mention', attrs: { id: accountId } });
 
 // Bulk-create issues (max 50 per call). Returns [{ id, key }] in input order.
-export async function createIssues(projectKey, issueTypeId, items, { withLabels = true } = {}) {
+export async function createIssues(projectKey, issueTypeId, items, { withLabels = true, operationId, deadline } = {}) {
   const body = await asApp(route`/rest/api/3/issue/bulk`, {
     method: 'POST',
     body: JSON.stringify({
       issueUpdates: items.map((it) => ({
+        ...(operationId ? { properties: [{ key: 'last-path', value: { operationId, ref: it.ref } }] } : {}),
         fields: {
           project: { key: projectKey },
           issuetype: { id: issueTypeId },
@@ -115,36 +187,63 @@ export async function createIssues(projectKey, issueTypeId, items, { withLabels 
         },
       })),
     }),
+  }, deadline).catch((e) => {
+    // Some responses describe individual positions even on a validation error. Inspect them before
+    // assuming every input was refused and trying another issue type.
+    if ([400, 422].includes(e.status) && (Array.isArray(e.body?.issues) || Array.isArray(e.body?.errors))) return e.body;
+    throw e;
   });
-  const created = (body.issues || []).map((i) => ({ id: String(i.id), key: i.key }));
-  if (body.errors && body.errors.length) {
-    const err = new Error(readable(400, body));
-    err.created = created;
-    throw err;
+  const incomplete = () => Object.assign(new Error('Jira returned an incomplete bulk creation result. Check the demo before retrying.'), { ambiguous: true });
+  if (!Array.isArray(body?.issues ?? []) || !Array.isArray(body?.errors ?? [])) throw incomplete();
+  const created = (body?.issues || []).map((i) => ({ id: String(i?.id), key: i?.key }));
+  const errors = body?.errors || [];
+  const failed = new Set(errors.map((e) => e?.failedElementNumber));
+  if (failed.size !== errors.length || [...failed].some((n) => !Number.isInteger(n) || n < 0 || n >= items.length) ||
+    created.some((i) => !/^\d+$/.test(i.id) || !i.key) || new Set(created.map((i) => i.id)).size !== created.length ||
+    created.length + failed.size !== items.length) {
+    throw incomplete();
+  }
+  if (errors.length) {
+    // Jira returns the successful issues compacted. Match them to the original
+    // submitted positions, skipping every failed element, including index zero.
+    const positions = items.map((_, i) => i).filter((i) => !failed.has(i));
+    throw Object.assign(new Error(readable(400, body)), {
+      status: 400, created: created.map((item, i) => ({ ...item, index: positions[i] })),
+    });
   }
   return created;
 }
 
-async function searchJql(who, jql, fields = ['summary', 'labels']) {
+// Recovery for an interrupted seed, including a lost successful Jira response.
+// A shared label alone cannot identify this operation or the original demo slot.
+export async function findSeeded(projectKey, operationId, deadline = Date.now() + 12_000) {
+  if (!operationId || !/^[A-Z][A-Z0-9_]{1,19}$/.test(projectKey)) throw new Error('Invalid demo lookup.');
+  const jql = `project = "${projectKey}" AND labels = last-path-demo`;
   const out = [];
+  const pagesSeen = new Set();
   let nextPageToken;
-  for (let page = 0; page < 10; page += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    const body = await send(who, route`/rest/api/3/search/jql`, {
+  do {
+    const body = await asApp(route`/rest/api/3/search/jql`, {
       method: 'POST',
-      body: JSON.stringify({ jql, fields, maxResults: 100, ...(nextPageToken ? { nextPageToken } : {}) }),
-    });
-    for (const i of body.issues || []) out.push({ id: String(i.id), key: i.key, summary: i.fields && i.fields.summary, labels: (i.fields && i.fields.labels) || [] });
+      body: JSON.stringify({ jql, fields: ['summary', 'labels'], properties: ['last-path'], maxResults: 100, nextPageToken }),
+    }, deadline);
+    if (!Array.isArray(body?.issues)) throw new Error('Jira returned an invalid demo search result.');
+    for (const i of body.issues) {
+      const marker = i.properties?.['last-path'];
+      if (marker?.operationId === operationId && marker.ref) out.push({ ref: marker.ref, id: String(i.id), key: i.key, summary: i.fields?.summary });
+    }
+    if (body.isLast) break;
+    if (!body.nextPageToken || pagesSeen.has(body.nextPageToken)) throw new Error('Jira could not finish looking up demo work items.');
+    pagesSeen.add(body.nextPageToken);
     nextPageToken = body.nextPageToken;
-    if (!nextPageToken || body.isLast) break;
-  }
+  } while (nextPageToken);
   return out;
 }
 
 // The subset of issue ids the current user can see, with key, summary, project and whether an issue security level
 // restricts it. Bulk fetch returns the visible ones and lists the others as errors, so one deleted or hidden work
 // item never makes the whole check fail (a JQL `id in (...)` query would).
-export async function visibleIssues(ids, { asUserIdentity = true } = {}) {
+export async function visibleIssues(ids, { asUserIdentity = true, deadline } = {}) {
   const map = {};
   const clean = [...new Set(ids.map(String).filter((x) => /^\d+$/.test(x)))];
   for (let i = 0; i < clean.length; i += 100) {
@@ -152,54 +251,63 @@ export async function visibleIssues(ids, { asUserIdentity = true } = {}) {
     // eslint-disable-next-line no-await-in-loop
     const body = await send(asUserIdentity ? api.asUser() : api.asApp(), route`/rest/api/3/issue/bulkfetch`, {
       method: 'POST',
-      body: JSON.stringify({ issueIdsOrKeys: chunk, fields: ['summary', 'project', 'security'] }),
-    });
-    for (const it of (body && body.issues) || []) {
+      body: JSON.stringify({ issueIdsOrKeys: chunk, fields: ['summary', 'project', 'security', 'labels'] }),
+    }, deadline);
+    if (!Array.isArray(body?.issues)) throw new Error('Jira could not confirm which work items are visible.');
+    for (const it of body.issues) {
       const f = it.fields || {};
-      map[String(it.id)] = { id: String(it.id), key: it.key, summary: f.summary, projectKey: f.project && f.project.key, restricted: Boolean(f.security) };
+      // Only an explicit null confirms that names and links can appear in a shared artifact.
+      map[String(it.id)] = { id: String(it.id), key: it.key, summary: f.summary, projectKey: f.project && f.project.key, restricted: f.security !== null, labels: f.labels || [] };
     }
   }
   return map;
 }
 
-export async function getIssueBasics(idOrKey, { asUserIdentity = false } = {}) {
-  const body = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/issue/${idOrKey}?fields=summary`);
-  return { id: String(body.id), key: body.key, summary: body.fields ? body.fields.summary : body.key };
+export async function getIssueBasics(idOrKey, { asUserIdentity = false, deadline } = {}) {
+  const body = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/issue/${idOrKey}?fields=summary,labels`, {}, deadline);
+  return { id: String(body.id), key: body.key, summary: body.fields?.summary || body.key, labels: body.fields?.labels || [] };
 }
 
 // Comments are internal in Jira Service Management (never sent to customers); the property is ignored elsewhere.
-export async function addComment(idOrKey, paragraphs) {
+export async function addComment(idOrKey, paragraphs, deadline) {
   await asApp(route`/rest/api/3/issue/${idOrKey}/comment`, {
     method: 'POST',
     body: JSON.stringify({ body: adfDoc(paragraphs), properties: [{ key: 'sd.public.comment', value: { internal: true } }] }),
-  });
+  }, deadline);
 }
 
 // Mirror the planned window on the issue itself, so it travels with the work item (visible to other tools).
-export async function setPlannedProperty(idOrKey, value) {
-  await asApp(route`/rest/api/3/issue/${idOrKey}/properties/last-path`, { method: 'PUT', body: JSON.stringify(value) });
+export async function setPlannedProperty(idOrKey, value, deadline) {
+  await asApp(route`/rest/api/3/issue/${idOrKey}/properties/last-path`, { method: 'PUT', body: JSON.stringify(value) }, deadline);
 }
-export async function deletePlannedProperty(idOrKey) {
-  try { await asApp(route`/rest/api/3/issue/${idOrKey}/properties/last-path`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; }
+export async function deletePlannedProperty(idOrKey, deadline) {
+  try { await asApp(route`/rest/api/3/issue/${idOrKey}/properties/last-path`, { method: 'DELETE' }, deadline); } catch (e) {
+    // Jira also returns 404 for hidden issues. Only a readable issue confirms
+    // the property itself was absent, allowing its cleanup marker to go away.
+    if (e.status !== 404) throw e;
+    await asApp(route`/rest/api/3/issue/${idOrKey}?fields=summary`, {}, deadline);
+  }
 }
 
 // Create one work item with a rich (ADF) description. Returns { id, key }.
-export async function createIssueAdf(projectKey, issueTypeId, summary, adf) {
+export async function createIssueAdf(projectKey, issueTypeId, summary, adf, deadline) {
   const body = await asApp(route`/rest/api/3/issue`, {
     method: 'POST',
     body: JSON.stringify({ fields: { project: { key: projectKey }, issuetype: { id: issueTypeId }, summary, description: adf, labels: ['last-path-cab-pack'] } }),
-  });
+  }, deadline);
+  if (!body?.id || !body?.key) throw new Error('Jira did not return a work item key. Check the project before trying again.');
   return { id: String(body.id), key: body.key };
 }
 
-export async function linkIssues(fromKey, toKey) {
+export async function linkIssues(fromKey, toKey, deadline) {
   await asApp(route`/rest/api/3/issueLink`, {
     method: 'POST',
     body: JSON.stringify({ type: { name: 'Relates' }, inwardIssue: { key: fromKey }, outwardIssue: { key: toKey } }),
-  });
+  }, deadline);
 }
 
 // Deleting runs as the user: Jira then applies the user's own delete permission and issue security.
-export async function deleteIssue(idOrKey) {
-  try { await asUser(route`/rest/api/3/issue/${idOrKey}`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; }
+export async function deleteIssue(idOrKey, deadline) {
+  // Accepted or partial responses do not establish that this particular issue is gone.
+  await send(api.asUser(), route`/rest/api/3/issue/${idOrKey}`, { method: 'DELETE' }, deadline, 204);
 }

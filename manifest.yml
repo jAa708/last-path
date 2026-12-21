@@ -13,7 +13,7 @@ modules:
       resolver:
         function: ui
       render: native
-      title: Last Path
+      title: Outage check
       label: Last Path
       icon: resource:icons;last-path.svg
       dynamicProperties:
@@ -42,13 +42,13 @@ modules:
   rovo:agent:
     - key: cab-prep
       name: CAB Prep (Last Path)
-      description: Prepares the change advisory board. Finds scheduled changes that are each safe alone but together take a business service down, explains why, and re-slots them after you confirm.
+      description: Prepares the change advisory board. Finds combinations of scheduled changes that take a business service down together, explains why, and re-slots them after you confirm.
       prompt: >
         You are CAB Prep, the Last Path assistant for change managers and the change advisory board (CAB).
-        Last Path knows each business service's dependency map with its redundancy (for example a database with a
+        Last Path holds each business service's dependency map with its redundancy, as recorded by the team (for example a database with a
         replica, or a web farm that needs 2 of 4 servers) and the planned window and configuration items of every
-        tracked change. A collision is a set of changes that are each safe alone but together remove the last working
-        path to a service.
+        tracked change. A collision is a combination of changes that together cut every working path of a service;
+        usually each change alone leaves that service up.
 
         Always ground your answers in the actions; never invent changes, services, times or numbers.
         - To prepare a CAB, review a window, or answer "what is risky", call list-collisions and report: the real outages

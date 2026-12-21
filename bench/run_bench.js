@@ -39,9 +39,9 @@ function metadata(quick) {
 
   // Hash local sources too. A worktree's HEAD alone cannot identify uncommitted files.
   const files = ['bench/PREREGISTRO.md', 'bench/run_bench.js', 'bench/bruteforce.js',
-    'src/engine/generator.js', 'src/engine/index.js', 'src/engine/demo.js'];
+    'src/engine/generator.js', 'src/engine/index.js', 'src/engine/demo.js', 'src/engine/extras.js'];
   const sha256 = Object.fromEntries(files.map((name) => [
-    name, createHash('sha256').update(fs.readFileSync(path.join(ROOT, name))).digest('hex'),
+    name, createHash('sha256').update(fs.readFileSync(path.join(ROOT, name), 'utf8').replace(/\r\n/g, '\n')).digest('hex'),
   ]));
   return {
     mode: quick ? 'quick' : 'full',
@@ -210,12 +210,26 @@ function checkAlternatives({ seed, result, services, changes, bufferMin, referen
   return { checks: checksByType.collisions, singles, checksByType };
 }
 
-// B. The warning unit is a pair, even if it is relevant to several services
-// or events. A collision can have many keys and still have a two-job cause.
-function calendar(result) {
-  const pairs = result.naive;
-  const events = result.collisions;
-  const matches = (pair, event) => pair.changes.every((k) => event.changes.includes(k));
+// B. Independently form the pairs for both calendars from the same jobs and
+// service memberships. Only the right-hand endpoint changes between the two.
+function calendarPairs(changes, services, rollbackMin) {
+  const touched = changes.map((job) => services.filter((s) => job.cis.some((ci) => s.cis.has(ci))));
+  const pairs = [];
+  const buffer = rollbackMin * MINUTE;
+  for (let i = 0; i < changes.length; i++) {
+    const a = changes[i];
+    for (let j = i + 1; j < changes.length; j++) {
+      const b = changes[j];
+      if (a.start >= b.end + buffer || b.start >= a.end + buffer) continue;
+      if (touched[i].some((service) => touched[j].includes(service))) pairs.push([a.key, b.key].sort());
+    }
+  }
+  return pairs;
+}
+
+// Count a pair once even when it affects several services or events.
+function calendar(events, pairs) {
+  const matches = (pair, event) => pair.every((k) => event.changes.includes(k));
   return {
     warnings: pairs.length, outages: events.length,
     belonging: pairs.filter((p) => events.some((e) => matches(p, e))).length,
@@ -231,6 +245,14 @@ function rates(row) {
     missedShare: ratio(row.missed, row.outages),
     threePlusShare: ratio(row.threePlus, row.outages),
   };
+}
+
+function calendarSummary(rows) {
+  const pooled = {};
+  for (const key of ['warnings', 'outages', 'belonging', 'missed', 'threePlus']) pooled[key] = sum(rows, key);
+  const metrics = {};
+  for (const key of ['warnings', 'outages', ...Object.keys(rates(pooled))]) metrics[key] = stats(rows.map((r) => r[key]));
+  return { pooled: { ...pooled, ...rates(pooled) }, metrics };
 }
 
 // Independent check on the denominator. Merge buffered spans without regard to
@@ -261,10 +283,14 @@ function companies(n) {
     const result = analyze(input);
     const minutes = compareMinutes(seed, reference, result, services, mismatches);
     const alternatives = checkAlternatives({ seed, result, services, ...input, reference, invalid });
-    const noise = calendar(result);
+    const plain = calendarPairs(input.changes, services, 0);
+    assert.deepEqual(plain, result.naive.map((pair) => pair.changes), `Different planned overlap pairs, seed ${seed}`);
+    const noise = calendar(result.collisions, plain);
+    const buffered = calendar(result.collisions, calendarPairs(input.changes, services, input.bufferMin));
     rows.push({
       seed, cis: input.topology.cis.length, services: services.length, groups: input.topology.groups.length,
       changes: input.changes.length, ...minutes, ...alternatives, ...noise, ...rates(noise),
+      buffered: { ...buffered, ...rates(buffered) },
     });
     if (seed % 250 === 0) console.log(`A/B: ${seed}/${n}`);
   }
@@ -296,11 +322,7 @@ function companies(n) {
     affectedSeeds: rows.filter((row) => row.different).length,
     pass: different === THRESHOLDS.mismatches && invalid.length === THRESHOLDS.invalidAlternatives,
   };
-  const pooled = {};
-  for (const key of ['warnings', 'outages', 'belonging', 'missed', 'threePlus']) pooled[key] = sum(rows, key);
-  const metrics = {};
-  for (const key of ['warnings', 'outages', ...Object.keys(rates(pooled))]) metrics[key] = stats(rows.map((r) => r[key]));
-  return { rows, exactness, noise: { pooled: { ...pooled, ...rates(pooled) }, metrics } };
+  return { rows, exactness, noise: calendarSummary(rows), bufferedNoise: calendarSummary(rows.map((r) => r.buffered)) };
 }
 
 // Experiment C. Only the proposed plan comes from the engine. Evaluate both
@@ -507,7 +529,7 @@ const percent = (r, places = 2) => r == null ? '—' : number(100 * r, places) +
 const pass = (ok) => ok ? 'Pass' : 'Fail';
 
 function report(data) {
-  const { meta, exactness: a, noise: b, reslot: c, speed: d, demo: e } = data;
+  const { meta, exactness: a, noise: b, bufferedNoise, reslot: c, speed: d, demo: e } = data;
   const limit = meta.thresholds;
   const sizes = d.sizes;
   const largest = sizes.at(-1);
@@ -518,12 +540,14 @@ function report(data) {
     `# Last Path benchmark · ${meta.mode} run`, '',
     ...(meta.mode === 'quick' ? ['**Provisional smoke check.** Run the full protocol before interpreting any threshold.', ''] : []),
     `Ran \`${meta.command}\` on ${meta.startedUtc} with Node ${meta.node} (${meta.platform} ${meta.arch}).`,
-    `Git HEAD was \`${meta.gitHead}\`. The JSON includes hashes of the working files.`,
+    'Measured from an internal commit; the public history is squashed, so match the measured files by the SHA-256',
+    'hashes in `results.json` (computed with LF line endings, as the repository serves them).',
     `Measurement time was ${number(meta.elapsedMs / 1000, 2)} s. The rollback buffer was ${meta.bufferMin} min.`, '',
     '| Question | Result | Criterion | Verdict |',
     '|:--|:--|:--|:--|',
     `| A. Exactness across ${number(meta.counts.companies)} companies | ${number(a.different)} of ${number(a.total)} service-minutes disagree, ${number(a.invalid.length)} invalid explanations | ${limit.mismatches} disagreements and ${limit.invalidAlternatives} invalid explanations | ${pass(a.pass)} |`,
-    `| B. Calendar warnings per joint outage | ${range(ratioStats)} median (p10–p90) | Descriptive | — |`,
+    `| B. Planned calendar warnings per joint outage | ${range(ratioStats)} median (p10–p90) | Descriptive | — |`,
+    `| B. Calendar warnings per joint outage with ${meta.bufferMin} min rollback | ${range(bufferedNoise.metrics.warningsPerOutage)} median (p10–p90) | Descriptive | — |`,
     `| C. Greedy clearance where bounded search succeeds | ${percent(c.cleared)} (${number(c.both)}/${number(c.feasible)}) | Descriptive | — |`,
     `| D. analyze p95 with ${largest.changes} changes | ${number(largest.analyzeMs.p95 / 1000, 5)} s | < ${limit.analyzeP95Ms / 1000} s | ${pass(d.pass)} |`,
     `| E. Demo | ${e.warnings} warnings, ${e.outages} joint outages | ${limit.warnings} and ${limit.outages} respectively | ${pass(e.pass)} |`, '',
@@ -548,21 +572,30 @@ function report(data) {
   }
 
   lines.push('', '## B. What the calendar flags', '',
-    `Of ${number(pooled.warnings)} warnings, ${number(pooled.belonging)} belonged to joint outages.`,
-    `Of ${number(pooled.outages)} joint outages, ${number(pooled.missed)} had no warning and ${number(pooled.threePlus)} required at least three changes.`,
-    'Percentiles give companies equal weight. The last column divides pooled counts, using means for the first two rows.', '',
-    '| Per company | n | p10 | Median | p90 | Pooled |',
-    '|:--|--:|--:|--:|--:|--:|');
-  for (const [key, label, overall, format] of [
-    ['warnings', 'Warnings', pooled.warnings / data.rows.length, (v) => number(v, 2)],
-    ['outages', 'Joint outages', pooled.outages / data.rows.length, (v) => number(v, 2)],
-    ['warningsPerOutage', 'Warnings per outage', pooled.warningsPerOutage, (v) => number(v, 2)],
-    ['warningShare', 'Warnings belonging to outages', pooled.warningShare, percent],
-    ['missedShare', 'Outages with no warning', pooled.missedShare, percent],
-    ['threePlusShare', 'Outages needing at least three changes', pooled.threePlusShare, percent],
+    '**These shares describe the generated schedules.** The generator sets the mix by planting two- and three-change outages,',
+    'including pairs with zero planned overlap ([generator.js, lines 142–153](../src/engine/generator.js#L142-L153)),',
+    'and adding background work ([lines 164–179](../src/engine/generator.js#L164-L179)). Real schedules may differ.', '',
+    'Both calendars flag each overlapping pair on a shared service once. A warning belongs to a joint outage',
+    'when both jobs appear in the finding. A warning alone does not establish that the pair can take a service down.',
+    `The supplementary calendar adds the engine’s ${meta.bufferMin}-minute rollback buffer to every planned end.`, '',
+    `Across ${number(pooled.outages)} joint outages, ${number(pooled.threePlus)} had at least three changes in their shortest listed cause.`,
+    `With planned times, ${number(pooled.belonging)} of ${number(pooled.warnings)} warnings belonged to outages and ${number(pooled.missed)} outages had no warning.`,
+    `With rollback, ${number(bufferedNoise.pooled.belonging)} of ${number(bufferedNoise.pooled.warnings)} warnings belonged to outages and ${number(bufferedNoise.pooled.missed)} outages had no warning.`, '',
+    'Percentiles give companies equal weight. The last column divides pooled counts, using means for warnings and joint outages.', '',
+    '| Per company | Calendar | n | p10 | Median | p90 | Pooled |',
+    '|:--|:--|--:|--:|--:|--:|--:|');
+  for (const [key, label, asShare] of [
+    ['warnings', 'Warnings'], ['outages', 'Joint outages'], ['warningsPerOutage', 'Warnings per outage'],
+    ['warningShare', 'Warnings belonging to outages', true],
+    ['missedShare', 'Outages with no warning', true],
+    ['threePlusShare', 'Outages with a shortest cause of at least three changes', true],
   ]) {
-    const s = b.metrics[key];
-    lines.push(`| ${label} | ${number(s.n)} | ${format(s.p10)} | ${format(s.p50)} | ${format(s.p90)} | ${format(overall)} |`);
+    const format = asShare ? percent : (v) => number(v, 2);
+    for (const [calendarName, summary] of [['Planned', b], [`+${meta.bufferMin} min rollback`, bufferedNoise]]) {
+      const s = summary.metrics[key];
+      const overall = ['warnings', 'outages'].includes(key) ? s.mean : summary.pooled[key];
+      lines.push(`| ${label} | ${calendarName} | ${number(s.n)} | ${format(s.p10)} | ${format(s.p50)} | ${format(s.p90)} | ${format(overall)} |`);
+    }
   }
 
   lines.push('', '## C. Moving work within allowed windows', '',
@@ -634,4 +667,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { checkAlternatives };
+module.exports = { checkAlternatives, calendarPairs, calendar, calendarSummary, rates };

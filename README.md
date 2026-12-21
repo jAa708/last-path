@@ -2,47 +2,60 @@
 
 **Two safe changes can cause one outage. Last Path sees it before Saturday.**
 
-Last Path is a Forge app for Jira and Jira Service Management. It knows each business service's redundancy and the
-planned window of every change you track. Then it tells the people who prepare a change advisory board (CAB) meeting
+Last Path is a Forge app for Jira and Jira Service Management. You record each business service's redundancy (how
+many copies of each part must stay up, “k of n”), imported from a CMDB or Assets export, a monitoring tool or a
+spreadsheet, or set by hand. Last Path checks the planned window of every change you track against it. Then it tells
+the people who prepare a change advisory board (CAB) meeting
 which changes are each harmless alone but together take a service down. It explains why, shows the downtime, the
-affected users and an estimated cost, and proposes new times. You review the plan and apply it on the board, or
-through a Rovo agent that asks you to confirm first.
+affected users and an estimated cost, and proposes a re-slot (moving a change to another time slot). You review the
+plan and apply it on the board, or through a Rovo agent that asks you to confirm first.
 
-The demo has 25 planned changes across four maintenance windows. For Saturday, a change calendar flags **28 warnings**
-(changes that overlap in time on the same service). Last Path shows that **3** combinations of changes really cut
+The demo has 25 planned changes across four maintenance windows. For Saturday, a plain overlap check (two changes on
+the same service at the same time) raises **28 warnings**. Last Path shows that **3** combinations of changes really cut
 every working path of a service, with about $151,000 of illustrative downtime cost from the demo's service rates. It
 names the servers and storage that go down together, and proposes a short set of moves that removes the risk.
 
 ## Why a calendar is not enough
 
-We measured it on 1,000 generated companies, each with its own service map and change schedule (`bench/`). The
-companies are synthetic, not customer data. Here a "calendar warning" is a pair of changes whose planned windows
-overlap and that touch a common business service.
-- In only **21 %** of calendar warnings were both changes part of a predicted joint outage.
-- **30.6 %** of predicted joint outages had **no calendar warning** for any pair of their changes: for example, the
-  changes overlap only within the rollback window.
-- In **20 %** of joint outages, the shortest listed cause had three or more changes, which a pairwise overlap check
-  cannot express.
+We compared Last Path with a plain overlap rule on 1,000 generated companies, each with its own service map and
+change schedule (`bench/`). The companies are synthetic, not customer data. Here a "calendar warning" is a pair of
+changes that overlap in time and touch a common business service. We tried the rule twice: with the planned times
+only, and with the same 30-minute rollback buffer that Last Path adds after each change.
+- **Most warnings are not outages.** Both changes were part of a predicted joint outage in **21 %** of warnings with
+  planned times, and **26 %** with the buffer.
+- **Planned times miss outages.** With planned times only, **30.6 %** of joint outages had no warning at all: their
+  changes overlap only within the rollback buffer. With the buffer added to the rule, every generated joint outage
+  contains at least one flagged pair, but the warnings rise by 26 % (from 19.1 to 24.1 per company).
+- **Some outages need three changes.** In **20 %** of joint outages the shortest cause has three or more changes. A
+  pair rule can flag one of the pairs, but cannot say that all three are needed.
 
-The calendar here is this reference rule, not any vendor's product.
+These shares describe our generated schedules, not a forecast for a real team: the generator plants two- and
+three-change outages on purpose, including pairs that overlap only in the rollback buffer. What the benchmark proves
+is the exactness below. The calendar here is this reference rule, not any vendor's product.
 
 ## How it works
 
 1. **Service map with redundancy.** Each business service is a reliability block diagram: series dependencies plus
    redundancy groups such as "1 of 2 database paths" or "2 of 4 web servers". Groups can nest: a database path is the
    database server plus its storage array.
-2. **Exact time sweep.** The engine walks the change schedule, adding a 30-minute rollback buffer after each change.
+2. **Exact time sweep.** The engine walks the change schedule, adding a 30-minute rollback buffer after each change
+   (time kept free in case the change has to be undone).
    In every time slice it evaluates each service's structure against the set of items that are down. The verdict is
-   exact: no sampling, and any number of changes can combine into a finding.
+   exact: no sampling, and any number of changes can combine into a finding. (Which changes take part is listed
+   exactly; when more than seven changes are involved, Last Path flags every active change that touches a failed
+   part, which can include one that was not needed; the outage card notes that other combinations may also be
+   enough.)
 3. **Verdicts.**
    - *Outage (red):* two or more changes together take the service down, while no single one of them does.
    - *No redundancy left (amber):* two or more changes together leave the service up but with no spare, so one more
      failure takes it down. One change using the redundancy it was built for is normal maintenance and stays green.
    - *Planned outage:* one change takes a service down by itself. Approve it as downtime.
    - *Safe:* everything else, including most of what the calendar warns about.
+   - *Not checked:* the change takes down an item that is not in the service map, so Last Path cannot judge that
+     part. It is never shown as safe.
 4. **Why.** For each finding Last Path lists the minimal sets of changes that cause it, for each service, and the
-   items that are down together. When more than seven changes are involved, the list may be partial, and the board
-   says so. It draws the service's redundancy groups as they stand at the first minute of the finding, with the
+   items that are down together. When more than seven changes are involved, the list may be partial, and the outage
+   card says other combinations may also be enough. It draws the service's redundancy groups as they stand at the first minute of the finding, with the
    change that took each member down.
 5. **Re-slot.** A greedy search moves one change at a time into an allowed maintenance window, trying nearby slots
    first, earlier or later. It never moves into a freeze, and never moves a change that starts within 30 minutes. It
@@ -66,22 +79,24 @@ engine.
 | Verdict per service-minute (outage, no redundancy left, planned outage, fine) agrees with brute force | **10,196,700 of 10,196,700** (0 disagreements) |
 | Every listed cause, for each service, re-checked against the brute force | 10,221 checked, 0 invalid |
 | Greedy re-slot vs an exhaustive search limited to 2 moves | clears 228 of the 233 cases that search can clear (97.9 %); same number of moves in 125 of 228 |
-| Analysis time, 250 changes (p95, local) | under 0.1 s |
+| Analysis time, 250 changes (95 % of runs, local) | under 0.1 s |
 
 What the benchmark does not cover: costs, diagrams, the screens, and re-slots with freezes or started changes. The
 backend rules (permissions, visibility, plans, demo, import) have their own checks against a fake Jira in
 `test/backend/`.
 
 The first full run found a real bug: minutes without redundancy just before and after an outage were hidden. That
-run is kept in `bench/RESULTS_d1bbf69_before_fix.md`. The fix is in the engine and in the tests.
+run, from an earlier internal commit, is kept in `bench/RESULTS_d1bbf69_before_fix.md`. The fix is in the engine and
+in the tests. The file hashes in `bench/results.json` tie the current results to the current engine files.
 
-## Try it (judges, about 5 minutes)
+## Try it (judges: 3 minutes for steps 1-3, about 10 for the whole tour)
 
-You need to be a Jira administrator on your site (to install the app and load the demo), and able to create work
-items in one project.
+You need to be a Jira administrator on your site (to install the app and load the demo), and able to create, edit and
+comment on work items in one project.
 
 1. Install the app on your Jira Cloud site with the installation link from the submission.
-2. Go to **Settings (gear) > Apps > Last Path setup**. Pick a project you do not mind using; a team-managed software
+2. Open **Apps > Last Path** and click **Open Last Path setup** (or go to **Settings (gear) > Marketplace apps > Last
+   Path setup** in the left menu). Pick a throwaway project: the demo adds 25 work items to it. A team-managed software
    project or a Jira Service Management project works without extra fields. (A brand-new site may have no project yet:
    create one first, for example a team-managed Kanban software project.) Then click **Load demo**. This creates
    25 demo change work items (label `last-path-demo`) for the next weekend. It also loads a fictional
@@ -89,27 +104,31 @@ items in one project.
    has a service map, setup asks you to confirm that the demo replaces it. The board shows the exact dates and the
    time zone; "Saturday" below means that demo Saturday.
 3. Open **Apps > Last Path** (the change board). You see:
-   - the 28 calendar warnings on Saturday against the 3 predicted outages;
+   - one sentence and six numbers: the 28 calendar warnings on Saturday against the 3 predicted outages;
+   - for each maintenance window, a timeline of the changes at risk (a window where every change is safe shows one
+     line and “Show all changes”);
    - for each outage: the changes, the services, the minutes, an estimated cost (illustrative rates), the items down
      together, and a diagram of the redundancy groups;
-   - a timeline for each maintenance window;
    - the facts to verify before the CAB.
-4. On the Payroll outage card, click the key next to **Patch pay-db-2 (database security update)**, and expand
-   **Last Path** in the work item's right sidebar: its verdict, what it collides with (the SAN-A firmware upgrade) and
+4. Scroll to the third outage card, Payroll, click the key next to **Patch pay-db-2 (database security update)**, and
+   expand **Last Path · Outage check** in the work item's right sidebar: its verdict, what it collides with (the SAN-A firmware upgrade) and
    the diagram.
 5. In Jira's issue search, switch to JQL and run `lastPathVerdict = outage`: the 7 changes behind the 3 outages. Also
-   try `lastPathServices ~ "Payroll"` or `lastPathStart >= startOfWeek()`. If the index has not caught up yet, refresh
+   try `lastPathServices ~ "Payroll"` (the services a change puts at risk) or `lastPathStart >= startOfWeek()`. If the index has not caught up yet, refresh
    after a minute.
 6. Click **Create CAB pack** on the board, then open the work item from the **CAB pack created** message. It is the
    CAB's agenda: outages to resolve, cases with no spare left, planned outages and facts to verify, linked to the
    changes (up to 30 links, if you may link work items; long tables are shortened).
 7. In **Last Path setup > Redundancy groups**, set **Domain controllers** from 1 of 3 to 2 of 3. Back on the board
-   (click **Refresh**), the amber pair on Saturday has become an outage: 4 outages. Set it back to 1 of 3.
+   (click **Refresh**), the amber pair on Saturday has become an outage: 4 outages. **Set it back to 1 of 3 now**: step 9
+   expects 3 outages.
 8. If your site has Rovo, click **Prepare the CAB with Rovo** on the board. Then ask "Can we patch san-b on Saturday at
-   01:30 for an hour?". Expected: the work fits the Saturday window, but together with the SAN-A firmware change it
-   takes three services down. You can also ask "What if the pay-db-2 patch runs on Saturday at 03:00?". These
-   questions save nothing; the agent moves changes only after you confirm. If the agent does not appear after you
-   turn Rovo on, reinstall the app.
+   01:30 for an hour?". Expected, four points: the work fits the Saturday window; together with the SAN-A firmware
+   change it takes Online store, Payments API and Warehouse scanning down; Payroll is already down then because of
+   two other changes, and this work adds to that outage; on its own it takes Reporting down, a planned outage. You can
+   also ask "What if the pay-db-2 patch runs on Saturday at 03:00?". These questions save nothing; the agent moves
+   changes only after you confirm. Rovo lists an app's agent only after the app is installed; if you turned Rovo on
+   after installing Last Path and CAB Prep is missing, reinstall the app.
 9. Last, on the board, click **Plan re-slot**, review the moves, and click **Apply all moves**. The board goes from 3
    outages to 0; each moved work item shows its new window in the sidebar and a comment explaining why (if you may add
    comments). **Reset demo to its starting state** in setup restores the map and the demo times. Comments, links and
@@ -131,7 +150,8 @@ On a site without the demo, Last Path adds two night maintenance windows for the
 somewhere to move changes, and uses the importing administrator's time zone. See `samples/` for a tiny map and the
 full demo map.
 
-Then put your changes on the schedule: open each change work item, expand **Last Path** in its sidebar, click **Add to
+Then put your changes on the schedule: open each change work item, expand **Last Path · Outage check** in its sidebar,
+click **Add to
 change schedule**, pick its window and the configuration items it takes down, and click **Save and check**. The board
 then shows which of your changes take a service down together, ready for the CAB.
 
@@ -146,7 +166,8 @@ The `rovo:mcp` module exposes four tools that change nothing: `list-collisions`,
 3. The client lists the four tools (outside production their names carry the environment, for example
    `check-window_development`).
 
-We ran this live on 21-Dec-2026 with `scripts/mcp-live-test.mjs` (`node scripts/mcp-live-test.mjs <output folder>`),
+We ran this live on 21-Dec-2026 with `scripts/mcp-live-test.mjs` (needs Node.js 20 or later and a clone of this
+repository: `node scripts/mcp-live-test.mjs <output folder>`),
 a small client with OAuth 2.1, PKCE and streamable HTTP. All four tools answered. `skills/last-path-cab/SKILL.md`
 teaches an MCP agent how to use them to prepare a CAB.
 
@@ -155,8 +176,8 @@ teaches an MCP agent how to use them to prepare a CAB.
 | Module | Purpose |
 |---|---|
 | `jira:globalPage` | Change board: verdicts, diagrams, timeline, facts to verify, re-slot, CAB pack |
-| `jira:issueContext` | Sidebar section for each work item: verdict lozenge, diagram, add to schedule, edit window |
-| `jira:entityProperty` | JQL fields `lastPathVerdict`, `lastPathStart`, `lastPathServices` |
+| `jira:issueContext` | Sidebar section “Outage check” on each work item: verdict lozenge, diagram, add to schedule, edit window |
+| `jira:entityProperty` | JQL fields `lastPathVerdict` (outage, no-redundancy, planned-outage, safe, unchecked; the most severe verdict of the change's current occurrence), `lastPathStart`, `lastPathServices` (services at risk) |
 | `jira:adminPage` | Setup: demo, redundancy groups, map health, import or export the service map |
 | `rovo:agent` + 7 `action` modules | CAB Prep: list, explain, check a window, what-if move, propose, apply, CAB pack |
 | `rovo:mcp` | The four tools that change nothing, for MCP clients |
@@ -170,6 +191,8 @@ Scopes: `read:jira-work`, `write:jira-work` and `storage:app`. The write scope i
 - the issue property `last-path`.
 
 ## Develop
+
+You need Node.js 20 or later and Forge CLI 16.1.0 or later (the app uses the Forge Node.js 26 runtime).
 
 ```
 npm install

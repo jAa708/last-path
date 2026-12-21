@@ -16,9 +16,15 @@ installed.
 - the last verdict written to each tracked work item;
 - the ids of tracked work items Last Path could not read at its last check (at most once an hour, when someone opens
   the board);
-- a cache of the "facts to verify", recomputed every hour;
+- a cache of the "facts to verify", recomputed every hour or sooner when the schedule moves on;
+- recovery records for an operation that was interrupted (loading, resetting or removing the demo): the previous
+  map, the work item ids and keys involved and the progress so far. They are kept until the operation is finished
+  or cancelled from Last Path setup;
+- short, random aliases for tracked work item ids, so findings can be referred to without exposing Jira ids. An
+  alias is dropped when its work item leaves the schedule;
 - short-lived markers that stop the same operation from running twice. One of them, which blocks a second CAB pack
-  within a minute, includes the Atlassian account ID of the person who asked for the pack.
+  within a minute, includes the Atlassian account ID of the person who asked for the pack. The job that links a new
+  CAB pack to its changes also keeps that account ID for one hour, so only that person can finish the links.
 
 A proposed re-slot plan holds the keys, summaries and windows of the work items it would move. It also holds the
 Atlassian account ID of the person who asked for it, so that only that person can apply it. The app refuses a plan
@@ -27,8 +33,8 @@ Last Path stores no names, email addresses or other profile data. A work item su
 anything its author wrote.
 
 When someone opens the board (at most once an hour), Last Path removes from its storage the changes that ended more
-than 14 days ago, and asks Jira to remove their `last-path` property. Jira may refuse a write; Last Path does not
-retry it later.
+than 14 days ago, and asks Jira to remove their `last-path` property. If Jira refuses or does not answer, Last Path
+keeps a small cleanup marker and tries again on later visits.
 
 **What people see.**
 - Work item keys and summaries appear only to people who can see that work item in Jira. If Jira cannot confirm what
@@ -45,7 +51,8 @@ retry it later.
 
 **What it writes to Jira.**
 - *Load demo:* creates demo work items labelled `last-path-demo`.
-- *Apply a re-slot:* adds a comment to each moved work item that mentions the person who applied it. The comment is an
+- *Apply a re-slot:* adds a comment to each moved work item that mentions the person who applied it, when that person
+  may comment there (the board reports any comment Jira did not add or confirm). The comment is an
   internal note in Jira Service Management projects, and an ordinary comment in other project types.
 - *Create CAB pack:* creates one work item labelled `last-path-cab-pack`, linked to the changes involved. It mentions
   the person who asked for it.

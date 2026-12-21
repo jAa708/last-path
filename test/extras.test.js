@@ -27,8 +27,8 @@ test('explainService marks the cut path on the demo', () => {
   assert.equal(g.state, 'down');
   assert.deepEqual([g.k, g.n, g.upCount, g.spare], [1, 2, 0, -1]);
   assert.deepEqual(g.members, [
-    { label: 'pay-db-1 + san-a', cis: ['pay-db-1', 'san-a'], state: 'down', by: ['D02'] },
-    { label: 'pay-db-2 + san-b', cis: ['pay-db-2', 'san-b'], state: 'down', by: ['D01'] },
+    { label: 'pay-db-1 + san-a', cis: ['pay-db-1', 'san-a'], state: 'down', touched: true, by: ['D02'] },
+    { label: 'pay-db-2 + san-b', cis: ['pay-db-2', 'san-b'], state: 'down', touched: true, by: ['D01'] },
   ]);
 });
 
@@ -70,7 +70,8 @@ test('explainService: single CI, single group, nested series and nested groups i
   const outer = grp.elements[0];
   assert.equal(outer.kind, 'group');
   // The nested group is summarised into the member: still up with d, but the key that hit c is shown.
-  assert.deepEqual(outer.members[0], { label: 'A + C + D', cis: ['a', 'c', 'd'], state: 'up', by: ['C2'] });
+  assert.deepEqual(outer.members[0], { label: 'A + C + D', cis: ['a', 'c', 'd'], state: 'up', touched: true, by: ['C2'] });
+  assert.equal(outer.members[1].touched, false);
   assert.equal(outer.state, 'ok');
   const both = X.explainService(topo, 'one-group', { c: ['C2'], d: ['C3'] });
   assert.equal(both.elements[0].members[0].state, 'down');
@@ -122,6 +123,7 @@ test('sensitivity on the demo: plain facts, sorted by cost, k kept within 1..n, 
   const isp = facts.find((f) => f.groupId === 'g-isp');
   assert.equal(isp.delta.outages, 0);
   assert.match(isp.sentence, /a single change on its own takes down Online store, Payments API and Email/);
+  assert.match(isp.sentence, /the times with no spare left on Email shift/);
 });
 
 test('sensitivity only looks at upcoming changes', () => {
@@ -203,6 +205,11 @@ test('sensitivity interrupts a long analysis after three seconds and keeps compl
   assert.deepEqual(facts.map((f) => f.groupId), ['g0']);
 });
 
+test('U1 J9: callers can cap fact work and demo freeze wording is date-independent', () => {
+  assert.deepEqual(X.sensitivity({ ...sensitivityWorkload(5), budgetMs: 0 }), { facts: [], truncated: true });
+  assert.equal(demo.windows(SAT).find((w) => w.type === 'freeze').name, 'Change freeze');
+});
+
 // ---------------------------------------------------------------- mapHealth
 
 test('mapHealth on the demo: Reporting single points and the SAN-B blast radius', () => {
@@ -236,6 +243,24 @@ test('mapHealth sharedFate: paths on one storage array and a group inside one da
   assert.equal(h.sharedFate.length, 2);
   // And san-a now takes Payroll down on its own.
   assert.ok(h.singlePoints.find((s) => s.serviceId === 'payroll').cis.includes('san-a'));
+});
+
+test('X40: reject a compact exploding map before compiling services, even for unused groups', (t) => {
+  const compile = t.mock.method(E, 'compileServices', () => assert.fail('compiled before size check'));
+  const topology = { cis: [{ id: 'a' }, { id: 'b' }], groups: [], services: [{ id: 's', structure: 'ci:b' }] };
+  let previous = 'ci:a';
+  for (let i = 0; i < 15; i += 1) {
+    topology.groups.push({ id: 'g' + i, k: 1, of: [previous, { all: [previous, 'ci:b'] }] });
+    previous = 'grp:g' + i;
+  }
+  for (const root of ['ci:b', previous]) {
+    topology.services[0].structure = root;
+    const result = X.importMap(topology);
+    assert.equal(result.ok, false);
+    assert.match(result.report.errors.join(' '), /20,000 item references/);
+    assert.throws(() => X.mapHealth(topology), /20,000 item references/);
+  }
+  assert.equal(compile.mock.callCount(), 0);
 });
 
 // ---------------------------------------------------------------- importMap / exportCsv
@@ -276,6 +301,11 @@ test('importMap reads the Last Path JSON too', () => {
   const r3 = X.importMap(JSON.stringify(noK));
   assert.deepEqual(r3.report.unconfirmedGroups, ['g-core']);
   assert.equal(r3.topology.groups[0].k, 1);
+  assert.equal(r3.topology.groups[0].kAssumed, true);
+  assert.deepEqual(X.importMap(JSON.stringify(r3.topology)).report.unconfirmedGroups, ['g-core']);
+  assert.deepEqual(X.importMap(X.exportCsv(r3.topology)).report.unconfirmedGroups, ['g-core']);
+  delete r3.topology.groups[0].kAssumed;
+  assert.deepEqual(X.importMap(X.exportCsv(r3.topology)).report.unconfirmedGroups, []);
 });
 
 test('importMap: the tiny sample has one unconfirmed group and suggests app-1 + app-2', () => {
@@ -434,7 +464,34 @@ test('timeline clips each interval, keeps gaps and merges touching or overlappin
   assert.equal(JSON.stringify({ events, freezes }), original);
 });
 
+test('X7: timeline names only services with a real interval in this window', () => {
+  const events = [{ type: 'collision', start: 0, end: 100, services: [
+    { name: 'Old', intervals: [[0, 50]] }, { name: 'Here', intervals: [[60, 70], [90, 100]] },
+  ] }];
+  const { bands } = X.timeline({ window: { start: 50, end: 100 }, events });
+  assert.deepEqual(bands, [
+    { type: 'collision', label: 'Here', leftPct: 20, widthPct: 20 },
+    { type: 'collision', label: 'Here', leftPct: 80, widthPct: 20 },
+  ]);
+});
+
 // ---------------------------------------------------------------- whatIf
+
+test('X6 X23: a partly mapped candidate keeps the cut for each separate explanation', () => {
+  const topology = { services: [{ id: 's', name: 'Shop', structure: { k: 2, of: ['ci:a', 'ci:b', 'ci:c'] } }] };
+  const changes = ['b', 'c'].map((ci) => ({ key: ci.toUpperCase(), cis: [ci], start: 0, end: H }));
+  const candidate = { key: 'X', cis: ['a', 'unknown'], start: 0, end: H };
+  const result = X.whatIf({ topology, changes, candidate, bufferMin: 0 });
+  assert.equal(result.aloneSafe, null);
+  assert.deepEqual(result.unknownCis, ['unknown']);
+  assert.equal(result.collisions[0].already, true);
+  assert.deepEqual(result.collisions[0].alternatives, [['B'], ['C']]);
+  assert.deepEqual(result.collisions[0].alternativeCuts, [['a', 'b'], ['a', 'c']]);
+  topology.services.push({ id: 'single', name: 'Single', structure: 'ci:a' });
+  const single = X.whatIf({ topology, changes, candidate, bufferMin: 0 });
+  assert.equal(single.aloneSafe, false);
+  assert.deepEqual(single.aloneServices, ['Single']);
+});
 
 test('whatIf: SAN-B work during the SAN-A firmware collides on several services and takes Reporting down alone', () => {
   const topo = demo.topology();
@@ -450,7 +507,8 @@ test('whatIf: SAN-B work during the SAN-A firmware collides on several services 
   assert.deepEqual(san.services.slice().sort(), ['Online store', 'Payments API', 'Warehouse scanning']);
   assert.deepEqual(san.lastPath, ['san-a', 'san-b']);
   const pay = w.collisions.find((c) => c.services.includes('Payroll'));
-  assert.deepEqual(pay.with, ['D01', 'D02']);
+  // D01 + D02 already cause the outage. Only D02 combines with the proposed job.
+  assert.deepEqual(pay.with, ['D02']);
   assert.equal(pay.already, true);
   assert.deepEqual(pay.lastPath, ['san-a', 'san-b'], 'the proposed change must be part of the explained cut');
   assert.ok(w.collisions.every((c) => !c.with.includes('WHAT-IF')));
@@ -476,7 +534,7 @@ test('whatIf: a quiet slot is safe, and a key that matches a planned change repl
   assert.ok(bad.error);
 });
 
-test('whatIf ignores past collisions, exposures and planned outages but counts a live rollback buffer', () => {
+test('V15 — whatIf refuses finished work at the end of rollback but counts a live buffer', () => {
   const topology = { services: [
     { id: 's', name: 'Shop', structure: { k: 1, of: ['ci:a', 'ci:b'] } },
     { id: 'e', name: 'Email', structure: { k: 1, of: ['ci:a', 'ci:b', 'ci:c'] } },
@@ -489,9 +547,11 @@ test('whatIf ignores past collisions, exposures and planned outages but counts a
   assert.equal(live.collisions[0].already, false);
   assert.equal(live.exposures[0].already, false);
   assert.deepEqual(live.aloneServices, ['Reporting']);
-  assert.deepEqual(run(H + 30 * MIN), {
-    aloneSafe: true, aloneServices: [], collisions: [], exposures: [], servicesTouched: ['Shop', 'Email', 'Reporting'],
-  });
+  assert.equal(run(H + 30 * MIN - 1).collisions.length, 1);
+  const finished = run(H + 30 * MIN);
+  assert.equal(finished.aloneSafe, false);
+  assert.match(finished.error, /already ended/);
+  assert.deepEqual([finished.collisions, finished.exposures, finished.aloneServices], [[], [], []]);
 });
 
 test('whatIf distinguishes an existing collision from a new one in the same event by service', () => {
@@ -511,9 +571,9 @@ test('whatIf splits a merged outage at the original outage boundaries and at the
   const candidate = { key: 'C', cis: ['b'], start: 0, end: 3 * H };
   const run = () => X.whatIf({ topology, changes, candidate, bufferMin: 0 }).collisions
     .map((e) => [e.start / H, e.end / H, e.with, e.already]);
-  assert.deepEqual(run(), [[0, 1, ['A'], false], [1, 2, ['A', 'B'], true], [2, 3, ['A'], false]]);
+  assert.deepEqual(run(), [[0, 1, ['A'], false], [1, 2, ['A'], true], [2, 3, ['A'], false]]);
   changes[1].end = 4 * H;
-  assert.deepEqual(run(), [[0, 1, ['A'], false], [1, 3, ['A', 'B'], true]]);
+  assert.deepEqual(run(), [[0, 1, ['A'], false], [1, 3, ['A'], true]]);
 });
 
 test('whatIf counts previous exposure in a run-up and excludes unrelated services', () => {
@@ -530,7 +590,7 @@ test('whatIf counts previous exposure in a run-up and excludes unrelated service
   const { exposures, collisions } = X.whatIf({ topology, changes, candidate, bufferMin: 0 });
   assert.deepEqual(collisions, []);
   assert.equal(exposures.length, 2);
-  assert.deepEqual(exposures.find((e) => e.already), { with: ['A', 'B'], services: ['Shop'], start: 0, end: H, singlePoints: ['c'], already: true });
+  assert.deepEqual(exposures.find((e) => e.already), { with: ['A'], services: ['Shop'], start: 0, end: H, singlePoints: ['c'], already: true });
   assert.deepEqual(exposures.find((e) => !e.already), { with: ['A'], services: ['Email'], start: 0, end: H, singlePoints: ['e'], already: false });
 });
 
@@ -541,6 +601,8 @@ test('whatIf lists all exposed points in each interval as partners join or leave
   const candidate = { key: 'X', cis: ['b', 'e'], start: 0, end: 2 * H };
   const { exposures } = X.whatIf({ topology, changes, candidate, bufferMin: 0 });
   assert.deepEqual(exposures.map((e) => [e.start, e.end, e.singlePoints]), [[0, H, ['c']], [H, 2 * H, ['c', 'f']]]);
+  assert.deepEqual(exposures[1].alternatives, [['A'], ['B']]);
+  assert.deepEqual(exposures[1].alternativePoints, [['c'], ['f']]);
 });
 
 test('whatIf separates new and existing single points on the same service in the same interval', () => {
@@ -550,5 +612,5 @@ test('whatIf separates new and existing single points on the same service in the
   const run = (cis) => X.whatIf({ topology, changes, candidate: { key: 'X', cis, start: 0, end: H }, bufferMin: 0 })
     .exposures.map((e) => [e.singlePoints, e.already, e.with]);
   assert.deepEqual(run(['e']), [[['f'], false, ['D']]]);
-  assert.deepEqual(run(['b', 'e']), [[['c'], true, ['A', 'B']], [['f'], false, ['D']]]);
+  assert.deepEqual(run(['b', 'e']), [[['c'], true, ['A']], [['f'], false, ['D']]]);
 });

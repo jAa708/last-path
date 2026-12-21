@@ -1,6 +1,53 @@
 import React, { useEffect, useState } from 'react';
-import { Box, Button, Inline, Stack, Strong, Text, xcss } from '@forge/react';
+import {
+  Box, Button, Icon, Inline, Link, SectionMessage, SectionMessageAction, Spinner, Stack, Text, xcss,
+} from '@forge/react';
 import { rovo } from '@forge/bridge';
+import { plural } from './api';
+
+// ---------------------------------------------------------------- shared states
+const loadingBox = xcss({ paddingBlock: 'space.600' });
+
+export function Loading({ text }) {
+  return (
+    <Box xcss={loadingBox}>
+      <Stack space="space.150" alignInline="center">
+        <Spinner size="large" label={text} />
+        <Text color="color.text.subtle">{text}</Text>
+      </Stack>
+    </Box>
+  );
+}
+
+// An error with a way out: “Try again” repeats the call that failed.
+export function Failure({ title, error, onRetry }) {
+  const actions = onRetry ? [<SectionMessageAction key="retry" onClick={onRetry}>Try again</SectionMessageAction>] : undefined;
+  return (
+    <SectionMessage appearance="error" title={title} actions={actions}>
+      <Text>{error}</Text>
+    </SectionMessage>
+  );
+}
+
+// A Text with a link or bold inside renders as a paragraph that carries a top margin unless it is the first child of
+// its container; the Box makes it a first child, so rich lines space like plain ones.
+export const Rich = ({ children, ...props }) => <Box><Text {...props}>{children}</Text></Box>;
+
+// A work item key that opens the work item; a restricted one has no key.
+export const Item = ({ c }) => (c && c.key ? <Link href={`/browse/${c.key}`}>{c.key}</Link> : 'a restricted change');
+
+// One change per line, “KEY summary”, so keys never break across lines.
+export function Changes({ list }) {
+  return (
+    <Stack space="space.050">
+      {list.map((c, i) => (
+        c.key
+          ? <Rich key={`${c.key}-${i}`}>{i > 0 ? '+ ' : ''}<Item c={c} />{c.summary ? ` ${c.summary}` : ''}</Rich>
+          : <Text key={`hidden-${i}`}>{`${i > 0 ? '+ ' : ''}${c.summary || 'a change you cannot see'}`}</Text>
+      ))}
+    </Stack>
+  );
+}
 
 // ---------------------------------------------------------------- cut-path diagram
 const chipBase = { paddingInline: 'space.100', paddingBlock: 'space.050', borderRadius: 'radius.small', borderWidth: 'border.width', borderStyle: 'solid' };
@@ -12,29 +59,43 @@ const groupDown = xcss({ ...groupBase, borderColor: 'color.border.danger' });
 const groupLast = xcss({ ...groupBase, borderColor: 'color.border.warning' });
 const groupOk = xcss({ ...groupBase, borderColor: 'color.border' });
 
-const touched = (el) => (el.kind === 'ci' ? el.state === 'down' : el.state !== 'ok' || el.members.some((m) => m.state === 'down'));
+const hits = (m) => m.touched === true || (Array.isArray(m.by) && m.by.length > 0);
+// A group is drawn when something in it is down or a change touches it (even if its path still works).
+const touched = (el) => (el.kind === 'ci'
+  ? el.state === 'down'
+  : el.state !== 'ok' || el.members.some((m) => m.state === 'down' || hits(m)));
 
-function Member({ m, lastStanding }) {
-  const style = m.state === 'down' ? chipDown : lastStanding ? chipLast : chipUp;
-  return (
-    <Box xcss={style}>
-      <Text>{m.state === 'down' ? `${m.label} · down (${m.by.join(', ')})` : lastStanding ? `${m.label} · last one up` : `${m.label} · up`}</Text>
-    </Box>
-  );
+const touchText = (m) => (m.by && m.by.length
+  ? `${m.by.join(', ')} ${m.by.length > 1 ? 'touch' : 'touches'} part of it`
+  : 'a change touches part of it');
+
+function Member({ m, needed, k }) {
+  const down = m.state === 'down';
+  const style = down ? chipDown : needed ? chipLast : chipUp;
+  let text;
+  if (down) text = `${m.label} · down (${(m.by || []).join(', ')})`;
+  else if (needed) text = `${m.label} · ${k > 1 ? 'up, required' : 'last one up'}${hits(m) ? ` (${touchText(m)})` : ''}`;
+  else if (hits(m)) text = `${m.label} · still works (${touchText(m)})`;
+  else text = `${m.label} · up`;
+  return <Box xcss={style}><Text>{text}</Text></Box>;
 }
 
 function Element({ el }) {
-  if (el.kind === 'ci') return <Member m={{ label: el.label, state: el.state, by: el.by }} lastStanding={false} />;
+  if (el.kind === 'ci') return <Member m={{ label: el.label, state: el.state, by: el.by }} needed={false} k={1} />;
   const style = el.state === 'down' ? groupDown : el.state === 'lastPath' ? groupLast : groupOk;
   const upLeft = Math.max(0, el.upCount);
-  const verdict = el.state === 'down' ? `only ${upLeft} up: the group fails` : el.state === 'lastPath' ? `${upLeft} up: no spare left` : `${upLeft} up`;
+  const verdict = el.state === 'down'
+    ? (upLeft === 0 ? 'none up: the group fails' : `only ${upLeft} up: the group fails`)
+    : el.state === 'lastPath' ? `${upLeft} up: no spare left` : `${upLeft} up`;
   // `by` names the changes that take a member down; hidden ones read "a hidden change".
   return (
     <Box xcss={style}>
       <Stack space="space.075">
-        <Text><Strong>{el.name}</Strong>{` · needs ${el.k} of ${el.n} · ${verdict}`}</Text>
+        <Rich><Text as="strong">{el.name}</Text>{` · needs ${el.k} of ${el.n} · ${verdict}`}</Rich>
         <Inline space="space.050" shouldWrap>
-          {el.members.map((m, i) => <Member key={`${m.label}-${i}`} m={m} lastStanding={el.state !== 'down' && el.spare === 0 && m.state === 'up'} />)}
+          {el.members.map((m, i) => (
+            <Member key={`${m.label}-${i}`} m={m} k={el.k} needed={el.state !== 'down' && el.spare === 0 && m.state === 'up'} />
+          ))}
         </Inline>
       </Stack>
     </Box>
@@ -42,47 +103,57 @@ function Element({ el }) {
 }
 
 // One service as a reliability block diagram: only the parts touched by the changes are drawn; healthy dependencies
-// are listed in one line.
-export function ServiceDiagram({ d }) {
+// are listed in one line (left out in compact mode).
+export function ServiceDiagram({ d, compact }) {
   const hot = d.elements.filter(touched);
   const calm = d.elements.filter((e) => !touched(e));
   return (
     <Stack space="space.100">
-      <Text><Strong>{d.name}</Strong>{`${d.up ? ' stays up' : ' goes down'}${d.at ? ` (as of ${d.at})` : ''}. It needs every one of these:`}</Text>
+      <Rich><Text as="strong">{d.name}</Text>{`${d.up ? ' stays up' : ' goes down'}${d.at ? ` (as of ${d.at})` : ''}. It needs every one of these:`}</Rich>
       <Stack space="space.075">
         {hot.map((el, i) => <Element key={`${el.id}-${i}`} el={el} />)}
       </Stack>
-      {calm.length ? <Text>{`Also needs, all up at that moment: ${calm.map((e) => (e.kind === 'ci' ? e.label : `${e.name} (${Math.max(0, e.upCount)}/${e.n})`)).join(', ')}.`}</Text> : null}
+      {calm.length && !compact ? (
+        <Text size="small" color="color.text.subtle">{`Also needs, all up at that moment: ${calm.map((e) => (e.kind === 'ci' ? e.label : `${e.name} (${Math.max(0, e.upCount)}/${e.n})`)).join(', ')}.`}</Text>
+      ) : null}
     </Stack>
   );
 }
 
-export function Diagrams({ list }) {
+export function Diagrams({ list, compact }) {
   if (!list || !list.length) return null;
   return (
     <Stack space="space.150">
-      {list.map((d) => <ServiceDiagram key={d.id} d={d} />)}
+      {list.map((d) => <ServiceDiagram key={d.id} d={d} compact={compact} />)}
     </Stack>
   );
 }
 
 // ---------------------------------------------------------------- window timeline
 const track = xcss({ width: '100%', backgroundColor: 'color.background.neutral', borderRadius: 'radius.small' });
-const BAR = {
+export const BAR = {
   red: 'color.background.danger.bold',
   amber: 'color.background.warning.bold',
   planned: 'color.background.discovery.bold',
   green: 'color.background.success.bold',
+  unchecked: 'color.background.accent.gray.subtle',
+  done: 'color.background.accent.gray.subtler',
 };
-const BAND = { collision: 'color.background.danger.bold', exposure: 'color.background.warning.bold', alone: 'color.background.discovery.bold', freeze: 'color.background.neutral.bold' };
+const BUFFER = 'color.background.neutral.hovered';
+const BAND = { collision: BAR.red, exposure: BAR.amber, alone: BAR.planned, freeze: 'color.background.neutral.bold' };
 const seg = (pct, bg) => xcss({ width: `${Math.max(0, Math.min(100, pct))}%`, height: '12px', ...(bg ? { backgroundColor: bg } : {}) });
-const label = xcss({ width: '18%' });
-const lane = xcss({ width: '78%' });
+const label = xcss({ width: '24%' });
+const lane = xcss({ width: '72%' });
+const swatch = (bg) => xcss({ width: '12px', height: '12px', borderRadius: 'radius.small', backgroundColor: bg });
+const SWATCH = {
+  red: swatch(BAR.red), amber: swatch(BAR.amber), planned: swatch(BAR.planned), green: swatch(BAR.green),
+  buffer: swatch(BUFFER), freeze: swatch(BAND.freeze), unchecked: swatch(BAR.unchecked), done: swatch(BAR.done),
+};
 
-function Lane({ name, parts }) {
+function Lane({ name, parts, strong }) {
   return (
     <Inline space="space.100" alignBlock="center">
-      <Box xcss={label}><Text>{name}</Text></Box>
+      <Box xcss={label}><Text size="small" maxLines={1} weight={strong ? 'bold' : undefined}>{name}</Text></Box>
       <Box xcss={lane}>
         <Box xcss={track}>
           <Inline space="space.0">
@@ -94,8 +165,6 @@ function Lane({ name, parts }) {
   );
 }
 
-// Bars per change (rollback buffer lighter), with outage / no-spare / freeze bands on top. Percentages come from
-// the backend already normalised to the window.
 function Axis({ ticks }) {
   if (!ticks || !ticks.length) return null;
   const parts = [];
@@ -103,22 +172,52 @@ function Axis({ ticks }) {
   ticks.forEach((tk, i) => parts.push({ pct: (i + 1 < ticks.length ? ticks[i + 1].leftPct : 100) - tk.leftPct, label: tk.label }));
   return (
     <Inline space="space.100" alignBlock="center">
-      <Box xcss={label}><Text>Time</Text></Box>
+      <Box xcss={label}><Text size="small" color="color.text.subtle">Time</Text></Box>
       <Box xcss={lane}>
         <Inline space="space.0">
-          {parts.map((p, i) => <Box key={i} xcss={xcss({ width: `${Math.max(0, p.pct)}%` })}><Text size="small">{p.label}</Text></Box>)}
+          {parts.map((p, i) => <Box key={i} xcss={xcss({ width: `${Math.max(0, p.pct)}%` })}><Text size="small" color="color.text.subtle">{p.label}</Text></Box>)}
         </Inline>
       </Box>
     </Inline>
   );
 }
 
-export function Timeline({ t }) {
+function Legend({ bands, unchecked, done }) {
+  const items = [['red', 'Outage'], ['amber', 'No redundancy left'], ['planned', 'Planned outage'], ['green', 'Safe'], ['buffer', 'Rollback buffer']];
+  if (unchecked) items.push(['unchecked', 'Not checked']);
+  if (done) items.push(['done', 'Done']);
+  if (bands.freeze) items.push(['freeze', 'Freeze']);
+  return (
+    <Inline space="space.200" alignBlock="center" shouldWrap>
+      {items.map(([k, n]) => (
+        <Inline key={k} space="space.050" alignBlock="center"><Box xcss={SWATCH[k]} /><Text size="small">{n}</Text></Inline>
+      ))}
+    </Inline>
+  );
+}
+
+// “hidden” = a work item you cannot see; “unnamed” = Jira could not confirm what you can see.
+const rowName = (r, names) => {
+  if (!r.key || r.key === 'hidden') return 'a change you cannot see';
+  if (r.key === 'unnamed') return 'a change (not named)';
+  return `${r.key}${names[r.key] ? ` · ${names[r.key]}` : ''}`;
+};
+
+// Bars per change (rollback buffer lighter), with outage / no-spare / freeze bands on top. Percentages come from the
+// backend already normalised to the window. `names` maps a key to its summary; `highlight` lists keys to draw even
+// when safe (the changes just moved by a re-slot).
+export function Timeline({ t, names = {}, highlight = [] }) {
   const [all, setAll] = useState(false);
   if (!t || !t.rows || !t.rows.length) return null;
-  const risky = t.rows.filter((r) => r.status && r.status !== 'green');
-  const shown = all ? t.rows : risky;
+  const keep = (r) => (r.status && r.status !== 'green' && r.status !== 'done') || (r.key && highlight.includes(r.key));
+  const shown = (all ? t.rows : t.rows.filter(keep)).slice().sort((a, b) => a.leftPct - b.leftPct);
   const hidden = t.rows.length - shown.length;
+  const toggle = hidden > 0 || all
+    ? <Button appearance="subtle" onClick={() => setAll(!all)}>{all ? 'Show only changes at risk' : `Show all changes (${hidden} hidden)`}</Button>
+    : null;
+  // A window with nothing at risk: no empty axis, one line and the toggle.
+  if (!shown.length) return toggle ? <Inline>{toggle}</Inline> : null;
+
   const bandLanes = {};
   for (const b of t.bands || []) (bandLanes[b.type] = bandLanes[b.type] || []).push(b);
   // Overlapping bands of one lane are drawn once, from the start of the first to the end of the last.
@@ -135,21 +234,23 @@ export function Timeline({ t }) {
     }
     return parts;
   };
-  const NAMES = { collision: 'Outage', exposure: 'No spare left', alone: 'Planned outage', freeze: 'Freeze' };
+  const NAMES = { collision: 'Outage', exposure: 'No redundancy left', alone: 'Planned outage', freeze: 'Freeze' };
   return (
-    <Stack space="space.050">
+    <Stack space="space.075">
       <Axis ticks={t.ticks} />
-      {['collision', 'exposure', 'alone', 'freeze'].filter((k) => bandLanes[k]).map((k) => <Lane key={k} name={NAMES[k]} parts={toParts(bandLanes[k])} />)}
+      {['collision', 'exposure', 'alone', 'freeze'].filter((k) => bandLanes[k]).map((k) => (
+        <Lane key={k} name={NAMES[k]} strong parts={toParts(bandLanes[k])} />
+      ))}
       {shown.map((r, i) => (
         <Lane
           key={`${r.key}-${r.leftPct}-${i}`}
-          name={r.key}
-          parts={[{ pct: r.leftPct }, { pct: r.widthPct, bg: BAR[r.status] || BAR.green }, ...(r.bufferPct ? [{ pct: r.bufferPct, bg: 'color.background.neutral.hovered' }] : [])]}
+          name={rowName(r, names)}
+          parts={[{ pct: r.leftPct }, { pct: r.widthPct, bg: BAR[r.status] || BAR.unchecked }, ...(r.bufferPct ? [{ pct: r.bufferPct, bg: BUFFER }] : [])]}
         />
       ))}
-      <Inline space="space.100" alignBlock="center" shouldWrap>
-        <Text>{`Colour = verdict of each change; the lighter grey after a bar is its rollback buffer.${!all && hidden > 0 ? ` ${hidden} safe change(s) are not drawn.` : ''}`}</Text>
-        {hidden > 0 || all ? <Button appearance="subtle" onClick={() => setAll(!all)}>{all ? 'Show only changes at risk' : 'Show all changes'}</Button> : null}
+      <Inline space="space.200" alignBlock="center" spread="space-between" shouldWrap>
+        <Legend bands={bandLanes} unchecked={shown.some((r) => r.status === 'unchecked')} done={shown.some((r) => r.status === 'done')} />
+        {toggle}
       </Inline>
     </Stack>
   );
@@ -161,7 +262,31 @@ export function useRovo() {
   useEffect(() => { rovo.isEnabled().then(setEnabled).catch(() => setEnabled(false)); }, []);
   return enabled;
 }
-export function AskCabPrep({ enabled, prompt, text = 'Ask CAB Prep' }) {
+
+export function AskCabPrep({ enabled, prompt, text = 'Ask CAB Prep', appearance = 'subtle' }) {
+  const [failed, setFailed] = useState(false);
   if (!enabled) return null;
-  return <Button appearance="subtle" onClick={() => rovo.open({ type: 'forge', agentKey: 'cab-prep', agentName: 'CAB Prep (Last Path)', prompt })}>{text}</Button>;
+  const open = async () => {
+    setFailed(false);
+    try { await rovo.open({ type: 'forge', agentKey: 'cab-prep', agentName: 'CAB Prep (Last Path)', prompt }); } catch (e) { setFailed(true); }
+  };
+  return (
+    <Inline space="space.100" alignBlock="center" shouldWrap>
+      <Button appearance={appearance} onClick={open}>{text}</Button>
+      {failed ? <Text size="small" color="color.text.danger">Rovo did not open. Try again, or open Rovo from the top bar and pick CAB Prep.</Text> : null}
+    </Inline>
+  );
 }
+
+// A small round icon with its colour, for card titles.
+export const StatusIcon = ({ status }) => {
+  const map = {
+    red: ['status-error', 'color.icon.danger', 'Outage'],
+    amber: ['status-warning', 'color.icon.warning', 'No redundancy left'],
+    planned: ['calendar', 'color.icon.discovery', 'Planned outage'],
+    green: ['status-success', 'color.icon.success', 'Safe'],
+    unchecked: ['question-circle', 'color.icon.subtle', 'Not checked'],
+  };
+  const [glyph, color, labelText] = map[status] || map.unchecked;
+  return <Icon glyph={glyph} color={color} label={labelText} />;
+};

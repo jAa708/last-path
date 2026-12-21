@@ -1,4 +1,4 @@
-import { invoke, view } from '@forge/bridge';
+import { invoke, router, view } from '@forge/bridge';
 
 // Calls a resolver and unwraps { ok, data, error }.
 export async function call(name, payload = {}) {
@@ -21,5 +21,23 @@ export async function appLinks() {
   }
 }
 
+// Opens another page of the app by its module key (works even when the page context gives no environment id).
+export const goTo = (moduleKey) => router.navigate({ target: 'module', moduleKey }).catch(() => {});
+export const MODULES = { board: 'last-path-board', setup: 'last-path-setup' };
+
 export const money = (n) => `$${Math.round(n || 0).toLocaleString('en-US')}`;
-export const SETUP_PATH = 'Jira settings (gear icon) > Apps > Last Path setup, in the left menu';
+export const SETUP_PATH = 'Jira settings (gear icon) > Marketplace apps > Last Path setup, in the left menu';
+
+// “1 change”, “3 changes”; `many` for irregular plurals.
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+
+// Every screen uses the same names and colours for the verdicts (the README uses these names too).
+export const VERDICT = {
+  red: { text: 'Outage', appearance: 'removed' },
+  amber: { text: 'No redundancy left', appearance: 'moved' },
+  planned: { text: 'Planned outage', appearance: 'new' },
+  green: { text: 'Safe', appearance: 'success' },
+  unchecked: { text: 'Not checked', appearance: 'default' },
+  done: { text: 'Done', appearance: 'default' },
+};
+export const verdictOf = (status) => VERDICT[status] || VERDICT.unchecked;

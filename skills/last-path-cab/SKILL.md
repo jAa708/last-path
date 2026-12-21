@@ -5,9 +5,11 @@ description: Prepare for a change advisory board (CAB) meeting with the Last Pat
 
 # Prepare for a CAB meeting with Last Path
 
-Last Path is a Forge app for Jira. It knows each business service's dependency map with its redundancy (for example a
+Last Path is a Forge app for Jira. It holds each business service's dependency map with its redundancy, as recorded
+by the team (for example a
 database with a replica, or a web farm that needs 2 of 4 servers) and the planned window of every tracked change. A
-**collision** is a set of changes that are each safe alone but together cut every working path of a service.
+**collision** is a combination of changes that cuts every working path of a service. Each can leave that service
+up alone and still affect other services. A listed item outside the map was not checked.
 
 Its MCP tools are read-only: they never change Jira. Server: `https://mcp.atlassian.com/forge/<app id>`, after a site
 admin enables the app's tools in Atlassian Administration (Connected apps > Last Path > Tools). Outside production the
@@ -29,13 +31,17 @@ tool names carry the environment, for example `check-window_development`.
    - the cases with no spare left;
    - the planned outages to approve as downtime;
    - the facts the CAB should verify;
-   - the counts the tool returns (with a `scope`, the totals are for that window only and the number of safe changes
-     is not given).
+   - the counts the tool returns, including Safe and Not checked. With a `scope` the totals cover that window only.
+   If a joint finding falls within planned downtime, mention its participants without adding another outage or cost.
+   Preserve any warnings about a limited search, unmapped items or a failed facts scan. A possible participant
+   needs review even if the tool did not find a sufficient combination naming it.
 3. For "can we do X on Saturday at 01:30?", call `check-window`. If the answer is a collision, try two or three other
    starts with `check-window`. Suggest the first start that fits inside a maintenance window, is not in a freeze and
    has no collision. Say so if the work still takes a service down on its own (a planned outage to approve).
+   If the candidate and rollback have ended, ask for a later time. The tool gives no historical safety verdict.
 4. For "what if this change runs on Sunday?", call `what-if-move` with a key from `list-collisions` and a concrete time,
-   for example "Sunday 02:00".
+   for example "Sunday 02:00". Preserve the sufficient sets for each service. Say “with B or with C” when either
+   partner suffices and “with B and C” when both are needed. Keep hidden partners anonymous.
 5. Moving changes for real is done in Jira: on the Last Path board (Plan re-slot, then Apply all moves) or with the
    CAB Prep Rovo agent, which applies a plan only after the user confirms. Say so; do not claim you moved anything.
 6. Use the work item keys, keep answers short and answer in the user's language.

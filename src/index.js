@@ -21,7 +21,8 @@ const ctxOf = (context) => ({
 
 // Resolver for the change board (global page) and the issue sidebar. Writes check the caller's Jira permissions.
 const ui = new Resolver();
-ui.define('board', wrap(() => svc.board({ persist: true })));
+ui.define('board', wrap(() => svc.board({ persist: true, deferRolloverSync: true })));
+ui.define('boardMaintenance', wrap(() => svc.boardMaintenance()));
 ui.define('issueView', wrap(async ({ context }) => {
   const c = ctxOf(context);
   await svc.requireBrowse(c.issueId);
@@ -31,7 +32,8 @@ ui.define('saveChange', wrap(({ payload, context }) => svc.saveChange(ctxOf(cont
 ui.define('removeChange', wrap(({ context }) => svc.removeChange(ctxOf(context))));
 ui.define('propose', wrap(({ context }) => svc.propose(ctxOf(context))));
 ui.define('apply', wrap(({ payload, context }) => svc.apply(ctxOf(context), payload && payload.planId)));
-ui.define('cabPack', wrap(({ payload, context }) => feat.cabPack(ctxOf(context), payload && payload.windowName)));
+ui.define('cabPack', wrap(({ payload, context }) => feat.cabPack(ctxOf(context), payload?.windowName, { deferLinks: true })));
+ui.define('linkCabPack', wrap(({ payload, context }) => feat.linkCabPack(ctxOf(context), payload?.linkToken)));
 export const uiHandler = ui.getDefinitions();
 
 // Resolver for the admin page. Every operation re-checks that the caller is a Jira administrator.
@@ -39,14 +41,14 @@ const admin = new Resolver();
 admin.define('setup', wrap(() => svc.setup()));
 admin.define('projects', wrap(() => svc.projects()));
 admin.define('seed', wrap(({ payload }) => svc.seed(payload || {})));
-admin.define('reset', wrap(() => svc.resetDemo()));
+admin.define('reset', wrap(({ payload }) => svc.resetDemo(payload || {})));
 admin.define('remove', wrap(({ payload }) => svc.removeDemo(payload || {})));
 admin.define('setGroupK', wrap(({ payload }) => svc.setGroupK(payload && payload.groupId, payload && payload.k)));
 admin.define('mapHealth', wrap(() => feat.mapHealth()));
 admin.define('untrackMissing', wrap(() => svc.untrackMissing()));
 admin.define('sampleCsv', wrap(({ payload }) => feat.sampleCsv(payload && payload.kind)));
 admin.define('importPreview', wrap(({ payload }) => feat.importPreview(payload && payload.text)));
-admin.define('importApply', wrap(({ payload }) => feat.importApply(payload && payload.text, payload && payload.accept, payload && payload.force, payload && payload.tz)));
+admin.define('importApply', wrap(({ payload }) => feat.importApply(payload?.text, payload?.accept, payload?.force, payload?.tz, payload?.previewHash || '')));
 export const adminHandler = admin.getDefinitions();
 
 // Sidebar lozenge for jira:issueContext (dynamic properties). Never throws: no status is better than an error.

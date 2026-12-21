@@ -2,7 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { analyze, proposeReslot } = require('../src/engine');
+const { analyze, clipEvent, proposeReslot } = require('../src/engine');
+const { whatIf } = require('../src/engine/extras');
+const { compileReference } = require('../bench/bruteforce');
 
 const M = 60000;
 const job = (key, ci, start = 0, end = 60) => ({ key, cis: [ci].flat(), start: start * M, end: end * M });
@@ -53,6 +55,58 @@ test('adjacent outages merge without inventing a pair which never ran together',
   assert.deepEqual(causes(event), causes(event.services[0]));
 });
 
+test('X7 X25 X26: a hand-off keeps the event id but each window has its own cuts, participants and price', () => {
+  const topology = { services: [svc('shop', anyPair, 600)] };
+  const changes = [job('A', 'a'), job('B', 'b', -20, 30), job('C', 'c', 30, 90)];
+  const result = analyze({ topology, changes, now: 30 * M, bufferMin: 0, includeSlices: true });
+  const [event] = result.collisions;
+  assert.equal(result.totals.collisions, 1);
+  assert.equal(result.totals.costAtRisk, 600);
+  assert.deepEqual(result.perChange.A.partners, ['C']);
+  assert.deepEqual(result.perChange.C.partners, ['A']);
+  assert.equal(result.perChange.B.status, 'green');
+  assert.deepEqual(result.naive.map((p) => [p.start, p.end]), [[0, 30 * M], [30 * M, 60 * M]]);
+  const previous = clipEvent(event, [[0, 30 * M]], 30 * M);
+  assert.equal(previous.past, true);
+  assert.deepEqual(previous.changes, ['A', 'B']);
+  const second = clipEvent(event, [[30 * M, 60 * M]], 30 * M);
+  assert.equal(second.id, previous.id);
+  assert.equal(second.past, false);
+  assert.deepEqual(second.changes, ['A', 'C']);
+  assert.deepEqual(second.alternatives, [['A', 'C']]);
+  assert.deepEqual(second.services[0].cutSets, [['a', 'c']]);
+  assert.equal(second.services[0].minutes, 30);
+  assert.equal(second.costAtRisk, 300);
+  assert.equal(clipEvent(event, [[60 * M, 90 * M]]), null);
+});
+
+test('X7: clipped costs exclude gaps, duplicate intersections and services absent in this window', () => {
+  const topology = { services: [
+    { ...svc('shop', { all: [group(1, 'a', 'b'), 'ci:c'] }, 300), users: 20 },
+    { ...svc('mail', group(1, 'a', 'b'), 60), users: 7 },
+  ] };
+  const changes = [job('A', 'a'), job('B', 'b'), job('C', 'c', 20, 40)];
+  const [event] = analyze({ topology, changes, bufferMin: 0, includeSlices: true }).collisions;
+  const middle = clipEvent(event, [[20 * M, 40 * M]]);
+  assert.deepEqual(middle.services.map((s) => s.name), ['mail']);
+  assert.equal(middle.usersAffected, 7);
+  assert.equal(middle.costAtRisk, 20);
+  const merged = clipEvent(event, [[15 * M, 50 * M], [10 * M, 25 * M]]);
+  assert.deepEqual(merged.services[0].intervals, [[10 * M, 20 * M], [40 * M, 50 * M]]);
+  assert.equal(merged.costAtRisk, 140);
+  assert.equal(event.costAtRisk, 260);
+});
+
+test('X6: unknown CIs cannot earn green and do not erase risk on the mapped part', () => {
+  const services = [svc('pair', group(1, 'a', 'b')), svc('single', 'ci:c'), svc('trio', group(1, 'e', 'f', 'g'))];
+  const changes = [job('PART', ['a', 'x']), job('B', 'b'), job('C', ['c', 'x']), job('X', 'x'),
+    job('E', ['e', 'x']), job('F', 'f'), job('LATER', ['a', 'x'], 90, 100)];
+  const { perChange } = analyzeJobs(services, changes);
+  assert.deepEqual(['PART', 'C', 'X', 'E', 'LATER'].map((k) => perChange[k].status),
+    ['red', 'planned', 'unchecked', 'amber', 'unchecked']);
+  assert.deepEqual(perChange.PART.unknownCis, ['x']);
+});
+
 test('splitting an exposure into run-up and standalone services keeps the right causes on each side', () => {
   const services = [svc('folded', { k: 1, of: ['ci:d', anyPair] }), svc('visible', { k: 1, of: ['ci:e', needsA] })];
   const { exposures: [amber], runUps: [run] } = analyzeJobs(services, [...abc, job('D', 'd', 20, 40)]);
@@ -64,6 +118,139 @@ test('splitting an exposure into run-up and standalone services keeps the right 
   for (const event of [amber, run]) {
     assert.equal(event.alternativesComplete, true);
     assert.deepEqual(causes(event), causes(event.services[0]));
+  }
+});
+
+test('V2 — a hand-off cannot hide a live exposure behind the previous participants of an ongoing outage', () => {
+  const services = [svc('s', { all: [group(1, 'a', 'b', 'c'), group(1, 'd', 'e')] })];
+  const changes = [job('A', 'a'), job('B', 'b'), job('C', 'c', 0, 10), job('D', 'd', 10, 20), job('E', 'e', 10, 20)];
+  const before = analyzeJobs(services, changes, 10 * M - 1);
+  assert.equal(before.totals.exposures, 0);
+  assert.equal(before.runUps.length, 1);
+  const during = analyzeJobs(services, changes, 10 * M);
+  assert.equal(during.totals.collisions, 1);
+  assert.equal(during.totals.exposures, 1);
+  assert.deepEqual(during.exposures[0].services[0].intervals, [[20 * M, 60 * M]]);
+  assert.deepEqual(['A', 'B', 'C', 'D', 'E'].map((k) => during.perChange[k].status), ['amber', 'amber', 'green', 'red', 'red']);
+  assert.equal(analyzeJobs(services, changes, 60 * M).totals.exposures, 0);
+});
+
+test('W10 — a service hand-off folds only the part with a matching outage and preserves both witnesses', () => {
+  const topology = { services: [svc('s', group(1, 'a', 'b', 'c'))] };
+  const changes = [job('A', 'a', 0, 90), job('B', 'b', 0, 60), job('C', 'c', 0, 30), job('D', 'b', 60, 90)];
+  for (const includeSlices of [false, true]) {
+    const result = analyze({ topology, changes, bufferMin: 0, now: 0, includeSlices });
+    assert.deepEqual([result.totals.collisions, result.totals.exposures], [1, 1]);
+    const [run] = result.runUps;
+    const [exposure] = result.exposures;
+    assert.deepEqual(run.of, [result.collisions[0].id]);
+    assert.deepEqual(run.services[0].intervals, [[30 * M, 60 * M]]);
+    assert.deepEqual(exposure.services[0].intervals, [[60 * M, 90 * M]]);
+    assert.deepEqual(causes(run), ['A+B']);
+    assert.deepEqual(causes(exposure), ['A+D']);
+    assert.equal(result.perChange.D.status, 'amber');
+    assert.equal('slices' in run.services[0], includeSlices);
+    assert.equal('slices' in exposure.services[0], includeSlices);
+  }
+});
+
+test('V3 — a planned outage covers the cost and minutes but never masks a simultaneous sufficient pair', () => {
+  const topology = { services: [svc('s', { all: [group(1, 'a', 'b'), 'ci:x', group(1, 'y', 'z')] })] };
+  const changes = [job('A', 'a'), job('B', 'b'), job('P', 'x'), job('Q', 'x'), job('Y', 'y')];
+  const result = analyze({ topology, changes, includeSlices: true, bufferMin: 0 });
+  assert.deepEqual(result.totals, { alone: 2, collisions: 0, exposures: 0, costAtRisk: 0, downtimeCost: 60 });
+  assert.deepEqual(['A', 'B', 'P', 'Q', 'Y'].map((k) => result.perChange[k].status), ['red', 'red', 'planned', 'planned', 'green']);
+  const [pair] = result.coveredCollisions;
+  assert.deepEqual(result.perChange.A.collisions, [pair.id]);
+  assert.equal(pair.id, 'covered:A+B');
+  assert.equal(pair.coveredByPlanned, true);
+  assert.equal(clipEvent(pair, [[0, 10 * M]]).costAtRisk, 0);
+  assert.deepEqual(pair.alternatives, [['A', 'B']]);
+  const [warning] = whatIf({ topology, changes, candidate: changes[0], bufferMin: 0 }).collisions;
+  assert.equal(warning.already, true);
+  assert.deepEqual(warning.with, ['B']);
+});
+
+test('V3 — bounded search includes every possible participant without making up partners or flagging working branches', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => 'path' + i);
+  const busy = group(ids.length - 1, ...ids); // Every pair is sufficient.
+  const topology = { services: [
+    svc('outage', { all: [busy, group(1, 'extra', 'spare')] }),
+    svc('exposure', { k: 1, of: [busy, 'ci:survivor'] }),
+  ] };
+  const jobs = ids.map((id) => job(id, id));
+  const changes = [...jobs, job('X', 'extra')];
+  const result = analyze({ topology, changes, includeSlices: true, bufferMin: 0 });
+  assert.equal(result.perChange.X.status, 'green', 'the spare still covers the entire extra branch');
+  for (const { key } of jobs) {
+    assert.equal(result.perChange[key].status, 'red');
+    assert.equal(result.perChange[key].exposures.length, 1);
+  }
+  for (const event of [result.collisions[0], result.exposures[0]]) {
+    assert.deepEqual(event.changes, [...ids].sort());
+    const proven = new Set(event.alternatives.flat());
+    const other = jobs.find((c) => !proven.has(c.key));
+    assert.ok(other, 'the fixture has participants outside the explanation sample');
+    const focused = clipEvent(event, [[0, 60 * M]], 0, other.key);
+    assert.deepEqual(focused.alternatives, []);
+    assert.equal(focused.alternativesComplete, false);
+    assert.ok(focused.changes.includes(other.key));
+    const what = whatIf({ topology, changes, candidate: other, now: 0, bufferMin: 0 });
+    const [warning] = event.type === 'collision' ? what.collisions : what.exposures;
+    assert.equal(warning.conservative, true);
+    assert.equal(warning.alternativesComplete, false);
+    assert.equal(warning.already, true);
+    assert.deepEqual(warning.with, []);
+  }
+});
+
+test('V3 — conservative members are local to their slice, including an ongoing outage with a hand-off', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => 'ci' + i);
+  const topology = { services: [svc('s', group(ids.length - 1, ...ids))] };
+  const old = ids.map((id) => job('old-' + id, id, 0, 30));
+  const current = ids.map((id) => job('new-' + id, id, 30, 60));
+  const result = analyze({ topology, changes: [...old, ...current], now: 30 * M, bufferMin: 0, includeSlices: true });
+  assert.equal(result.collisions.length, 1);
+  const [merged] = result.collisions;
+  for (const { key } of old) {
+    assert.equal(result.perChange[key].status, 'green');
+    assert.equal(clipEvent(merged, [[0, 60 * M]], 30 * M, key), null);
+  }
+  for (const { key } of current) assert.equal(result.perChange[key].status, 'red');
+  assert.deepEqual(clipEvent(merged, [[30 * M, 60 * M]]).changes, current.map((c) => c.key).sort());
+});
+
+test('V3 — exhaustive membership with seven distinct failure sets, conservative superset above that limit', () => {
+  // The last path shares A with the first. Losing spare alone cannot contribute to a
+  // minimal outage, even when that path and every other path have failed.
+  for (const required of ['ABCDEF', 'ABCDEFG']) {
+    const paths = [...required].map((ci) => 'ci:' + ci);
+    paths.push({ all: ['ci:A', 'ci:spare'] });
+    const topology = { services: [svc('s', { k: 1, of: paths })] };
+    const changes = [...required].map((id) => job(id, id));
+    changes.push(job('duplicate', 'B'), job('extra', 'spare'));
+    const [reference] = compileReference(topology);
+    const up = (jobs) => reference.up(new Set(jobs.flatMap((c) => c.cis)));
+    const expected = new Set();
+    for (let mask = 1; mask < 2 ** changes.length; mask += 1) {
+      const subset = changes.filter((_, i) => mask & (1 << i));
+      if (!up(subset) && subset.every((c) => up(subset.filter((x) => x !== c)))) {
+        for (const c of subset) expected.add(c.key);
+      }
+    }
+    assert.deepEqual(expected, new Set([...required, 'duplicate']));
+    const result = analyze({ topology, changes, bufferMin: 0 });
+    for (const key of expected) assert.equal(result.perChange[key].status, 'red');
+    assert.ok(!result.collisions[0].alternatives.flat().includes('extra'));
+    const { collisions } = whatIf({ topology, changes, candidate: changes.at(-1), bufferMin: 0 });
+    if (paths.length === 7) {
+      assert.equal(result.perChange.extra.status, 'green');
+      assert.equal(collisions.length, 0);
+    } else {
+      assert.equal(result.perChange.extra.status, 'red');
+      assert.equal(collisions[0].conservative, true);
+      assert.deepEqual(collisions[0].with, []);
+    }
   }
 });
 
@@ -130,6 +317,7 @@ test('maxTrials is distinct from a timeout and from an exhausted search', () => 
   assert.deepEqual(bounded.untried, ['collision:A+B']);
   const wider = proposeReslot(input);
   assert.equal(wider.after.collisions, 0);
+  assert.equal(wider.moves[0].partial, false);
   assert.equal(wider.moves[0].to.start, 300 * M);
   assert.deepEqual(wider.untried, []);
   assert.equal(wider.searchLimited, false);
@@ -173,6 +361,41 @@ test('re-slot breaks a cost tie by getting a job out of the outage instead of ju
   const plan = proposeReslot(input);
   assert.equal(plan.after.collisions, 0);
   assert.deepEqual(plan.moves.map((m) => [m.key, m.to.start / M]), [['A', 90], ['D', 60]]);
+});
+
+test('X49: even a cheaper partial overlap cannot add new downtime minutes or move a planned outage', () => {
+  const input = reslotInput();
+  input.changes = [job('A', 'a', 120, 180), { ...job('B', 'b', 0, 180), locked: true }];
+  // Moving A to 150 would shorten the joint outage and add 30 min of downtime on reporting.
+  input.windows = [{ start: 150 * M, end: 210 * M }];
+  input.topology.services.push(svc('reporting', 'ci:a'));
+  assert.deepEqual(proposeReslot(input).moves, []);
+  input.topology.services.pop();
+  const partial = proposeReslot(input);
+  assert.equal(partial.after.costAtRisk, 30);
+  assert.equal(partial.moves[0].partial, true);
+  assert.match(partial.moves[0].reason, /risk remains/);
+  // A 10-minute overlap at the start of B is entirely outside the original downtime.
+  input.changes[1].start = 80 * M;
+  input.windows = [{ start: 30 * M, end: 90 * M }];
+  assert.deepEqual(proposeReslot(input).moves, []);
+});
+
+test('V21 V25 — partial redundancy moves use display keys without replacing digits in service names', () => {
+  const input = {
+    topology: { services: [{ ...svc('Region 10001', group(1, 'a', 'b', 'x')), users: 10 }, svc('Other', group(1, 'a', 'c', 'y'))] },
+    changes: [job('10000', 'a', 120, 180), { ...job('10001', 'b', 0, 180), locked: true }, { ...job('10002', 'c', 0, 150), locked: true }],
+    windows: [{ start: 150 * M, end: 210 * M, name: 'M' }], bufferMin: 0,
+    displayKey: (key) => key === '10000' ? 'OPS-1' : 'a hidden change',
+  };
+  const plan = proposeReslot(input);
+  assert.equal(plan.before.exposures, 2);
+  assert.equal(plan.after.exposures, 1);
+  const [move] = plan.moves;
+  assert.equal(move.kind, 'redundancy');
+  assert.equal(move.partial, true);
+  assert.match(move.reason, /OPS-1 \+ a hidden change.*Region 10001.*risk remains/);
+  assert.doesNotMatch(move.reason, /10000|10002|10001 \+/);
 });
 
 test('the deadline is checked while enumerating slots, even if every slot is frozen', (t) => {

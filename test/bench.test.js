@@ -4,11 +4,40 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { analyze } = require('../src/engine');
 const { compileReference, bruteForce } = require('../bench/bruteforce');
-const { checkAlternatives } = require('../bench/run_bench');
+const { checkAlternatives, calendarPairs, calendar, calendarSummary, rates } = require('../bench/run_bench');
 
 const MINUTE = 60000;
 const job = (key, start, end, ...cis) => ({ key, start: start * MINUTE, end: end * MINUTE, cis });
 const group = (k, ...ids) => ({ k, of: ids.map((id) => 'ci:' + id) });
+
+test('C1: both calendars use the same services, half-open intervals and pair attribution', () => {
+  const topology = { services: [
+    { id: 'shop', structure: group(1, 'a', 'b') },
+    { id: 'mail', structure: group(1, 'a', 'b') },
+    { id: 'other', structure: 'ci:c' },
+  ] };
+  const services = compileReference(topology);
+  const changes = [job('A', 0, 60, 'a'), job('B', 60, 120, 'b'), job('C', 0, 120, 'c'), job('D', 150, 180, 'a')];
+  const result = analyze({ topology, changes, bufferMin: 30 });
+  const plain = calendarPairs(changes, services, 0);
+  const buffered = calendarPairs(changes, services, 30);
+  assert.deepEqual(plain, []);
+  assert.deepEqual(buffered, [['A', 'B']]);
+  assert.equal(calendar(result.collisions, plain).missed, 1);
+  assert.deepEqual(calendar(result.collisions, buffered), { warnings: 1, outages: 1, belonging: 1, missed: 0, threePlus: 0 });
+});
+
+test('C1: a triple counts once, shares are pooled and zero denominators are excluded', () => {
+  const events = [{ changes: ['A', 'B', 'C'], alternatives: [['A', 'B', 'C']] }];
+  const rows = [calendar(events, [['A', 'B'], ['A', 'C'], ['D', 'E']]), calendar([], [])];
+  const { pooled, metrics } = calendarSummary(rows.map((row) => ({ ...row, ...rates(row) })));
+  assert.equal(pooled.warningShare, 2 / 3);
+  assert.equal(pooled.threePlusShare, 1);
+  assert.equal(metrics.warnings.n, 2);
+  assert.equal(metrics.warnings.p50, 1.5);
+  assert.equal(metrics.warningsPerOutage.n, 1);
+  assert.equal(metrics.warningsPerOutage.p50, 3);
+});
 
 // Keep the reference fixed while deliberately corrupting explanations
 // and the intervals in which the engine claims a cause applies.

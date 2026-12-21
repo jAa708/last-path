@@ -1,15 +1,17 @@
 # Last Path benchmark · full run
 
-Ran `node bench\run_bench.js` on 2026-12-21T01:23:23.318Z with Node v26.15.1 (win32 x64).
-Git HEAD was `fba6adcdc68426c6e5dcb3ff6b2b30de4473b442`. The JSON includes hashes of the working files.
-Measurement time was 132.82 s. The rollback buffer was 30 min.
+Ran `node bench\run_bench.js` on 2026-12-21T05:28:46.219Z with Node v26.15.1 (win32 x64).
+Measured from an internal commit; the public history is squashed, so match the measured files by the SHA-256
+hashes in `results.json` (computed with LF line endings, as the repository serves them).
+Measurement time was 122.38 s. The rollback buffer was 30 min.
 
 | Question | Result | Criterion | Verdict |
 |:--|:--|:--|:--|
 | A. Exactness across 1,000 companies | 0 of 10,196,700 service-minutes disagree, 0 invalid explanations | 0 disagreements and 0 invalid explanations | Pass |
-| B. Calendar warnings per joint outage | 4.50 (2.20–9.00) median (p10–p90) | Descriptive | — |
+| B. Planned calendar warnings per joint outage | 4.50 (2.20–9.00) median (p10–p90) | Descriptive | — |
+| B. Calendar warnings per joint outage with 30 min rollback | 5.75 (3.00–11.25) median (p10–p90) | Descriptive | — |
 | C. Greedy clearance where bounded search succeeds | 97.85% (228/233) | Descriptive | — |
-| D. analyze p95 with 250 changes | 0.06537 s | < 2 s | Pass |
+| D. analyze p95 with 250 changes | 0.05532 s | < 2 s | Pass |
 | E. Demo | 28 warnings, 3 joint outages | 28 and 3 respectively | Pass |
 
 ## A. Agreement by service-minute
@@ -25,23 +27,39 @@ Each row compares membership in that state across all scored minutes. Recall use
 | fine | 9,640,995 | 9,640,995 | 0 | 0 | 100.0000% | 100.00% |
 
 Checked **10,221 alternatives by service** against actual time slices. Invalid explanations totaled 0.
-These comprise 5,547 collision causes, 1,000 planned outage causes, 1,901 exposure causes and 1,773 run-up causes.
+These comprise 5,547 collision causes, 1,000 planned outage causes, 1,876 exposure causes and 1,798 run-up causes.
 The collision checks also tested 12,113 individual members alone. The benchmark verifies listed causes and their event unions. Other possible causes may be absent.
 
 ## B. What the calendar flags
 
-Of 19,097 warnings, 4,010 belonged to joint outages.
-Of 3,861 joint outages, 1,183 had no warning and 782 required at least three changes.
-Percentiles give companies equal weight. The last column divides pooled counts, using means for the first two rows.
+**These shares describe the generated schedules.** The generator sets the mix by planting two- and three-change outages,
+including pairs with zero planned overlap ([generator.js, lines 142–153](../src/engine/generator.js#L142-L153)),
+and adding background work ([lines 164–179](../src/engine/generator.js#L164-L179)). Real schedules may differ.
 
-| Per company | n | p10 | Median | p90 | Pooled |
-|:--|--:|--:|--:|--:|--:|
-| Warnings | 1,000 | 8.00 | 17.00 | 34.10 | 19.10 |
-| Joint outages | 1,000 | 2.00 | 4.00 | 5.00 | 3.86 |
-| Warnings per outage | 1,000 | 2.20 | 4.50 | 9.00 | 4.95 |
-| Warnings belonging to outages | 1,000 | 7.69% | 22.22% | 46.21% | 21.00% |
-| Outages with no warning | 1,000 | 0.00% | 25.00% | 66.67% | 30.64% |
-| Outages needing at least three changes | 1,000 | 0.00% | 20.00% | 50.00% | 20.25% |
+Both calendars flag each overlapping pair on a shared service once. A warning belongs to a joint outage
+when both jobs appear in the finding. A warning alone does not establish that the pair can take a service down.
+The supplementary calendar adds the engine’s 30-minute rollback buffer to every planned end.
+
+Across 3,861 joint outages, 782 had at least three changes in their shortest listed cause.
+With planned times, 4,010 of 19,097 warnings belonged to outages and 1,183 outages had no warning.
+With rollback, 6,183 of 24,055 warnings belonged to outages and 0 outages had no warning.
+
+Percentiles give companies equal weight. The last column divides pooled counts, using means for warnings and joint outages.
+
+| Per company | Calendar | n | p10 | Median | p90 | Pooled |
+|:--|:--|--:|--:|--:|--:|--:|
+| Warnings | Planned | 1,000 | 8.00 | 17.00 | 34.10 | 19.10 |
+| Warnings | +30 min rollback | 1,000 | 11.00 | 21.00 | 42.00 | 24.06 |
+| Joint outages | Planned | 1,000 | 2.00 | 4.00 | 5.00 | 3.86 |
+| Joint outages | +30 min rollback | 1,000 | 2.00 | 4.00 | 5.00 | 3.86 |
+| Warnings per outage | Planned | 1,000 | 2.20 | 4.50 | 9.00 | 4.95 |
+| Warnings per outage | +30 min rollback | 1,000 | 3.00 | 5.75 | 11.25 | 6.23 |
+| Warnings belonging to outages | Planned | 1,000 | 7.69% | 22.22% | 46.21% | 21.00% |
+| Warnings belonging to outages | +30 min rollback | 1,000 | 12.50% | 27.27% | 53.85% | 25.70% |
+| Outages with no warning | Planned | 1,000 | 0.00% | 25.00% | 66.67% | 30.64% |
+| Outages with no warning | +30 min rollback | 1,000 | 0.00% | 0.00% | 0.00% | 0.00% |
+| Outages with a shortest cause of at least three changes | Planned | 1,000 | 0.00% | 20.00% | 50.00% | 20.25% |
+| Outages with a shortest cause of at least three changes | +30 min rollback | 1,000 | 0.00% | 20.00% | 50.00% | 20.25% |
 
 ## C. Moving work within allowed windows
 
@@ -64,9 +82,9 @@ Times include compilation. Machine load and the available slots affect these num
 
 | Changes | Median CIs | analyze p50 (ms) | analyze p95 (ms) | proposeReslot p50 (ms) | proposeReslot p95 (ms) |
 |--:|--:|--:|--:|--:|--:|
-| 25 | 208.0 | 2.858 | 5.267 | 62.663 | 113.766 |
-| 100 | 208.0 | 14.772 | 22.978 | 597.254 | 1,294.889 |
-| 250 | 208.0 | 50.343 | 65.370 | 3,343.226 | 6,017.216 |
+| 25 | 208.0 | 3.716 | 7.358 | 67.243 | 155.242 |
+| 100 | 208.0 | 17.299 | 23.761 | 647.953 | 1,496.483 |
+| 250 | 208.0 | 41.694 | 55.322 | 2,571.715 | 4,905.899 |
 
 ## E. Demo service impact
 
