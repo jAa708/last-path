@@ -3,7 +3,7 @@
 Last Path was built for Codegeist 2026, from 20 to 22 December 2026. The public repository is published as squashed
 snapshots; this log keeps the dates (UTC-5) of each version that reached production.
 
-## 4.0 (unreleased)
+## Version 4.0 · 21-Dec-2026 (Forge production 3.0.0 to 3.2.0, new read-only Assets scopes)
 - Assets setup suggests number attributes by name and keeps each selector on its own row. Preview compares
   verdicts on the current schedule, matches groups and services by name across ID changes and explains item edits.
 - The board, re-slot plan and sidebar wrap long verdicts. A second card for the same outage explains the shared count.
