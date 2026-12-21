@@ -7,7 +7,7 @@ import * as jira from './jira.js';
 import * as store from './store.js';
 import { MAX_CHANGES } from './store.js';
 import { projectWindows } from './windows.js';
-import { ciMatcher, demoFields, demoJql, discover, fieldIds, mapping, matchesRow, parseIssue, retentionCutoff, writeIssue } from './fields.js';
+import { ciMatcher, demoFields, demoJql, discover, fieldIds, isPinned, mapping, matchesRow, parseIssue, retentionCutoff, writeIssue } from './fields.js';
 import { requireAdmin, requireEdit, visibleSetup, syncQuietly } from './service.js';
 import { localAtFor, localDayDiff, nextSaturday, plural, safeZone, satOf, shiftLocal } from './time.js';
 
@@ -17,7 +17,8 @@ const pause = () => new Promise((resolve) => { setTimeout(resolve, 450); });
 const unique = (ids) => [...new Set(ids.map(String))];
 const demoRows = (sat, tz) => demo.changes(sat.ms, localAtFor(sat.date, tz));
 const demoWindows = (sat, tz) => demo.windows(sat.ms, localAtFor(sat.date, tz)).map((w) => ({ ...w, weekOf: sat.ms }));
-const tracked = (row, item, sat) => ({ ...row, id: String(item.id), key: item.key, demo: true, weekOf: sat.ms });
+const tracked = (row, item, sat) => ({ ...row, id: String(item.id), key: item.key, demo: true, weekOf: sat.ms,
+  pinned: isPinned(item.labels) || !!item.pinned });
 const demoDescription = (c) => [
   `Demo change created by Last Path. Configuration items: ${c.cis.join(', ')}.`,
   'Its planned window lives in the Outage check section (Last Path) in the sidebar of this work item.',
@@ -70,10 +71,13 @@ async function writeDemoRows(settings, rows, deadline, { datesOnly = false, veri
         const issue = await jira.issueFields(row.id, fieldIds(source), deadline, true);
         const parsed = parseIssue(issue, source, matcher, settings);
         if (!matchesRow(parsed, row)) throw new Error('Jira did not confirm demo creation fields.');
+        row.pinned = parsed.pinned;
         row.jiraVersion = parsed.version;
       } else {
         await requireEdit(row.id, deadline);
         const edit = await writeIssue(source, row, map, { deadline, datesOnly, demo: true });
+        if (datesOnly && edit.row.pinned) Object.assign(row, edit.row);
+        row.pinned = edit.row.pinned;
         row.jiraVersion = edit.row.jiraVersion;
       }
       row.origin = 'jira';
@@ -85,7 +89,7 @@ async function writeDemoRows(settings, rows, deadline, { datesOnly = false, veri
 // Week rollover -------------------------------------------------------------
 // Windows are local opening and closing times. Work has an elapsed duration, including on a DST transition.
 // weekOf also lets us recover old installations interrupted halfway through a previous version's rollover.
-function futureWeek(state) {
+function futureWeek(state, unchecked) {
   const s = state.settings;
   if (!s.seeded) return projectWindows(state);
   if (!s.saturday || s.pendingDemo || s.removal || s.resetting) return state;
@@ -104,14 +108,26 @@ function futureWeek(state) {
   }
   return {
     ...state,
-    changes: state.changes.map((c) => c.demo ? move(c, true) : c).sort((a, b) => a.start - b.start),
+    changes: state.changes.map((c) => c.demo && !c.pinned && !unchecked.has(c.id) ? move(c, true) : c).sort((a, b) => a.start - b.start),
     windows: state.windows.map((w) => move(w, false)),
     settings: { ...s, saturday: target, topologyVersion: (s.topologyVersion || 0) + 1 },
   };
 }
 
 export async function keepDemoFresh(state, { persist = true, deferSync = false, allowDemoWrite = false } = {}) {
-  const future = futureWeek(state);
+  // The board can roll a local demo before its normal visibility read. A
+  // label added since the last visit must protect that occurrence too.
+  const s = state.settings;
+  const unchecked = new Set();
+  if (s.seeded && s.saturday && s.saturday <= Date.now() + 12 * HOUR && !state.rolling && !s.pendingDemo && !s.removal) {
+    const ids = state.changes.filter((c) => c.demo).map((c) => c.id);
+    const live = await jira.visibleIssues(ids, { asUserIdentity: false }).catch(() => null);
+    if (!live) return { ...state, demoWaiting: true };
+    if (persist) for (const id of ids) if (!live[id]?.labelsKnown) unchecked.add(id);
+    state = { ...state, changes: state.changes.map((c) => c.demo && live[c.id]?.labelsKnown
+      ? { ...c, pinned: isPinned(live[c.id].labels) } : c) };
+  }
+  const future = futureWeek(state, unchecked);
   const native = state.settings.demoSource || state.settings.retryDemoSource;
   if (future === state && !state.rolling) return state;
   if (!persist) return native ? { ...state, demoWaiting: true } : future;
@@ -460,7 +476,11 @@ async function resetTarget(settings, current, membership, deadline) {
   for (const row of planned) {
     const id = String(refs[row.ref] || '');
     const item = visible[id] || current.find((c) => c.id === id);
-    if (item) rows.push(tracked(row, item, sat));
+    if (item) {
+      const next = tracked(row, item, sat);
+      const prior = next.pinned && current.find((c) => c.id === id);
+      rows.push(prior ? { ...next, start: prior.start, end: prior.end, weekOf: prior.weekOf } : next);
+    }
   }
   if (new Set(rows.map((c) => c.id)).size !== rows.length) {
     throw new Error('Two demo slots refer to the same Jira work item. Nothing was changed. Remove the demo before loading it again.');

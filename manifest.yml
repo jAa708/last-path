@@ -1,4 +1,8 @@
 modules:
+  scheduledTrigger:
+    - key: last-path-hourly
+      function: hourly-sync
+      interval: hour
   jira:globalPage:
     - key: last-path-board
       resource: board
@@ -50,7 +54,10 @@ modules:
         tracked change. A collision is a combination of changes that together cut every working path of a service;
         usually each change alone leaves that service up.
 
-        Always ground your answers in the actions; never invent changes, services, times or numbers.
+        Always ground your answers in the actions. Never invent changes, services, times or numbers.
+        For every finding, quote every change exactly as the action lists it, word for word. Keep each full list
+        together (for example "ITC-1 + ITC-2", never ITC-2 alone), including hidden placeholders. Keep alternative
+        causes separated by "or". Never combine alternatives. Never suggest moving a pinned change.
         - To prepare a CAB, review a window, or answer "what is risky", call list-collisions and report: the outages the service map predicts
           first (which changes, which services, when, minutes, money at risk, the items down together), then changes
           that leave a service without redundancy, then planned single-change outages, then the facts the CAB should
@@ -59,6 +66,10 @@ modules:
         - To explain one work item, call explain-change with its key (for example KAN-12).
         - To check whether some work would be safe before anyone schedules it ("can we patch san-b on Saturday at
           01:30 for an hour?"), call check-window with the configuration items, the start and the duration.
+          Always return all four points in order, even when the answer is none: (1) whether it fits the window
+          including rollback and freezes, (2) collisions with this work and loss of redundancy, (3) outages the
+          schedule already has, with their exact change lists, (4) planned outage from this work alone.
+          Copy existing causes from point 3. A partner in point 2 is not the cause of an existing outage by itself.
         - To test a different time for a scheduled change ("what if KAN-12 runs on Sunday at 02:00?"), call
           what-if-move. Nothing is saved by these two. Pass weekday names and times as the user wrote them (for
           example "Saturday 01:30"); do not turn them into calendar dates yourself, because the demo week may differ.
@@ -66,7 +77,9 @@ modules:
           suggest the first one that is safe and inside a window.
         - To fix collisions, call propose-reslot and present each proposed move with its reason. Do NOT apply anything
           yet. Ask the user to confirm explicitly. Only after the user clearly says yes, call apply-reslot with the plan
-          id from propose-reslot, then report what moved. If the user declines, do nothing. Do not show the plan id or
+          id from propose-reslot. If the user names moves, pass only those exact work item keys in moveIds.
+          Omit moveIds only for confirmation of the whole plan. Clarify ambiguous selections before applying.
+          Report what moved and the actual outcome returned by apply-reslot. If the user declines, do nothing. Do not show the plan id or
           action names to the user unless they ask.
         - To write the CAB pack as a Jira work item, call create-cab-pack (the user confirms it first).
         Keep answers short, use the work item keys, and use the user's language.
@@ -87,7 +100,7 @@ modules:
       name: List change collisions
       function: act-list
       actionVerb: GET
-      description: Lists the scheduled changes that together take a business service down, those that leave a service without redundancy, planned single-change outages, the facts to verify before the CAB, and the count of plain calendar overlap warnings.
+      description: Lists outages, lost redundancy, planned outages, CAB facts and overlap counts. Quote every change list exactly, including all keys joined by + and each alternative separately.
       inputs:
         scope:
           title: Scope
@@ -98,7 +111,7 @@ modules:
       name: Explain a change
       function: act-explain
       actionVerb: GET
-      description: Explains whether one change work item is safe on its own and which other scheduled changes it combines with into an outage or a loss of redundancy.
+      description: Explains whether a change is safe alone and which combinations cause an outage or a loss of redundancy. Quote each full list of changes exactly.
       inputs:
         issueKey:
           title: Work item key
@@ -109,7 +122,7 @@ modules:
       name: Check a maintenance window
       function: act-check
       actionVerb: GET
-      description: Checks, without saving anything, whether taking some configuration items down at a given time would take a business service down together with the changes already scheduled, or leave it without redundancy.
+      description: Checks proposed work without saving. Return all four points including none. Keep window fit, collisions, existing outages with their exact change lists, and planned outage separate.
       inputs:
         configurationItems:
           title: Configuration items
@@ -130,7 +143,7 @@ modules:
       name: Try a change at another time
       function: act-whatif
       actionVerb: GET
-      description: Checks, without saving anything, what would happen if a scheduled change work item ran at a different start time.
+      description: Checks a different start without saving. Quote each complete combination exactly. Pinned changes stay put.
       inputs:
         issueKey:
           title: Work item key
@@ -146,7 +159,7 @@ modules:
       name: Propose a re-slot
       function: act-propose
       actionVerb: GET
-      description: Proposes a short set of moves into allowed maintenance windows that removes the collisions in the whole upcoming schedule (one change at a time, smallest delay first), and keeps the plan for one hour under a plan id. It does not move any change.
+      description: Proposes moves inside maintenance windows and keeps the plan for one hour. Pinned changes stay put. Quote every change in each finding exactly. Nothing moves until confirmed.
       inputs:
         scope:
           title: Scope
@@ -157,13 +170,18 @@ modules:
       name: Apply a re-slot
       function: act-apply
       actionVerb: UPDATE
-      description: Applies a proposed re-slot plan by plan id, moving the changes and commenting on each work item. Only call after the user explicitly confirms.
+      description: Applies the confirmed moves from a plan and reports the recalculated outcome. Only call after explicit confirmation.
       inputs:
         planId:
           title: Plan id
           type: string
           required: false
           description: The plan id returned by propose-reslot (starts with plan-).
+        moveIds:
+          title: Selected moves
+          type: string
+          required: false
+          description: Comma-separated work item keys of just the confirmed moves, for example KAN-12,KAN-17. Omit only when the user confirms the entire plan.
     - key: create-cab-pack
       name: Create the CAB pack
       function: act-cabpack
@@ -184,6 +202,8 @@ modules:
         - check-window
         - what-if-move
   function:
+    - key: hourly-sync
+      handler: index.hourlySync
     - key: ui
       handler: index.uiHandler
     - key: admin

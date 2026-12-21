@@ -70,7 +70,8 @@ function MapImport({ onReplaced, demoMap, locked, onBusy }) {
     <Box xcss={card}>
       <Stack space="space.150">
         <Heading size="small">Your own service map</Heading>
-        <Box xcss={prose}><Text>Most teams already have this map: a CMDB or Assets export, a monitoring tool, or a spreadsheet of what runs on what. Export it as CSV with the columns type,id,name,extra (rows of type service, ci, group, member and depends), paste it here and preview it. Nothing changes until you click Replace.</Text></Box>
+        <Box xcss={prose}><Text>The pieces usually exist in a CMDB, Assets or a spreadsheet. Your team usually adds the redundancy rules (k of n, how many paths must stay up). Allow about an hour to map your five most critical services.</Text></Box>
+        <Box xcss={prose}><Text>Use CSV columns type,id,name,extra and rows of type service, ci, group, member and depends. Paste the map here and preview it. Nothing changes until you click Replace.</Text></Box>
         <Inline space="space.100" shouldWrap>
           <LoadingButton appearance="subtle" isLoading={busy === 'tiny'} isDisabled={locked || (!!busy && busy !== 'tiny')} onClick={() => sample('tiny')}>Load a tiny example</LoadingButton>
           <LoadingButton appearance="subtle" isLoading={busy === 'current'} isDisabled={locked || (!!busy && busy !== 'current')} onClick={() => sample('current')}>Load the current map as CSV</LoadingButton>

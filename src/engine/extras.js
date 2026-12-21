@@ -913,7 +913,7 @@ function timeline({ window: win, changes = [], events = [], bufferMin = 30, free
 // whatIf: check one candidate change against the plan without saving anything. A candidate whose key matches a
 // planned change replaces it (so "what if D05 moved to 03:00" works too).
 
-function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null }) {
+function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null, includeExisting = false }) {
   const result = { aloneSafe: true, aloneServices: [], collisions: [], exposures: [], servicesTouched: [] };
   if (!candidate || !Array.isArray(candidate.cis) || !candidate.cis.length || !Number.isFinite(candidate.start)
     || !Number.isFinite(candidate.end) || candidate.end <= candidate.start) {
@@ -939,11 +939,20 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null 
   result.servicesTouched = services.filter((s) => cand.cis.some((c) => s.cis.has(c))).map((s) => s.name);
   const collisions = mine([...res.collisions, ...res.coveredCollisions]);
   const exposures = mine([...res.exposures, ...res.runUps]);
-  if (!collisions.length && !exposures.length) return result;
+  if (!includeExisting && !collisions.length && !exposures.length) return result;
 
   // Removing the candidate can only remove time boundaries. Each slice with it therefore lies entirely
   // inside or outside an old slice. Compare the same service and (for exposures) the same indispensable CI.
   const before = analyzePlan(others);
+  // Only the unmodified schedule can establish an existing cause. The
+  // candidate's partners may be a completely different set of changes.
+  if (includeExisting) {
+    const span = [[Math.max(cand.start, now ?? cand.start), E.changeEnd(cand, bufferMin)]];
+    result.existingOutages = [...before.collisions, ...before.coveredCollisions, ...before.alone]
+      .filter((ev) => ev.end > span[0][0] && ev.start < span[0][1])
+      .map((ev) => E.clipEvent(ev, span, now)).filter(Boolean);
+  }
+  if (!collisions.length && !exposures.length) return result;
   const byKey = new Map(list.map((c) => [c.key, c]));
   const byId = new Map(services.map((s) => [s.id, s]));
   const findings = (events, baseline) => {

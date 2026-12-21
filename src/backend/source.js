@@ -16,12 +16,14 @@ const blank = () => ({
 });
 const jiraRow = (c) => c.origin === 'jira';
 const eligible = (s) => s.source?.mode === 'jira' && !s.pendingDemo && !s.removal && !s.resetting;
-function stale(s) {
+function stale(s, scheduled = false) {
   // Do not expire or re-import last week's demo while maintenance is due.
   if (s.demoSource && s.saturday && s.saturday <= Date.now() + 12 * 3600000) return false;
   if (s.source?.lastSync?.errors?.length || s.source?.lastSync?.continuing) return eligible(s);
   const at = s.source?.lastSync?.at ?? (s.demoSource ? s.demoWrittenAt : null);
-  return eligible(s) && (s.sourceCursor || at == null || Date.now() - at > STALE_MS);
+  // The hourly pass reads from Jira even if a board just synced. Respect
+  // the demo's short indexing grace period after creating its work items.
+  return eligible(s) && ((scheduled && !s.demoSource) || s.sourceCursor || at == null || Date.now() - at > STALE_MS);
 }
 const counted = (rows) => rows.filter(jiraRow).length;
 
@@ -278,11 +280,11 @@ export async function preview(payload) {
 
 // Jira reads happen outside the writer. Re-evaluate once if another writer
 // committed first. An interrupted replacement never publishes its mapping.
-async function reconcile({ replacement, automatic = false, full = false, deadline } = {}) {
+async function reconcile({ replacement, automatic = false, scheduled = false, full = false, deadline } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const state = await store.readState();
     const { settings, changes } = state;
-    if (automatic && (state.rolling || !stale(settings))) return;
+    if (automatic && (state.rolling || !stale(settings, scheduled))) return;
     if (replacement && settings.seeded) throw new Error('Remove the demo before changing the team search.');
     const source = replacement ?? settings.source;
     const next = { ...settings, source, syncGeneration: (settings.syncGeneration || 0) + 1 };
@@ -374,8 +376,8 @@ export async function runSync(payload) {
   }
 }
 
-export async function refreshIfDue() {
-  if (stale(await store.getSettings())) return reconcile({ automatic: true });
+export async function refreshIfDue({ scheduled = false } = {}) {
+  if (stale(await store.getSettings(), scheduled)) return reconcile({ automatic: true, scheduled });
 }
 
 // The pre-Apply report predates a PUT whose outcome is still unknown.

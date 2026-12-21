@@ -32,10 +32,13 @@ ui.define('issueView', wrap(async ({ context }) => {
 ui.define('saveChange', wrap(({ payload, context }) => svc.saveChange(ctxOf(context), payload || {})));
 ui.define('removeChange', wrap(({ context }) => svc.removeChange(ctxOf(context))));
 ui.define('propose', wrap(({ context }) => svc.propose(ctxOf(context))));
-ui.define('apply', wrap(({ payload, context }) => svc.apply(ctxOf(context), payload && payload.planId)));
+ui.define('apply', wrap(({ payload, context }) => svc.apply(ctxOf(context), payload?.planId, payload?.moveIds)));
 ui.define('cabPack', wrap(({ payload, context }) => feat.cabPack(ctxOf(context), payload?.windowName, { deferLinks: true })));
 ui.define('linkCabPack', wrap(({ payload, context }) => feat.linkCabPack(ctxOf(context), payload?.linkToken)));
 export const uiHandler = ui.getDefinitions();
+
+// This entry point is only bound to the hourly trigger, never to a UI resolver.
+export const hourlySync = async () => { await svc.scheduledMaintenance(); };
 
 // Resolver for the admin page. Every operation re-checks that the caller is a Jira administrator.
 const admin = new Resolver();
@@ -92,7 +95,7 @@ export const actProposeReslot = actionText((payload, context) => svc.proposeText
 export const actApplyReslot = actionText((payload, context) => {
   const planId = String(payload.planId || '').trim();
   if (!/^plan-[a-z0-9]+$/.test(planId)) return 'I need the plan id from propose-reslot (it starts with "plan-"), and the user must confirm first.';
-  return svc.applyText({ accountId: accountOf(payload, context) }, planId);
+  return svc.applyText({ accountId: accountOf(payload, context) }, planId, payload.moveIds);
 });
 export const actCheckWindow = actionText((payload) => feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes }));
 export const actWhatIfMove = actionText((payload) => {

@@ -816,7 +816,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     for (const key of target.changes) {
       checkBudget();
       const ch = working.find((c) => c.key === key);
-      if (!ch || ch.locked || ch.start <= earliest) continue;
+      if (!ch || ch.locked || ch.pinned || ch.start <= earliest) continue;
       const dur = ch.end - ch.start;
       const buffer = changeEnd(ch, bufferMin) - ch.end;
       for (const window of maint) {
@@ -981,6 +981,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   const ids = (events) => events.map((e) => e.id);
   return {
     moves,
+    pinnedCount: changes.filter((c) => c.pinned && changeEnd(c, bufferMin) > now).length,
     before: summary(before),
     after: summary(current),
     newExposures: exposures.filter((e) => !beforeIds.has(e.id)).map((e) => ({ id: e.id, changes: e.changes, services: e.services.map((s) => s.name) })),

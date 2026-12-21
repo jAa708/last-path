@@ -270,7 +270,8 @@ export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsO
     for (const it of body.issues) {
       const f = it.fields || {};
       // Only an explicit null confirms that names and links can appear in a shared artifact.
-      map[String(it.id)] = { id: String(it.id), key: it.key, summary: f.summary, projectKey: f.project && f.project.key, restricted: f.security !== null, labels: f.labels || [] };
+      map[String(it.id)] = { id: String(it.id), key: it.key, summary: f.summary, projectKey: f.project && f.project.key,
+        restricted: f.security !== null, labels: f.labels || [], labelsKnown: Array.isArray(f.labels) };
     }
   }
   return map;
@@ -278,7 +279,8 @@ export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsO
 
 export async function getIssueBasics(idOrKey, { asUserIdentity = false, deadline } = {}) {
   const body = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/issue/${idOrKey}?fields=summary,labels`, {}, deadline);
-  return { id: String(body.id), key: body.key, summary: body.fields?.summary || body.key, labels: body.fields?.labels || [] };
+  return { id: String(body.id), key: body.key, summary: body.fields?.summary || body.key,
+    labels: body.fields?.labels || [], labelsKnown: Array.isArray(body.fields?.labels) };
 }
 
 // JQL is administrator-supplied and sent in a JSON body. Only the source

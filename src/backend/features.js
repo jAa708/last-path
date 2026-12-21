@@ -11,6 +11,7 @@ import * as demo from '../engine/demo.js';
 import * as extras from '../engine/extras.js';
 import * as store from './store.js';
 import * as jira from './jira.js';
+import { isPinned, pinnedMessage } from './fields.js';
 import {
   loadAll, keepDemoFresh, visibility, display, asEngineChanges, requireAdmin, syncQuietly, board, setupView, currentVerdict, completedAt, outageCount,
 } from './service.js';
@@ -183,7 +184,7 @@ function placeNotes(t, end, windows, tz, bufferMin) {
   const notes = [];
   if (t <= Date.now()) notes.push(`That start (${fmt(t, tz)}) is already in the past.`);
   const freeze = windows.find((w) => w.type === 'freeze' && t < w.end && w.start < end + bufferMin * MIN);
-  if (freeze) notes.push(`It falls in the ${freeze.name} (${range(freeze.start, freeze.end, tz)}). Changes are not allowed then.`);
+  if (freeze) notes.push(`It does not fit. The work or its rollback buffer overlaps ${freeze.name} (${range(freeze.start, freeze.end, tz)}). Changes are not allowed then.`);
   const inside = windows.find((w) => w.type !== 'freeze' && t >= w.start && end + bufferMin * MIN <= w.end);
   if (inside && !freeze) notes.push(`It fits inside the ${inside.name}, rollback buffer included.`);
   else if (!freeze) notes.push('It is not inside any maintenance window (rollback buffer included).');
@@ -201,16 +202,20 @@ async function whatIfLines(state, candidate, label) {
   const { topology, changes, settings } = state;
   const tz = safeZone(settings.tz);
   const others = changes.filter((c) => c.id !== candidate.key);
-  const r = extras.whatIf({ topology, changes: asEngineChanges(others), candidate, bufferMin: settings.bufferMin, now: Date.now() });
+  const checkWindow = candidate.key === 'WHAT-IF';
+  const r = extras.whatIf({ topology, changes: asEngineChanges(others), candidate, bufferMin: settings.bufferMin,
+    now: Date.now(), includeExisting: checkWindow });
   if (r.error) return { error: `${r.error} Nothing was saved.` };
   const lines = [];
   const subject = label === 'this work' ? 'This work' : label;
   if (r.unknownCis?.length) lines.push(`Not checked · ${r.unknownCis.join(', ')} outside the service map. Any findings cover only mapped items.`);
-  if (r.aloneServices.length) lines.push(`Planned outage. ${subject} takes ${r.aloneServices.join(', ')} down on its own.`);
-  else if (r.aloneSafe && !r.unknownCis?.length) lines.push(`${subject} is safe on its own. Every affected service keeps a working path.`);
+  const planned = r.aloneServices.length ? `Planned outage. ${subject} takes ${r.aloneServices.join(', ')} down on its own.`
+    : r.aloneSafe ? `On its own: safe. Every affected service keeps a working path.`
+    : 'On its own: no outage for the mapped items. Unmapped items were not checked.';
+  if (!checkWindow) lines.push(planned);
   if (!r.collisions.length && !r.exposures.length) {
-    if (!r.unknownCis?.length) lines.push('It does not combine with any scheduled change into an outage or a loss of redundancy.');
-    return { lines, services: r.servicesTouched };
+    lines.push(r.unknownCis?.length ? 'With other changes: nothing found for the mapped items.' : 'It does not combine with any scheduled change into an outage or a loss of redundancy.');
+    if (!r.existingOutages?.length) return { lines, planned, existing: [], services: r.servicesTouched };
   }
   const vis = await visibility(others);
   if (vis.failed) lines.push('Jira could not confirm visibility. Partner work items are unnamed.');
@@ -218,7 +223,8 @@ async function whatIfLines(state, candidate, label) {
   const keyOf = (id) => vis.failed ? 'an unnamed change' : (byId.has(id) && display(byId.get(id), vis).key) || 'a work item you cannot see';
   function explain(event, outage) {
     const verdict = outage ? 'Outage' : 'No redundancy left';
-    const existing = event.already ? ' The existing schedule already has this risk then.' : '';
+    const existing = event.already ? ' The existing schedule already has this risk then.' +
+      (checkWindow && outage ? ' Use the existing change lists in point 3 for its cause.' : '') : '';
     if (event.conservative) {
       lines.push(`${verdict} · ${range(event.start, event.end, tz)}. ${subject} may contribute to the risk for ${event.services.join(', ')}. The cause search was limited.${existing}`);
       return;
@@ -235,11 +241,30 @@ async function whatIfLines(state, candidate, label) {
     const when = range(event.start, event.end, tz) + (minutes.length ? ` (incl. ${minutes.join('/')}-min rollback)` : '');
     const effect = outage ? 'cuts every working path for' : 'leaves no spare for';
     const limited = event.alternativesComplete === false ? ' Other combinations may also be sufficient.' : '';
-    lines.push(`${verdict} · ${when}. Together ${partners}, ${label} ${effect} ${event.services.join(', ')}${common}.${existing}${limited}`);
+    const exact = sets.map((set) => [subject, ...set.map(keyOf)].join(' + ')).join(' or ');
+    lines.push(`${verdict} · ${when}. Together ${partners}, ${label} ${effect} ${event.services.join(', ')}${common}. Hypothetical combination · ${exact}.${limited}${existing}`);
   }
   r.collisions.forEach((event) => explain(event, true));
   r.exposures.forEach((event) => explain(event, false));
-  return { lines, services: r.servicesTouched };
+  const existing = [];
+  for (const event of r.existingOutages || []) {
+    for (const service of event.services) {
+      // A continuous outage can have a hand-off. Only call two lists
+      // alternatives when both apply in the same slice of time.
+      const spans = [];
+      for (const part of service.slices) {
+        const causes = part.alternatives.map((set) => set.map(keyOf).join(' + ')).join(' or ');
+        const last = spans.at(-1);
+        if (last && last.end === part.start && last.causes === causes && last.complete === part.complete) last.end = part.end;
+        else spans.push({ start: part.start, end: part.end, causes, complete: part.complete });
+      }
+      for (const { start, end, causes, complete } of spans) {
+        const limited = complete ? '' : ' Other causes may exist (limited search).';
+        existing.push(`Existing outage · ${service.name} · ${causes || 'cause not established'} · ${range(start, end, tz)}.${limited}`);
+      }
+    }
+  }
+  return { lines, planned, existing, services: r.servicesTouched };
 }
 
 async function readState() {
@@ -269,7 +294,12 @@ export async function checkWindowText({ cis, start, durationMinutes }) {
   const r = await whatIfLines(state, { key: 'WHAT-IF', cis: list, start: t, end }, 'this work');
   if (r.error) return r.error;
   const head = `What-if · ${list.join(', ')} down ${range(t, end, tz)} (${tz}), plus a ${settings.bufferMin}-minute rollback buffer. Services affected — ${r.services.join(', ') || 'none identified'}.`;
-  return [head, ...placeNotes(t, end, windows, tz, settings.bufferMin), ...r.lines, 'Nothing was saved.'].join('\n');
+  return [head, 'Keep all four points. Quote each full change list exactly, including every + and each alternative.',
+    '1. Window fit', ...placeNotes(t, end, windows, tz, settings.bufferMin),
+    '2. Collisions and loss of redundancy with this work', ...r.lines,
+    '3. Outages the schedule already has during this time (without this work)',
+    ...(r.existing.length ? r.existing : ['None found.']),
+    '4. Planned outage from this work alone', r.planned, 'Nothing was saved.'].join('\n');
 }
 
 export async function whatIfMoveText({ issueKey, newStart }) {
@@ -282,6 +312,7 @@ export async function whatIfMoveText({ issueKey, newStart }) {
   catch (e) { return [403, 404].includes(e.status) ? notFound : 'Jira could not confirm visibility. Try again later.'; }
   const ch = changes.find((c) => c.id === basics.id);
   if (!ch) return notFound;
+  const pinnedNote = basics.labelsKnown && isPinned(basics.labels) ? `${basics.key} is pinned: the re-slot will not move it. ` : '';
   const parsed = parseTime(newStart, settings);
   const t = parsed.ms;
   if (!Number.isFinite(t)) return invalidStart(newStart, parsed, tz);
@@ -290,6 +321,7 @@ export async function whatIfMoveText({ issueKey, newStart }) {
   if (r.error) return r.error;
   const notes = placeNotes(t, end, windows, tz, ch.bufferMin ?? settings.bufferMin);
   if (ch.start <= Date.now()) notes.unshift(`${basics.key} has already started, so it cannot be moved.`);
+  if (pinnedNote) notes.unshift(pinnedNote.trim());
   return [`What-if · ${basics.key} moved from ${range(ch.start, ch.end, tz)} to ${range(t, end, tz)} (${tz}), plus a ${ch.bufferMin ?? settings.bufferMin}-minute rollback buffer.`, ...notes, ...r.lines, 'Nothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.'].join('\n');
 }
 
@@ -313,7 +345,7 @@ function cabTitle(scope, b) {
 
 function cabDocument(b, chosen, scope, accountId, names) {
   const t = chosen ? chosen.totals : b.totals;
-  const summary = `A plain change calendar shows ${plural(t.naive, 'overlap warning')} between changes on the same service. Last Path finds ${outageCount(t)} (about ${money(t.costAtRisk)} at risk), ${plural(t.exposures, 'case')} with no redundancy left and ${plural(t.alone, 'planned outage')}.`;
+  const summary = `A plain change calendar shows ${plural(t.naive, 'overlap warning')} between changes on the same service. Last Path finds ${outageCount(t)} with ${money(t.costAtRisk)} at risk (estimated, from the map's cost per hour), ${plural(t.exposures, 'case')} with no redundancy left and ${plural(t.alone, 'planned outage')}.`;
   const panelType = (t.collisions || t.exposures || t.unchecked || t.alone) ? 'warning' : 'info';
   const intro = [
     { type: 'panel', attrs: { panelType }, content: [para(summary)] },

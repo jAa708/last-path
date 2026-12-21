@@ -42,7 +42,7 @@ tool names carry the environment, for example `check-window_development`.
 4. For "what if this change runs on Sunday?", call `what-if-move` with a key from `list-collisions` and a concrete time,
    for example "Sunday 02:00". Preserve the sufficient sets for each service. Say “with B or with C” when either
    partner suffices and “with B and C” when both are needed. Keep hidden partners anonymous.
-5. Moving changes for real is done in Jira: on the Last Path board (Plan re-slot, then Apply all moves) or with the
+5. Moving changes for real is done in Jira: on the Last Path board (Plan re-slot, tick the moves the owners agreed to, then Apply) or with the
    CAB Prep Rovo agent, which applies a plan only after the user confirms. Say so; do not claim you moved anything.
 6. Use the work item keys, keep answers short and answer in the user's language.
 

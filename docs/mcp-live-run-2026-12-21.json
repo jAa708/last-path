@@ -1,0 +1,229 @@
+{
+  "note": "Answers of the four Last Path MCP tools, called live through mcp.atlassian.com by scripts/mcp-live-test.mjs on 21-Dec-2026 against the development environment (tool names end in _development; demo project keys ITO-*). Saved as returned; no tokens or account data are included.",
+  "when": "2026-12-21T02:14:47.368Z",
+  "server": "https://mcp.atlassian.com/forge/beab026c-3b77-4029-bd1b-0fed859c32bd",
+  "initialize": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "protocolVersion": "2025-03-26",
+      "capabilities": {
+        "tools": {
+          "listChanged": false
+        }
+      },
+      "serverInfo": {
+        "name": "integrations-service",
+        "version": "1.0"
+      }
+    }
+  },
+  "tools": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "tools": [
+        {
+          "name": "list-collisions_development",
+          "description": "Lists the scheduled changes that together take a business service down, those that leave a service without redundancy, planned single-change outages, the facts to verify before the CAB, and the count of plain calendar overlap warnings.",
+          "inputSchema": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "title": "Scope",
+                "description": "Optional window name to focus on, for example Saturday. Leave empty for all windows."
+              }
+            },
+            "additionalProperties": false
+          },
+          "annotations": {
+            "title": "List change collisions (development)",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "explain-change_development",
+          "description": "Explains whether one change work item is safe on its own and which other scheduled changes it combines with into an outage or a loss of redundancy.",
+          "inputSchema": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "issueKey": {
+                "type": "string",
+                "title": "Work item key",
+                "description": "The key of the change work item, for example KAN-12."
+              }
+            },
+            "additionalProperties": false
+          },
+          "annotations": {
+            "title": "Explain a change (development)",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "check-window_development",
+          "description": "Checks, without saving anything, whether taking some configuration items down at a given time would take a business service down together with the changes already scheduled, or leave it without redundancy.",
+          "inputSchema": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "configurationItems": {
+                "type": "string",
+                "title": "Configuration items",
+                "description": "Comma-separated configuration item ids from the service map, for example san-b or db-node-2, web-3."
+              },
+              "durationMinutes": {
+                "type": "number",
+                "title": "Duration in minutes",
+                "description": "How long the work keeps the items down, in minutes. Defaults to 60."
+              },
+              "start": {
+                "type": "string",
+                "title": "Start",
+                "description": "Start time as YYYY-MM-DD HH:mm in the site time zone, an ISO time with a zone, or a weekday and time such as Saturday 01:30."
+              }
+            },
+            "additionalProperties": false
+          },
+          "annotations": {
+            "title": "Check a maintenance window (development)",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "what-if-move_development",
+          "description": "Checks, without saving anything, what would happen if a scheduled change work item ran at a different start time.",
+          "inputSchema": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "issueKey": {
+                "type": "string",
+                "title": "Work item key",
+                "description": "The key of the scheduled change, for example KAN-12."
+              },
+              "newStart": {
+                "type": "string",
+                "title": "New start",
+                "description": "New start as YYYY-MM-DD HH:mm in the site time zone, an ISO time with a zone, or a weekday and time such as Sunday 02:00."
+              }
+            },
+            "additionalProperties": false
+          },
+          "annotations": {
+            "title": "Try a change at another time (development)",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        }
+      ]
+    }
+  },
+  "calls": [
+    {
+      "name": "list-collisions_development",
+      "args": {
+        "scope": "Saturday"
+      },
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 11,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "Times are America/Bogota (GMT-5); verdicts include a 30-minute rollback buffer after each change. In Saturday night window: 22 tracked change(s); a plain change calendar shows 28 overlap warning(s) between changes on the same service; Last Path finds 3 real outage(s) (about $151,167 at risk), 1 case(s) with no redundancy left and 0 planned single-change outage(s).\n\nSaturday night window · Sat, Dec 26, 00:00 – 06:00:\n- OUTAGE: ITO-9646 \"Kernel patch on web-1\" + ITO-9647 \"Kernel patch on web-2\" + ITO-9648 \"Kernel patch on web-3\" together take down Online store (80 min) Sat, Dec 26, 04:10 – 05:30; about $86,667 at risk; every working path is cut (web-1 and web-2 and web-3 down). Just before and after it, ITO-9646 + ITO-9647 leave Online store with no spare for 10 min.\n- OUTAGE: ITO-9644 \"Reboot sso-1 after OS patching\" + ITO-9645 \"Patch sso-2 operating system\" together take down Customer login (SSO) (50 min), HR portal (50 min) Sat, Dec 26, 02:20 – 03:10; about $37,500 at risk; every working path is cut (sso-1 and sso-2 down).\n- OUTAGE: ITO-9642 \"Patch pay-db-2 (database security update)\" + ITO-9643 \"Firmware upgrade on storage array SAN-A\" together take down Payroll (90 min) Sat, Dec 26, 01:30 – 03:00; about $27,000 at risk; every working path is cut (pay-db-2 and san-a down).\n- NO REDUNDANCY LEFT (still up): ITO-9649 \"Patch domain controller ad-dc-1\" + ITO-9650 \"Patch domain controller ad-dc-2\" leave Customer login (SSO), Payroll, Email with no spare: everything depends on ad-dc-3 Sat, Dec 26, 03:30 – 04:30.\n\nFacts to verify before the CAB (assumptions in the service map that would change these verdicts; they cover the whole schedule, not only this window):\n- If the group \"Store database (primary / replica)\" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $345,000 more downtime cost.\n- If the group \"Core switches\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting and HR portal, with about $235,625 more downtime cost.\n- If the group \"DNS servers\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and HR portal, with about $235,500 more downtime cost.\n- If the group \"Load balancers\" must have 2 of 2 up (not 1): 1 more outage on Customer login (SSO), Online store, Payments API and HR portal, with about $232,500 more downtime cost.\n- If the group \"Internet uplinks\" must have 2 of 2 up (not 1): a single change on its own takes down Online store, Payments API and Email; the periods with no redundancy left on Email change, with about $223,333 more downtime cost."
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "Times are America/Bogota (GMT-5); verdicts include a 30-minute rollback buffer after each change. In Saturday night window: 22 tracked change(s); a plain change calendar shows 28 overlap warning(s) between changes on the same service; Last Path finds 3 real outage(s) (about $151,167 at risk), 1 case(s) with no redundancy left and 0 planned single-change outage(s).\n\nSaturday night window · Sat, Dec 26, 00:00 – 06:00:\n- OUTAGE: ITO-9646 \"Kernel patch on web-1\" + ITO-9647 \"Kernel patch on web-2\" + ITO-9648 \"Kernel patch on web-3\" together take down Online store (80 min) Sat, Dec 26, 04:10 – 05:30; about $86,667 at risk; every working path is cut (web-1 and web-2 and web-3 down). Just before and after it, ITO-9646 + ITO-9647 leave Online store with no spare for 10 min.\n- OUTAGE: ITO-9644 \"Reboot sso-1 after OS patching\" + ITO-9645 \"Patch sso-2 operating system\" together take down Customer login (SSO) (50 min), HR portal (50 min) Sat, Dec 26, 02:20 – 03:10; about $37,500 at risk; every working path is cut (sso-1 and sso-2 down).\n- OUTAGE: ITO-9642 \"Patch pay-db-2 (database security update)\" + ITO-9643 \"Firmware upgrade on storage array SAN-A\" together take down Payroll (90 min) Sat, Dec 26, 01:30 – 03:00; about $27,000 at risk; every working path is cut (pay-db-2 and san-a down).\n- NO REDUNDANCY LEFT (still up): ITO-9649 \"Patch domain controller ad-dc-1\" + ITO-9650 \"Patch domain controller ad-dc-2\" leave Customer login (SSO), Payroll, Email with no spare: everything depends on ad-dc-3 Sat, Dec 26, 03:30 – 04:30.\n\nFacts to verify before the CAB (assumptions in the service map that would change these verdicts; they cover the whole schedule, not only this window):\n- If the group \"Store database (primary / replica)\" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $345,000 more downtime cost.\n- If the group \"Core switches\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting and HR portal, with about $235,625 more downtime cost.\n- If the group \"DNS servers\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and HR portal, with about $235,500 more downtime cost.\n- If the group \"Load balancers\" must have 2 of 2 up (not 1): 1 more outage on Customer login (SSO), Online store, Payments API and HR portal, with about $232,500 more downtime cost.\n- If the group \"Internet uplinks\" must have 2 of 2 up (not 1): a single change on its own takes down Online store, Payments API and Email; the periods with no redundancy left on Email change, with about $223,333 more downtime cost."
+          }
+        }
+      }
+    },
+    {
+      "name": "check-window_development",
+      "args": {
+        "configurationItems": "san-b",
+        "start": "Saturday 01:30",
+        "durationMinutes": 60
+      },
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 12,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "What-if: san-b down Sat, Dec 26, 01:30 – 02:30 (GMT-5), plus a 30-minute rollback buffer. Services that depend on it: Payroll, Online store, Payments API, Warehouse scanning, Reporting.\nIt fits inside the Saturday night window, rollback buffer included.\nThis work takes Reporting down on its own (a planned outage).\nTogether with ITO-9643 it takes down Online store, Payments API, Warehouse scanning Sat, Dec 26, 01:30 – 03:00: every working path is cut (san-a and san-b down).\nPayroll is already down then because of ITO-9642 + ITO-9643 (Sat, Dec 26, 01:30 – 03:00); this work adds to that outage.\nNothing was saved."
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "What-if: san-b down Sat, Dec 26, 01:30 – 02:30 (GMT-5), plus a 30-minute rollback buffer. Services that depend on it: Payroll, Online store, Payments API, Warehouse scanning, Reporting.\nIt fits inside the Saturday night window, rollback buffer included.\nThis work takes Reporting down on its own (a planned outage).\nTogether with ITO-9643 it takes down Online store, Payments API, Warehouse scanning Sat, Dec 26, 01:30 – 03:00: every working path is cut (san-a and san-b down).\nPayroll is already down then because of ITO-9642 + ITO-9643 (Sat, Dec 26, 01:30 – 03:00); this work adds to that outage.\nNothing was saved."
+          }
+        }
+      }
+    },
+    {
+      "name": "explain-change_development",
+      "args": {
+        "issueKey": "ITO-9642"
+      },
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 13,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "ITO-9642 \"Patch pay-db-2 (database security update)\" takes down pay-db-2 Sat, Dec 26, 01:00 – 03:00 (GMT-5). Services that depend on it: Payroll.\nOn its own it is safe: every affected service keeps a working path.\nTogether with ITO-9643 \"Firmware upgrade on storage array SAN-A\" it takes down Payroll Sat, Dec 26, 01:30 – 03:00: every working path is cut (pay-db-2 and san-a down)."
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "ITO-9642 \"Patch pay-db-2 (database security update)\" takes down pay-db-2 Sat, Dec 26, 01:00 – 03:00 (GMT-5). Services that depend on it: Payroll.\nOn its own it is safe: every affected service keeps a working path.\nTogether with ITO-9643 \"Firmware upgrade on storage array SAN-A\" it takes down Payroll Sat, Dec 26, 01:30 – 03:00: every working path is cut (pay-db-2 and san-a down)."
+          }
+        }
+      }
+    },
+    {
+      "name": "what-if-move_development",
+      "args": {
+        "issueKey": "ITO-9642",
+        "newStart": "Saturday 03:00"
+      },
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 14,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "What-if: ITO-9642 moved from Sat, Dec 26, 01:00 – 03:00 to Sat, Dec 26, 03:00 – 05:00 (GMT-5).\nIt fits inside the Saturday night window, rollback buffer included.\nITO-9642 is safe on its own: every affected service keeps a working path.\nIt does not combine with any scheduled change into an outage or a loss of redundancy.\nNothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item."
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "What-if: ITO-9642 moved from Sat, Dec 26, 01:00 – 03:00 to Sat, Dec 26, 03:00 – 05:00 (GMT-5).\nIt fits inside the Saturday night window, rollback buffer included.\nITO-9642 is safe on its own: every affected service keeps a working path.\nIt does not combine with any scheduled change into an outage or a loss of redundancy.\nNothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item."
+          }
+        }
+      }
+    }
+  ]
+}

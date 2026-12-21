@@ -31,6 +31,7 @@ function Editor({ view, onSaved, onCancel }) {
   const [previewMinutes, setPreviewMinutes] = useState(d.durationMin);
   const newEnd = replaceEnd && replacementEnd(date, time, useCustom ? previewMinutes : dur, view.tz);
   const jira = fromJira(view);
+  const fixedWindow = view.pinned && view.tracked;
   const known = new Set(view.cis.map((c) => c.id));
   const initial = (view.change && view.change.cis) || view.initialCis || [];
   const [cis, setCis] = useState(jira ? initial.filter((id) => known.has(id)) : initial);
@@ -78,15 +79,19 @@ function Editor({ view, onSaved, onCancel }) {
         {jira ? <SectionMessage appearance="information"><Text>{`These come from Jira: ${jira.start} and ${jira.end}${jira.ci ? `, and ${jira.ci}` : ''}. Only edited fields are written back. Rollback time stays in Last Path.`}</Text></SectionMessage> : null}
         {d.hint ? <Text>{d.hint}</Text> : null}
         {unknown.length ? <SectionMessage appearance="warning"><Text>{jira ? `Outside the map · ${unknown.join(', ')}. These stay in Jira.` : `Not in the current service map: ${unknown.join(', ')}. Remove ${unknown.length === 1 ? 'it' : 'them'} below and pick the right items before saving.`}</Text></SectionMessage> : null}
-        <Stack space="space.050"><Label labelFor="lp-date">{`Date (${view.tz || view.zone})`}</Label><DatePicker placeholder="Choose a date" id="lp-date" value={date} onChange={setDate} /></Stack>
-        <Stack space="space.050"><Label labelFor="lp-time">Start</Label><TimePicker timeFormat="HH:mm" placeholder="HH:MM" id="lp-time" value={time} onChange={setTime} times={TIMES} timeIsEditable /></Stack>
+        {fixedWindow ? <Box><Text>{view.change.when}</Text></Box> : (
+          <Stack space="space.150">
+            <Stack space="space.050"><Label labelFor="lp-date">{`Date (${view.tz || view.zone})`}</Label><DatePicker placeholder="Choose a date" id="lp-date" value={date} onChange={setDate} /></Stack>
+            <Stack space="space.050"><Label labelFor="lp-time">Start</Label><TimePicker timeFormat="HH:mm" placeholder="HH:MM" id="lp-time" value={time} onChange={setTime} times={TIMES} timeIsEditable /></Stack>
+          </Stack>
+        )}
         {view.fixedEnd ? (
           <Stack space="space.050">
             <Text>{`Planned end in Jira · ${view.fixedEnd}`}</Text>
             <Checkbox label="Replace the planned end" isChecked={replaceEnd} onChange={() => setReplaceEnd(!replaceEnd)} />
           </Stack>
         ) : null}
-        {!keepEnd ? (
+        {!fixedWindow && !keepEnd ? (
           <Stack space="space.050">
             <Label labelFor="lp-dur">Duration</Label>
             <Select
@@ -100,7 +105,7 @@ function Editor({ view, onSaved, onCancel }) {
             />
           </Stack>
         ) : null}
-        {!keepEnd && useCustom ? (
+        {!fixedWindow && !keepEnd && useCustom ? (
           <Stack space="space.050">
             <Label labelFor="lp-min">Minutes (5 to 10,080)</Label>
             <Textfield id="lp-min" type="number" min={5} max={10080} defaultValue={custom.current} onChange={(e) => {
@@ -267,6 +272,7 @@ const App = () => {
 
   if (!view && error) return <Failure error={error} onRetry={() => { setError(null); load(true); }} />;
   if (!view) return <Loading text="Checking this change…" />;
+  const pin = view.pinned ? <Box><Text weight="bold">Pinned: Last Path will not move it</Text></Box> : null;
 
   if (view.isCabPack) {
     return (
@@ -281,8 +287,11 @@ const App = () => {
     if (!view.cis.length) return <Text>{`Last Path has no service map yet. A Jira administrator can load the demo in ${SETUP_PATH}.`}</Text>;
     return (
       <Stack space="space.150">
+        {pin}
         {view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null}
-        {view.sourceHint === 'missing-dates' ? <SectionMessage appearance="information"><Text>{view.fixedEnd
+        {view.sourceHint === 'missing-dates' ? <SectionMessage appearance="information"><Text>{view.pinned
+          ? 'Complete the missing planned dates in Jira to include this change.'
+          : view.fixedEnd
           ? `Add the missing start. The planned end in Jira is ${view.fixedEnd}.`
           : 'This change matches the Jira search. Save here to fill in the missing dates in Jira.'}</Text></SectionMessage> : null}
         {view.sourceHint === 'declined' ? <Text>This change was cancelled or turned down.</Text> : null}
@@ -295,7 +304,7 @@ const App = () => {
         {notice ? <SectionMessage appearance="information" actions={[<SectionMessageAction key="recheck" onClick={() => load(true)}>Re-check</SectionMessageAction>]}><Text>{notice}</Text></SectionMessage> : null}
         {view.canEdit === false ? <Text size="small" color="color.text.subtle">You cannot edit this work item, so you cannot add it to the schedule.</Text> : null}
         {editing ? <Editor view={view} onSaved={saved} onCancel={() => setEditing(false)} />
-          : view.canEdit === false || stale || (view.sourceHint && !['not-in-jql', 'missing-dates'].includes(view.sourceHint)) ? null : <Inline><Button appearance="primary" onClick={() => setEditing(true)}>Add to change schedule</Button></Inline>}
+          : view.canEdit === false || stale || (view.pinned && view.sourceHint === 'missing-dates') || (view.sourceHint && !['not-in-jql', 'missing-dates'].includes(view.sourceHint)) ? null : <Inline><Button appearance="primary" onClick={() => setEditing(true)}>Add to change schedule</Button></Inline>}
         {!editing ? <Inline><LoadingButton isLoading={busy === 'check'} onClick={() => load(true)}>Re-check</LoadingButton></Inline> : null}
       </Stack>
     );
@@ -305,6 +314,7 @@ const App = () => {
   const canEdit = mayEdit && !stale;
   return (
     <Stack space="space.200">
+      {pin}
       {error ? <Failure error={error} /> : null}
       {notice ? <SectionMessage appearance="information" actions={[<SectionMessageAction key="recheck" onClick={() => load(true)}>Re-check</SectionMessageAction>]}><Text>{notice}</Text></SectionMessage> : null}
       {view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null}
@@ -322,7 +332,7 @@ const App = () => {
       ) : null}
       {!editing && !confirmRemove ? (
         <Inline space="space.100" alignBlock="center" shouldWrap>
-          {canEdit ? <Button isDisabled={!!busy} onClick={() => setEditing(true)}>Edit window</Button> : null}
+          {canEdit ? <Button isDisabled={!!busy} onClick={() => setEditing(true)}>{view.pinned ? 'Edit items and rollback time' : 'Edit window'}</Button> : null}
           {canEdit && !fromJira(view) ? <Button appearance="subtle" isDisabled={!!busy} onClick={() => setConfirmRemove(true)}>Remove from schedule</Button> : null}
           <LoadingButton appearance="subtle" isLoading={busy === 'check'} onClick={() => load(true)}>Re-check</LoadingButton>
           {checkedAt ? <Text size="small" color="color.text.subtle">{`Checked at ${checkedAt}`}</Text> : null}

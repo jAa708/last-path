@@ -68,7 +68,11 @@ export function mapping(input, catalogue) {
 export const fieldNames = (source) => ({
   start: source.startField?.name ?? null, end: source.endField?.name ?? null, ci: source.ciField?.name ?? null,
 });
-export const fieldIds = (s) => ['summary', 'status', 'resolution', s.startField.id, s.endField.id, s.ciField.id];
+// The pin always lives in Jira's system labels, even with a custom CI field.
+const PIN = 'last-path-pinned';
+export const isPinned = (labels) => Array.isArray(labels) && labels.some((label) => lower(label) === PIN);
+export const pinnedMessage = 'Pinned: Last Path will not move it';
+export const fieldIds = (s) => [...new Set(['summary', 'status', 'resolution', s.startField.id, s.endField.id, s.ciField.id, 'labels'])];
 const declined = /\b(declined|cancelled|canceled|rejected|withdrawn|abandoned)\b/i;
 const rejected = (f) => [f.status, f.resolution].some((v) => declined.test(v?.name || v || ''));
 
@@ -119,7 +123,8 @@ export function ciMatcher(topology) {
       for (const entry of [].concat(value ?? [])) {
         if (source.ciField.kind === 'labels') {
           const prefix = prefixOf(source);
-          if (typeof entry === 'string' && entry.toLowerCase().startsWith(lower(prefix)) && entry.length > prefix.length) {
+          if (source.ciField.id === 'labels' && lower(entry) === PIN) visit?.(null, entry);
+          else if (typeof entry === 'string' && entry.toLowerCase().startsWith(lower(prefix)) && entry.length > prefix.length) {
             accept(entry.slice(prefix.length), entry);
           } else visit?.(null, entry);
         } else {
@@ -144,21 +149,22 @@ export function parseIssue(issue, source, matcher, settings) {
   const problem = rejected(f) ? 'declined' : !a || !b ? 'noDates' :
     !Number.isFinite(start) || !Number.isFinite(end) || end <= start ? 'badDates' : end < retentionCutoff() ? 'past' : null;
   // Compare raw item values too. A rename can resolve to the same map id.
+  const pinned = isPinned(f.labels);
   const version = createHash('sha256').update(JSON.stringify([
     source.jql, source.ciPrefix, ...fieldIds(source).slice(1),
     Number.isFinite(start) ? start : a, Number.isFinite(end) ? end : b,
-    f[source.ciField.id], f.status?.name ?? f.status, f.resolution?.name ?? f.resolution,
+    f[source.ciField.id], f.status?.name ?? f.status, f.resolution?.name ?? f.resolution, pinned,
   ])).digest('hex');
-  return { version, key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
+  return { version, pinned, key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
     end: Number.isFinite(end) ? end : null, ...matcher.parse(f[source.ciField.id], source), ...(problem ? { problem } : {}) };
 }
 
 export function rowFrom(id, parsed, prior) {
   // Retain unrecognized values for the engine's existing unchecked verdict.
   // A blank CI field supplies no evidence that the work is safe either.
-  const { key, summary, start, end, cis, unknown } = parsed;
+  const { key, summary, start, end, cis, unknown, pinned } = parsed;
   const items = [...cis, ...unknown];
-  return { ...prior, id, key, summary, start, end, origin: 'jira', jiraVersion: parsed.version, cis: items.length ? items : ['(no configuration items)'] };
+  return { ...prior, id, key, summary, start, end, pinned, origin: 'jira', jiraVersion: parsed.version, cis: items.length ? items : ['(no configuration items)'] };
 }
 
 const timestamp = (ms) => new Date(ms).toISOString().replace(/Z$/, '+0000');
@@ -209,7 +215,11 @@ function ciValue(source, row, current, metadata, matcher) {
     }
     return text;
   }
-  if (ciField.kind === 'labels') return [...keep, ...[...add].map((id) => prefixOf(source) + id)];
+  if (ciField.kind === 'labels') {
+    const added = [...add].map((id) => prefixOf(source) + id);
+    if (ciField.id === 'labels' && isPinned(added)) throw new Error('The label last-path-pinned is reserved. Choose another item prefix.');
+    return [...keep, ...added];
+  }
   const option = (v) => v?.id != null ? { id: String(v.id) } : v;
   const values = keep.map(option);
   for (const id of add) {
@@ -241,16 +251,26 @@ export async function writeIssue(source, row, topology, {
 } = {}) {
   const ids = fieldIds(source);
   const restoreLabel = demo && !datesOnly;
-  if (restoreLabel && !ids.includes('labels')) ids.push('labels');
   const matcher = ciMatcher(topology);
   const current = await jira.issueFields(row.id, ids, readBy, demo);
   const before = parseIssue(current, source, matcher, {});
+  // A demo rollover can discover a new pin after its initial bulk read.
+  // Keep the actual Jira occurrence instead of falling back to shifted dates.
+  if (demo && datesOnly && before.pinned && !before.problem) {
+    return { row: rowFrom(row.id, before, row), written: false };
+  }
+  // JQL indexing may lag. Check the direct read again immediately before a
+  // date edit, including plans created before a pin was added.
+  if (before.start !== row.start || before.end !== row.end) {
+    // No Labels field on this work item (hidden for its type) means it cannot be pinned.
+    if (before.pinned) throw Object.assign(new Error(pinnedMessage), { conflict: before });
+  }
   if (!demo && !(previous ? matchesRow(before, previous) : missing && missing.version === before.version)) {
     throw Object.assign(new Error(changedMessage), { conflict: before });
   }
   const fields = {};
   for (const name of ['start', 'end']) {
-    if (demo || before[name] !== row[name]) fields[source[name + 'Field'].id] = timestamp(row[name]);
+    if ((demo && !before.pinned) || before[name] !== row[name]) fields[source[name + 'Field'].id] = timestamp(row[name]);
   }
   const ci = source.ciField;
   const editItems = !datesOnly && (demo || !sameItems(before.cis, row.cis));
@@ -285,7 +305,7 @@ export async function writeIssue(source, row, topology, {
   // Only the dates belong to Apply. A simultaneous item change cannot
   // undo their confirmation, but the next move needs a new analysis.
   if (datesOnly && !demo && parsed.start === row.start && parsed.end === row.end) {
-    const changed = !!parsed.problem || !sameItems(parsed.cis, before.cis) || !sameItems(parsed.unknown, before.unknown);
+    const changed = !!parsed.problem || parsed.pinned || !sameItems(parsed.cis, before.cis) || !sameItems(parsed.unknown, before.unknown);
     return { row: rowFrom(row.id, parsed, row), written: true, changed, parsed };
   }
   if (parsed.problem || parsed.start !== row.start || parsed.end !== row.end ||

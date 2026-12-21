@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, Code, DynamicTable, EmptyState, Heading, Icon, Inline, LinkButton, LoadingButton, Lozenge,
+  Box, Button, Checkbox, Code, DynamicTable, EmptyState, Heading, Icon, Inline, Link, LinkButton, LoadingButton, Lozenge,
   SectionMessage, SectionMessageAction, Stack, Text, xcss,
 } from '@forge/react';
 import { moveNotice, syncLine, syncTone } from './forms';
@@ -140,12 +140,13 @@ function PlanNotes({ plan }) {
   const hasMoves = plan.moves && plan.moves.length > 0;
   return (
     <Stack space="space.050">
-      {plan.newExposures && plan.newExposures.length ? <Text>{`After the moves, ${plan.newExposures.map((e) => `${e.changes.join(' + ')} leave ${e.services.join(', ')} with no spare`).join('; ')} (still up).${plan.newExposuresOmitted ? ` And ${plural(plan.newExposuresOmitted, 'more case')} with no redundancy left.` : ''}`}</Text> : null}
-      {plan.truncated ? <Text>{hasMoves ? 'The search stopped at its time limit on this busy schedule. Apply these moves, then plan again to continue.' : 'The search stopped at its time limit on this busy schedule. Try again later, or move some changes by hand first.'}</Text> : null}
-      {plan.searchLimited ? <Text>{`${plural(plan.untried || 0, 'case')} could not be fully searched (too many candidate slots)${hasMoves ? '; plan again after applying to keep going' : ''}.`}</Text> : null}
-      {plan.unsolved ? <Text>{`${plural(plan.unsolved, 'outage')} ${plan.unsolved === 1 ? 'has' : 'have'} no allowed move inside the maintenance windows; ${plan.unsolved === 1 ? 'it needs' : 'they need'} a decision at the CAB.`}</Text> : null}
-      {plan.unsolvedExposures ? <Text>{`${plural(plan.unsolvedExposures, 'case')} with no redundancy left could not be fixed by a move.`}</Text> : null}
-      {plan.lockedCount ? <Small>{`${plural(plan.lockedCount, 'upcoming change')} ${plan.lockedCount === 1 ? 'counts' : 'count'} in the analysis but cannot be moved by you (hidden from you, or read-only).`}</Small> : null}
+      {plan.newExposures && plan.newExposures.length ? <Box><Text>{`After the moves, ${plan.newExposures.map((e) => `${e.changes.join(' + ')} leave ${e.services.join(', ')} with no spare`).join('; ')} (still up).${plan.newExposuresOmitted ? ` And ${plural(plan.newExposuresOmitted, 'more case')} with no redundancy left.` : ''}`}</Text></Box> : null}
+      {plan.truncated ? <Box><Text>{hasMoves ? 'The search stopped at its time limit on this busy schedule. Apply these moves, then plan again to continue.' : 'The search stopped at its time limit on this busy schedule. Try again later, or move some changes by hand first.'}</Text></Box> : null}
+      {plan.searchLimited ? <Box><Text>{`${plural(plan.untried || 0, 'case')} could not be fully searched (too many candidate slots)${hasMoves ? '; plan again after applying to keep going' : ''}.`}</Text></Box> : null}
+      {plan.unsolved ? <Box><Text>{`${plural(plan.unsolved, 'outage')} ${plan.unsolved === 1 ? 'has' : 'have'} no allowed move inside the maintenance windows; ${plan.unsolved === 1 ? 'it needs' : 'they need'} a decision at the CAB.`}</Text></Box> : null}
+      {plan.unsolvedExposures ? <Box><Text>{`${plural(plan.unsolvedExposures, 'case')} with no redundancy left could not be fixed by a move.`}</Text></Box> : null}
+      {plan.pinnedCount ? <Box><Text>{plan.pinnedCount === 1 ? '1 pinned change stays where it is.' : `${plan.pinnedCount} pinned changes stay where they are.`}</Text></Box> : null}
+      {plan.lockedCount ? <Box><Small>{`${plural(plan.lockedCount, 'upcoming change')} ${plan.lockedCount === 1 ? 'counts' : 'count'} in the analysis but cannot be moved by you.`}</Small></Box> : null}
     </Stack>
   );
 }
@@ -156,6 +157,9 @@ function Purpose({ m }) {
 }
 
 function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) {
+  // The parent keys this card by plan id. Each new proposal starts fully selected.
+  const [moveIds, setMoveIds] = useState(() => plan.moves.map((m) => m.id));
+  const toggle = (id) => setMoveIds((ids) => ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   if (!plan.moves.length) {
     const actions = [
       <SectionMessageAction key="again" onClick={onReplan}>Plan again</SectionMessageAction>,
@@ -168,7 +172,7 @@ function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) 
           {!limited ? <Text>{plan.before && plan.before.collisions
             ? 'No move inside the allowed maintenance windows (and outside freezes) removes these outages without creating another.'
             : 'No move inside the allowed maintenance windows (and outside freezes) restores this redundancy without creating an outage.'}</Text> : null}
-          <Text>Changes that have already started, start within 30 minutes, or that you cannot see or edit are never moved.</Text>
+          <Box><Text>Changes that have already started, start within 30 minutes, or that you cannot see or edit are never moved.</Text></Box>
           <PlanNotes plan={plan} />
         </Stack>
       </SectionMessage>
@@ -177,16 +181,18 @@ function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) 
   const rows = plan.moves.map((m) => ({
     key: m.id,
     cells: [
+      { key: 'k', content: <Checkbox label={m.key} isChecked={moveIds.includes(m.id)} isDisabled={applying} onChange={() => toggle(m.id)} /> },
       { key: 'why', content: <Purpose m={m} /> },
-      { key: 'k', content: <Rich><Item c={m} /></Rich> },
-      { key: 's', content: <Stack space="space.025"><Text>{m.summary}</Text>{m.reason ? <Box><Small>{m.reason}</Small></Box> : null}</Stack> },
+      { key: 's', content: <Stack space="space.025"><Link href={`/browse/${m.key}`}>{m.summary}</Link>{m.reason ? <Box><Small>{m.reason}</Small></Box> : null}</Stack> },
       { key: 'f', content: <Text as="strike" color="color.text.subtle">{m.fromLabel}</Text> },
       { key: 't', content: <Text weight="bold">{m.toLabel}</Text> },
       { key: 'w', content: <Text>{m.window}</Text> },
     ],
   }));
   const n = plan.moves.length;
-  const head = [['Purpose', 14], ['Change', 8], ['Summary', 26], ['From', 18], ['To', 18], ['Window', 16]].map(([h, w]) => ({ key: h, content: h, width: w }));
+  const selected = moveIds.length;
+  const writesJira = plan.moves.some((m) => moveIds.includes(m.id) && m.writesJira);
+  const head = [['Move', 12], ['Purpose', 14], ['Summary', 24], ['From', 18], ['To', 18], ['Window', 14]].map(([h, w]) => ({ key: h, content: h, width: w }));
   return (
     <Box xcss={CARD.plain}>
       <Stack space="space.200">
@@ -194,21 +200,23 @@ function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) 
           <Icon glyph="calendar" color="color.icon.brand" label="" />
           <Heading size="small">{`Proposed re-slot: ${plural(n, 'move')}`}</Heading>
         </Inline>
+        {selected !== n ? <Box><Text>These estimates cover the full plan. Last Path will recalculate the outcome for the moves you apply.</Text></Box> : null}
         <Inline space="space.300" alignBlock="center" shouldWrap>
           <Delta label="Outages" from={plan.before.collisions} to={plan.after.collisions} good={plan.after.collisions < plan.before.collisions} />
           <Delta label="At risk" from={money(plan.before.costAtRisk)} to={money(plan.after.costAtRisk)} good={plan.after.costAtRisk < plan.before.costAtRisk} />
           <Delta label="No redundancy left" from={plan.before.exposures} to={plan.after.exposures} good={plan.after.exposures < plan.before.exposures} />
         </Inline>
-        <Small>{`Every move stays inside a maintenance window and outside freezes. Times ${plan.zone}.`}</Small>
-        {boardExposures !== undefined && plan.before.exposures !== boardExposures ? <Small>{`The plan counts a period with no spare that leads straight into an outage as part of that outage, so it starts from ${plan.before.exposures} where the board shows ${boardExposures}.`}</Small> : null}
+        <Box><Small>{`Moves stay inside maintenance windows and outside freezes. Times ${plan.zone}. To keep a change in place, add the Jira label last-path-pinned and plan again.`}</Small></Box>
+        {boardExposures !== undefined && plan.before.exposures !== boardExposures ? <Box><Small>{`The plan counts a period with no spare that leads straight into an outage as part of that outage, so it starts from ${plan.before.exposures} where the board shows ${boardExposures}.`}</Small></Box> : null}
         <PlanNotes plan={plan} />
         <DynamicTable head={{ cells: head }} rows={rows} />
+        <Box><Text>Apply when the owners of these changes agree. Moving an approved change in Jira does not re-run its approval.</Text></Box>
         <Inline space="space.100" alignBlock="center" shouldWrap>
-          <LoadingButton appearance="primary" isLoading={applying} onClick={onApply}>Apply all moves</LoadingButton>
+          <LoadingButton appearance="primary" isLoading={applying} isDisabled={!selected || applying} onClick={() => onApply(moveIds)}>{`Apply ${plural(selected, 'move')}`}</LoadingButton>
           <Button appearance="subtle" isDisabled={applying} onClick={onDiscard}>Discard</Button>
-          {applying ? <Small>{`Moving ${plural(n, 'change')} and adding a comment to each…`}</Small> : null}
+          {applying ? <Small>{`Moving ${plural(selected, 'change')} and adding a comment to each…`}</Small> : null}
         </Inline>
-        <Small>{`${plan.writesJira ? 'Applying writes the new planned start and end into each Jira work item' : 'Applying updates each planned window in Last Path'} and adds a comment with the reason to each moved work item (an internal note in Jira Service Management projects). Only you can apply this plan, once, within an hour, and only if the schedule has not changed since.`}</Small>
+        <Box><Small>{`${writesJira ? 'Jira-sourced moves update planned dates in Jira. ' : ''}Each moved work item gets a comment with the reason (an internal note in Jira Service Management). Only you can apply this plan, once, within an hour, if the schedule is unchanged. Plan again for any remaining moves.`}</Small></Box>
       </Stack>
     </Box>
   );
@@ -459,11 +467,11 @@ const App = () => {
     try { setPlan(await call('propose')); } catch (e) { setError(e.message); }
     setBusy(false); setProposing(false);
   };
-  const apply = async () => {
-    if (busy) return;
+  const apply = async (moveIds) => {
+    if (busy || !moveIds.length) return;
     setBusy(true); setError(null);
     try {
-      const r = await call('apply', { planId: plan.id });
+      const r = await call('apply', { planId: plan.id, moveIds });
       const text = moveNotice(r, data.source && data.source.fields);
       setPlan(null);
       const fresh = await load();
@@ -542,7 +550,7 @@ const App = () => {
       cells: [
         { key: `k-${c.id}`, content: <Rich><Item c={c} /></Rich> },
         { key: `s-${c.id}`, content: <Text>{c.summary}</Text> },
-        { key: Number(c.start) || 0, content: <Text>{c.when}</Text> },
+        { key: Number(c.start) || 0, content: <Text>{c.pinned ? `${c.when} · Pinned` : c.when}</Text> },
         { key: `c-${c.id}`, content: <Rich>{`${c.cis.join(', ')}${more(c.cisOmitted)}`}{c.unknownCis && c.unknownCis.length ? <Text size="small" color="color.text.warning">{` · not in the map: ${c.unknownCis.join(', ')}${more(c.unknownCisOmitted)}`}</Text> : null}</Rich> },
         { key: RANK[c.status] === undefined ? 9 : RANK[c.status], content: <Lozenge appearance={v.appearance}>{v.text}</Lozenge> },
         { key: `p-${c.id}`, content: <Text>{`${c.partners.join(', ')}${more(c.partnersOmitted)}`}</Text> },
@@ -575,7 +583,7 @@ const App = () => {
         <Inline space="space.200" shouldWrap>
           <Stat tone="calendar" value={t.naive} label="calendar overlap warnings" />
           <Stat tone="red" value={t.collisions} label={t.collisions === 1 ? 'predicted outage' : 'predicted outages'} />
-          <Stat tone="red" value={money(t.costAtRisk)} label="downtime cost at risk" />
+          <Stat tone="red" value={money(t.costAtRisk)} label="estimated cost at risk" />
           <Stat tone="amber" value={t.exposures} label={t.exposures === 1 ? 'case with no redundancy left' : 'cases with no redundancy left'} />
           <Stat tone="planned" value={t.alone} label={t.alone === 1 ? 'planned outage' : 'planned outages'} />
           <Stat tone="green" value={t.safe} label="safe changes" />
@@ -612,7 +620,7 @@ const App = () => {
           <Text>{`${plural(t.changes, 'upcoming change')} compared with every service's redundancy.${covered ? ` ${covered === 1 ? 'One combination would' : `${covered} combinations would`} also take a service down during a planned outage (shown in the windows below).` : ''}${t.exposures ? ` ${t.exposures === 1 ? 'One combination still leaves' : `${t.exposures} combinations still leave`} a service with no spare (amber below).` : ''}${partial ? ` ${plural(partial, 'change')} also ${partial === 1 ? 'takes' : 'take'} down items outside the service map; those items are not checked.` : ''}`}</Text>
         </SectionMessage>
       ) : null}
-      {plan ? <Plan plan={plan} onApply={apply} onDiscard={() => setPlan(null)} onReplan={propose} applying={busy} boardExposures={t.exposures} /> : null}
+      {plan ? <Plan key={plan.id} plan={plan} onApply={apply} onDiscard={() => setPlan(null)} onReplan={propose} applying={busy} boardExposures={t.exposures} /> : null}
 
       {/* Each window: the picture first, then the findings. */}
       {data.windows.map((w) => <WindowSection key={w.id} w={w} names={names} moved={moved} rovo={rovo} />)}

@@ -89,6 +89,7 @@ export function moveNotice(result, fields) {
   const deferred = failed.filter((a) => a.deferred).map(named);
   const updated = applied.filter((a) => a.jiraUpdated).length;
   return [
+    result.outcome,
     applied.length && `Moved ${applied.map((a) => `${named(a)} to ${a.toLabel}`).join(', ')} (${zone}).`,
     updated && `Updated ${fields?.start || 'start'} and ${fields?.end || 'end'} in Jira for ${plural(updated, 'work item')}.`,
     ...failed.filter((a) => !a.deferred).map((a) => `${named(a)} was ${a.unconfirmed ? 'not confirmed' : 'not applied'}. ${a.reason}`),

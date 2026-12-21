@@ -18,7 +18,9 @@ Path names the servers and storage that go down together, and proposes a short s
 
 ## Why a calendar is not enough
 
-This failure is not rare, and it is expensive when it happens:
+Public post-mortems show the same shape again and again: redundancy removed in two places at once. In none of these
+was the second loss a second scheduled change (it was a mistake, a fault or a bug), but the first was planned work, and
+planned work that leaves a service on its last path is exactly what a CAB can see in advance:
 - **AWS, April 2011.** During a planned network upgrade, traffic was shifted to the wrong network, which
   "disconnected both the primary and secondary network simultaneously". About 13 % of the storage volumes in the zone
   got stuck, 0.07 % could not be restored, and customers in the zone received a 10-day credit
@@ -48,7 +50,8 @@ What the benchmark proves is the exactness below. The calendar here is this refe
 1. **Service map with redundancy.** Each business service is a reliability block diagram: series dependencies plus
    redundancy groups such as "1 of 2 database paths" or "2 of 4 web servers". Groups can nest: a database path is the
    database server plus its storage array.
-2. **Exact time sweep.** The engine walks the change schedule, adding a rollback buffer after each change (time kept
+2. **Exact time sweep.** A change takes its items fully down for its whole planned window plus its rollback time (a
+   rolling patch done one server at a time is best entered as one change per server). The engine walks the schedule, adding a rollback buffer after each change (time kept
    free in case the change has to be undone: 30 minutes unless the site or the change sets another).
    In every time slice it evaluates each service's structure against the set of items that are down. The verdict is
    exact: no sampling, and any number of changes can combine into a finding. (Which changes take part is listed
@@ -86,16 +89,18 @@ engine.
 
 | Check | Result |
 |---|---|
-| Verdict per service-minute (outage, no redundancy left, planned outage, fine) agrees with brute force | **10,196,700 of 10,196,700** (0 disagreements) |
+| Verdict per service-minute (outage, no redundancy left, planned outage, fine) agrees with brute force | **10,196,700 of 10,196,700** (0 disagreements), of which 555,705 carry a risk |
 | Every listed cause, for each service, re-checked against the brute force | 10,221 checked, 0 invalid |
-| Greedy re-slot vs an exhaustive search limited to 2 moves | clears 228 of the 233 cases that search can clear (97.9 %); same number of moves in 125 of 228 |
+| Greedy re-slot vs an exhaustive search limited to 2 moves | clears 228 of the 233 cases that search can clear (97.9 %); 240 of all 300 cases; same number of moves in 125 of 228 |
 | Analysis time, 250 changes (95 % of runs, local) | under 0.1 s |
 
 Version 3 raised the limit to 1,000 tracked changes. `scripts/measure-v3.mjs` measures it locally with the same fake Jira
 as the tests: with 1,000 changes the board answered in 0.2 s (95 % of calls) and a re-slot took about 6.3 s (median),
 inside its 15-second budget. Real Jira and Forge add network time that this does not include.
 
-What the benchmark does not cover: costs, diagrams, the screens, and re-slots with freezes or started changes. The
+This is a consistency check: an independent brute force written from the same rules agrees with the engine minute by
+minute. It shows the engine computes the model exactly; it does not show that a real map is right, which is why the
+board lists the facts to verify. What the benchmark does not cover: costs, diagrams, the screens, and re-slots with freezes or started changes. The
 backend rules (permissions, visibility, plans, demo, import) have their own checks against a fake Jira in
 `test/backend/`.
 
@@ -104,6 +109,10 @@ run, from an earlier internal commit, is kept in `bench/RESULTS_d1bbf69_before_f
 in the tests. The file hashes in `bench/results.json` tie the current results to the current engine files.
 
 ## Three patterns from real post-mortems
+
+In each incident below the second loss was a mistake, a fault or a bug, which no schedule shows. The replays show the
+scheduled form of each pattern: planned work that leaves a service with no redundancy (amber), and the outage when a
+second planned change lands on the last path.
 
 Each replay is a simplified pattern inspired by a public post-mortem, not the company's system; schedules are
 illustrative. `node --test test/realworld.test.mjs` runs the engine on each imported map. In each, a plain overlap
@@ -171,31 +180,34 @@ comment on work items in one project.
 6. Click **Create CAB pack** on the board, then open the work item from the **CAB pack created** message. It is the
    CAB's agenda: outages to resolve, cases with no spare left, planned outages and facts to verify, linked to the
    changes (up to 30 links, if you may link work items; long tables are shortened).
-7. In **Last Path setup > Redundancy groups**, set **Domain controllers** from 1 of 3 to 2 of 3. Back on the board
-   (click **Refresh**), the amber pair on Saturday has become an outage: 4 outages. **Set it back to 1 of 3 now**: step 9
-   expects 3 outages.
-8. If your site has Rovo, click **Prepare the CAB with Rovo** on the board. Then ask "Can we patch san-b on Saturday at
+7. If your site has Rovo, click **Prepare the CAB with Rovo** on the board. Then ask "Can we patch san-b on Saturday at
    01:30 for an hour?". Expected, four points: the work fits the Saturday window; together with the SAN-A firmware
    change it takes Online store, Payments API and Warehouse scanning down; Payroll is already down then because of
    two other changes, and this work adds to that outage; on its own it takes Reporting down, a planned outage. You can
    also ask "What if the pay-db-2 patch runs on Saturday at 03:00?". These questions save nothing; the agent moves
    changes only after you confirm. Rovo lists an app's agent only after the app is installed; if you turned Rovo on
    after installing Last Path and CAB Prep is missing, reinstall the app.
-9. Last, on the board, click **Plan re-slot**, review the moves, and click **Apply all moves**. The board goes from 3
+8. On the board, click **Plan re-slot**, review the moves (untick any the owners have not agreed to), and click
+   **Apply 5 moves**. The board goes from 3
    outages to 0; each moved work item shows its new window in the sidebar and a comment explaining why (if you may add
    comments). When the demo reads its changes from Jira, applying also writes the new **Planned start** and **Planned
    end** into each moved work item. **Reset demo to its starting state** in setup restores the map and the demo times. Comments, links and
    CAB packs created during the test stay in Jira.
+9. After the reset, in **Last Path setup > Redundancy groups**, set **Domain controllers** from 1 of 3 to 2 of 3. Back on
+   the board (click **Refresh**), the amber pair on Saturday has become an outage: 4 outages. This is how the facts to
+   verify work: one recorded number changes the verdicts. Set it back to 1 of 3.
 
-Everything except step 8 works without Rovo.
+Everything except step 7 works without Rovo.
 
 ## Use it with your own changes (three steps)
 
 Setup (**Settings (gear) > Marketplace apps > Last Path setup**) walks you through three steps and shows which are done.
 
 1. **Service map.** In **Your own service map**, paste a CSV with the columns `type,id,name,extra` (rows `service`,
-   `ci`, `group`, `member` and `depends`) or a JSON export of the same model. Most teams can export this from a CMDB,
-   Assets, a monitoring tool or a spreadsheet. **Preview** shows what was read, the errors, the groups whose redundancy
+   `ci`, `group`, `member` and `depends`) or a JSON export of the same model. The pieces usually exist in a CMDB, Assets, a
+   monitoring tool or a spreadsheet; the redundancy (k of n) is usually written by the team. Starting with the five most
+   critical services takes about an hour, and **Map health** (single points of failure, blast radius) is useful the
+   same day, before any change is checked. **Preview** shows what was read, the errors, the groups whose redundancy
    (k) it had to assume, and redundancy the map does not record (such as `app-1` and `app-2` that look like a pair).
    Nothing changes until you click **Replace the service map**. See `samples/` for a tiny map and the full demo map.
 2. **Changes from Jira.** Write the JQL for your change work items (for example
@@ -203,9 +215,11 @@ Setup (**Settings (gear) > Marketplace apps > Last Path setup**) walks you throu
    field that names the items a change takes down (a text field such as **Affected hardware**, labels with a prefix
    such as `ci:san-a`, components, or a select list). Last Path suggests the usual Jira Service Management fields.
    **Preview** shows the first matches as Last Path will read them, including names that are not in the service map.
-   **Connect and sync** puts them on the schedule. Last Path keeps them in sync when the board opens, leaves out
-   declined and cancelled changes, and writes re-slotted times back into the same fields. A work item outside the
+   **Connect and sync** puts them on the schedule. Last Path keeps them in sync every hour and whenever the board, the
+   agent or an MCP tool reads them, leaves out declined and cancelled changes, and writes re-slotted times back into the same fields. A work item outside the
    search can still be added by hand from its sidebar.
+   A change that must not move (vendor work, a fixed sequence) gets the label `last-path-pinned`: the re-slot never
+   moves it, and its sidebar says so.
 3. **Maintenance windows and freezes.** Set the weekly windows when changes may run (a window may cross midnight)
    and the dated freezes when nothing may change. Verdicts and re-slots use them. **Rollback time** sets the minutes
    kept free after each change; one change can set its own from its sidebar.
@@ -221,7 +235,8 @@ The `rovo:mcp` module exposes four tools that change nothing: `list-collisions`,
 3. The client lists the four tools (outside production their names carry the environment, for example
    `check-window_development`).
 
-We ran this live on 21-Dec-2026 with `scripts/mcp-live-test.mjs` (needs Node.js 20 or later and a clone of this
+We ran this live on 21-Dec-2026 (the saved answers are in `docs/mcp-live-run-2026-12-21.json`) with
+`scripts/mcp-live-test.mjs` (needs Node.js 20 or later and a clone of this
 repository: `node scripts/mcp-live-test.mjs <output folder>`),
 a small client with OAuth 2.1, PKCE and streamable HTTP. All four tools answered. `skills/last-path-cab/SKILL.md`
 teaches an MCP agent how to use them to prepare a CAB.
