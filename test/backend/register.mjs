@@ -1,3 +1,5 @@
-import { register } from 'node:module';
+import * as modules from 'node:module';
+import { resolve } from './hooks.mjs';
 
-register('./hooks.mjs', import.meta.url);
+if (modules.registerHooks) modules.registerHooks({ resolve });
+else modules.register('./hooks.mjs', import.meta.url); // Node 20

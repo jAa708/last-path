@@ -6,6 +6,8 @@ import ForgeReconciler, {
 import { showFlag } from '@forge/bridge';
 import { call, appLinks, goTo, money, plural, MODULES } from './api';
 import { Failure, Loading, Rich } from './parts';
+import { BufferSetting, ChangeSource, Steps, WindowsEditor } from './connect';
+import { reloadEditors } from './forms';
 
 const card = xcss({ padding: 'space.200', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
 const hero = xcss({
@@ -148,6 +150,7 @@ function MapHealth({ health }) {
 
 const App = () => {
   const [setup, setSetup] = useState(null);
+  const [generation, setGeneration] = useState(0);
   const [projects, setProjects] = useState({ status: 'idle', list: [] });
   const [project, setProject] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -170,17 +173,28 @@ const App = () => {
     try { setProjects({ status: 'ok', list: await call('projects') }); } catch (e) { setProjects({ status: 'failed', list: [], error: e.message }); }
   };
   // A late answer from an older load never replaces a newer setup view.
-  const load = async () => {
+  const load = async (keepDrafts = false) => {
     const n = ++request.current;
     try {
-      const s = await call('setup');
+      let s = await call('setup');
+      if (s.settings.demoWaiting && n === request.current) {
+        try {
+          await call('demoMaintenance');
+          s = await call('setup');
+        } catch (e) { /* Reset and Remove must remain available. */ }
+      }
       if (n !== request.current) return;
-      setSetup(s); setLoadError(null);
+      setSetup(s);
+      if (reloadEditors(setup && setup.settings, s.settings, keepDrafts)) setGeneration(n);
+      setLoadError(null);
       loadHealth();
       if (!s.settings.seeded && !s.settings.removal) loadProjects();
     } catch (e) { if (n === request.current) setLoadError(e.message); }
   };
   useEffect(() => { load(); appLinks().then(setLinks); }, []);
+  // Card saves refresh the summary only. A full reload (including demo
+  // load, reset and removal) still reloads all three editors together.
+  const refreshSummary = () => load(true);
 
   const run = async (key, where, fn, reloadOnError) => {
     if (busy || importing) return;
@@ -209,7 +223,7 @@ const App = () => {
   const reset = () => run('reset', 'demo', async () => {
     setConfirmReset(false);
     const r = await call('reset', { confirmDrops: (setup && setup.settings.resetDrops) || 0 });
-    setSetup(r);
+    await load();
     setMsg({ where: 'demo', tone: r.warning ? 'warning' : 'success', text: `Demo reset: original service map, redundancy and planned times.${r.untracked ? ` ${plural(r.untracked, 'change')} you added ${r.untracked === 1 ? 'was' : 'were'} taken off the schedule (their work items are untouched).` : ''}${r.missingDemo ? ` ${plural(r.missingDemo, 'demo work item')} no longer ${r.missingDemo === 1 ? 'has' : 'have'} a stored reference and ${r.missingDemo === 1 ? 'was' : 'were'} left out.` : ''}${r.warning ? ` ${r.warning}` : ''} Comments, links and CAB packs from earlier tries stay in Jira.` });
     loadHealth();
   }, true);
@@ -234,10 +248,11 @@ const App = () => {
   const untrackMissing = () => run('untrack', 'maint', async () => {
     const r = await call('untrackMissing');
     setMsg({ where: 'maint', text: r.untracked ? `${plural(r.untracked, 'change')} that Last Path could not read ${r.untracked === 1 ? 'was' : 'were'} taken off the schedule. This does not mean Jira deleted ${r.untracked === 1 ? 'it' : 'them'}.` : 'Every tracked work item can still be read; nothing was untracked.' });
-    await load();
+    await refreshSummary();
   });
   const setK = (group, k) => run(`k:${group.id}`, 'groups', async () => {
-    setSetup(await call('setGroupK', { groupId: group.id, k }));
+    await call('setGroupK', { groupId: group.id, k });
+    await refreshSummary();
     const text = `${group.name} now needs ${k} of ${group.n}. Every verdict on the change board is recomputed.`;
     setMsg({ where: 'groups', text });
     try { showFlag({ id: `k-${group.id}-${k}`, title: 'Redundancy updated', description: text, type: 'success', isAutoDismiss: true }); } catch (e) { /* the message below the table stays */ }
@@ -274,21 +289,17 @@ const App = () => {
   const svcRows = setup.services.map((x) => ({ key: x.id, cells: [
     { key: 'n', content: <Text>{x.name}</Text> }, { key: 'u', content: <Text>{x.users.toLocaleString('en-US')}</Text> }, { key: 'c', content: <Text>{money(x.costPerHour)}</Text> },
   ] }));
-  const windowRows = (setup.windows || []).map((w, i) => ({ key: `${w.name}-${i}`, cells: [
-    { key: 'n', content: <Text>{w.name}</Text> },
-    { key: 't', content: w.type === 'freeze' ? <Lozenge appearance="removed">Freeze</Lozenge> : <Lozenge appearance="success">Maintenance</Lozenge> },
-    { key: 'w', content: <Text>{w.when}</Text> },
-  ] }));
 
   return (
     <Stack space="space.300">
       {staleBanner}
-      <Box xcss={prose}><Text size="large">Last Path needs two things: each business service&apos;s dependency map with its redundancy, and the planned window of each change. Load the demo to see it work in a minute.</Text></Box>
+      <Box xcss={prose}><Text size="large">Last Path needs two things: how each business service is built, with its redundancy, and your changes from Jira. Try the demo first. Remove it when you are ready to use your own changes.</Text></Box>
       <Box xcss={hero}>
         {resetting ? (
           <Stack space="space.150">
             <Inline space="space.100" alignBlock="center"><Lozenge appearance="moved">Reset in progress</Lozenge><Text>The demo reset was interrupted.</Text></Inline>
             <Inline><LoadingButton appearance="primary" isLoading={busy === 'reset'} isDisabled={!!busy} onClick={reset}>Continue reset</LoadingButton></Inline>
+            <Inline><Button isDisabled={!!busy} onClick={() => remove(false)}>Remove demo and keep the work items</Button></Inline>
             {msgAt('demo')}
             {errAt('demo')}
           </Stack>
@@ -364,7 +375,7 @@ const App = () => {
             ) : null}
             {setup.services.length && !pending ? (
               <Stack space="space.050">
-                <Checkbox label="This site already has a service map. Replace it with the demo map." isChecked={confirmReplace} onChange={() => setConfirmReplace(!confirmReplace)} />
+                <Checkbox label="Use the demo map until I remove the demo." isChecked={confirmReplace} onChange={() => setConfirmReplace(!confirmReplace)} />
                 <Small>Changes already tracked stay tracked; 25 demo changes are added; items they take down that are not in the demo map become “Not checked”.</Small>
               </Stack>
             ) : null}
@@ -381,7 +392,7 @@ const App = () => {
               <Text>{`${plural(setup.changeCount, 'tracked change')} · project ${s.projectKey} · ${plural(setup.ciCount, 'configuration item')} · times shown in ${tzLabel}`}</Text>
             </Inline>
             <List type="ordered">
-              <ListItem>Open the change board: calendar warnings on one side, the real outages on the other.</ListItem>
+              <ListItem>Open the change board: calendar warnings on one side, the outages your service map predicts on the other.</ListItem>
               <ListItem>Open any demo work item: its Outage check section in the right sidebar shows the verdict.</ListItem>
               {hasDomainHint ? <ListItem>Below, try Domain controllers from 1 of 3 to 2 of 3, then set it back.</ListItem> : null}
             </List>
@@ -404,7 +415,10 @@ const App = () => {
             {confirmRemove ? (
               <SectionMessage appearance="warning" title="Remove the demo">
                 <Stack space="space.100">
-                  <Text>{`Take every change off the Last Path schedule and clear the service map. You can also permanently delete the 25 demo work items in ${s.projectKey}; deleted work items cannot be restored.`}</Text>
+                  <Text>{s.canRestoreTeam
+                    ? 'Restore the team map, search, windows and rollback time. Changes added during the demo leave the schedule.'
+                    : 'There is no saved team setup to restore. Removing this demo takes all changes off the schedule and removes the demo map.'}</Text>
+                  <Box><Text>{`You can also permanently delete the demo work items in ${s.projectKey}.`}</Text></Box>
                   <Inline space="space.100" shouldWrap>
                     <LoadingButton isLoading={busy === 'remove'} isDisabled={!!busy && busy !== 'remove'} onClick={() => remove(false)}>Remove from Last Path only</LoadingButton>
                     <LoadingButton appearance="danger" isLoading={busy === 'delete'} isDisabled={!!busy && busy !== 'delete'} onClick={() => remove(true)}>Remove and delete demo work items</LoadingButton>
@@ -419,6 +433,9 @@ const App = () => {
         )}
       </Box>
       {!s.seeded && !removal ? msgAt('demo') : null}
+      {s.demoWaiting && !s.demoWarning ? <SectionMessage appearance="warning"><Text>The new demo week is pending. Reset the demo to try again.</Text></SectionMessage> : null}
+      {s.demoWarning ? <SectionMessage appearance="warning"><Text>{s.demoWarning}</Text></SectionMessage> : null}
+      <Steps hasMap={setup.ciCount > 0} demo={s.seeded} source={s.source} rules={s.windowRules} tz={tzLabel} />
 
       {setup.groups.length ? (
         <Stack space="space.100">
@@ -444,10 +461,12 @@ const App = () => {
         </Stack>
       ) : null}
       <MapImport onReplaced={load} demoMap={isDemoMap} locked={!!busy || !!removal || resetting} onBusy={setImporting} />
-      {windowRows.length || setup.changeCount ? (
+      <ChangeSource key={`source-${generation}`} demo={s.seeded} tz={s.tz} locked={!!busy || importing || !!removal || resetting} onChanged={refreshSummary} />
+      <WindowsEditor key={`windows-${generation}`} tz={s.tz} demo={s.seeded} locked={!!busy || importing || !!removal || resetting} onSaved={refreshSummary} />
+      <BufferSetting key={`buffer-${generation}`} value={s.bufferMin} locked={!!busy || importing || !!removal || resetting} onSaved={refreshSummary} />
+      {setup.changeCount ? (
         <Stack space="space.150">
-          <Heading size="medium">Maintenance</Heading>
-          {windowRows.length ? <DynamicTable head={{ cells: [{ key: 'n', content: 'Window', width: 30 }, { key: 't', content: 'Type', width: 16 }, { key: 'w', content: 'When' }] }} rows={windowRows} /> : null}
+          <Heading size="small">Housekeeping</Heading>
           {setup.changeCount ? (
             <Inline space="space.100" alignBlock="center" shouldWrap>
               <Text>If work items were deleted in Jira, their changes stay in the schedule until you untrack them.</Text>

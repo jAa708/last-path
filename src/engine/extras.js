@@ -180,7 +180,7 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budge
     for (const c of changes || []) {
       checkBudget();
       if (!c || !Array.isArray(c.cis) || !Number.isFinite(c.start) || !Number.isFinite(c.end) || c.end <= c.start) continue;
-      if (now != null && c.end + (bufferMin || 0) * MINUTE <= now) continue;
+      if (now != null && E.changeEnd(c, bufferMin) <= now) continue;
       for (const ci of c.cis) touched.add(ci);
     }
     if (!touched.size) return { facts, truncated };
@@ -218,6 +218,16 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budge
           costAtRisk: res.totals.downtimeCost - base.totals.downtimeCost,
         };
         const fact = { groupId: g.id, groupName: g.name || g.id, k, n, variantK, direction, delta, services: changed.map(name) };
+        // Only count new solo causes. A pre-existing planned outage can hide a new joint cause
+        // without adding a minute of downtime. Keep both effects separate and issue keys private.
+        const newSolo = (s) => [...(res.roles.get(s.id) || [])].some(([key, role]) =>
+          (role & 2) && !(base.roles.get(s.id)?.get(key) & 2));
+        fact.effect = {
+          extraOutages: delta.outages, services: fact.services, extraCost: delta.costAtRisk,
+          changedVerdicts: flips.length, aloneServices: changed.filter(newSolo).map(name),
+          spareShift: changed.filter(exposureChanged).map(name),
+          plannedDowntimeServices: changed.filter(coveredChanged).map(name),
+        };
         fact.sentence = factSentence(fact, changed.filter(outageChanged).map(name), changed.filter(exposureChanged).map(name),
           changeInAlone, changed.filter(coveredChanged).map(name), flips.length);
         facts.push(fact);
@@ -846,17 +856,16 @@ function timeline({ window: win, changes = [], events = [], bufferMin = 30, free
   const span = win.end - win.start;
   const r = (x) => Math.round(x * 10) / 10;
   const pos = (t) => r(Math.min(100, Math.max(0, ((t - win.start) / span) * 100)));
-  const buf = (bufferMin || 0) * MINUTE;
   const timed = (x) => x && Number.isFinite(x.start) && Number.isFinite(x.end) && x.end >= x.start;
   const overlaps = (a, b) => a < win.end && b > win.start;
 
   out.rows = (changes || [])
-    .filter((c) => timed(c) && overlaps(c.start, c.end + buf))
+    .filter((c) => timed(c) && overlaps(c.start, E.changeEnd(c, bufferMin)))
     .sort((a, b) => a.start - b.start || String(a.key).localeCompare(String(b.key)))
     .map((c) => {
       const left = pos(c.start);
       const end = pos(c.end);
-      return { key: c.key, leftPct: left, widthPct: r(end - left), bufferPct: r(pos(c.end + buf) - end), status: c.status == null ? null : c.status };
+      return { key: c.key, leftPct: left, widthPct: r(end - left), bufferPct: r(pos(E.changeEnd(c, bufferMin)) - end), status: c.status == null ? null : c.status };
     });
 
   // An event's outer bounds may contain gaps. Clip each real interval and merge on the time axis, before rounding
@@ -910,11 +919,11 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null 
     || !Number.isFinite(candidate.end) || candidate.end <= candidate.start) {
     return { ...result, aloneSafe: false, error: 'The what-if change needs at least one CI and an end after its start.' };
   }
-  if (now != null && candidate.end + bufferMin * MINUTE <= now) {
+  if (now != null && E.changeEnd(candidate, bufferMin) <= now) {
     return { ...result, aloneSafe: false, error: 'That work and its rollback buffer have already ended. Choose a later time.' };
   }
   const key = candidate.key || 'WHAT-IF';
-  const cand = { key, summary: candidate.summary || 'What-if change', cis: [...candidate.cis], start: candidate.start, end: candidate.end };
+  const cand = { key, summary: candidate.summary || 'What-if change', cis: [...candidate.cis], start: candidate.start, end: candidate.end, bufferMin: candidate.bufferMin };
   const others = (changes || []).filter((c) => c && c.key !== key);
   const list = [...others, cand];
   const services = E.compileServices(topology);

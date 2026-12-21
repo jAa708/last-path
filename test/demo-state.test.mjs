@@ -285,18 +285,18 @@ describe('durable demo operations and schedule revisions', () => {
     assert.equal(J.log.filter((r) => r.method === 'DELETE').length, 0);
   });
 
-  test('X46 preflight rejects excess work before creating anything and retains exactly 225 existing rows at capacity', async () => {
+  test('X46 preflight rejects excess work before creating anything and retains exactly 975 existing rows at capacity', async () => {
     let last;
-    for (let n = 1; n <= 226; n++) {
+    for (let n = 1; n <= 976; n++) {
       last = J.createIssue('OPS', 'Keep me').id;
       KV.set(`chg:${last}`, row(last, now + DAY));
     }
     const load = () => state.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
-    await assert.rejects(load, /keeps 226 existing changes and adds 25.*250/);
+    await assert.rejects(load, /keeps 976 existing changes and adds 25.*1000/);
     assert.equal(bulkCalls(), 0);
     KV.delete(`chg:${last}`);
-    assert.equal((await load()).retained, 225);
-    assert.equal((await store.listChanges()).length, 250);
+    assert.equal((await load()).retained, 975);
+    assert.equal((await store.listChanges()).length, 1000);
   });
 
   test('X2 and X33 exactly one contender can reclaim a writer that expired before KVS removed the key', async () => {
@@ -395,20 +395,20 @@ describe('durable demo operations and schedule revisions', () => {
     let blockCommit = true;
     t.mock.method(kvs, 'transact', () => {
       const tx = transaction();
-      if (blockCommit && KV.get('settings').resetting) tx.execute = async () => { throw new Error('publication failed'); };
+      if (blockCommit) tx.execute = async () => { throw new Error('publication failed'); };
       return tx;
     });
     await assert.rejects(state.resetDemo({ confirmDrops: 30 }), /publication failed/);
     for (const id of extras) assert.ok(KV.has('chg:' + id));
     const status = await svc.setup();
-    assert.deepEqual([status.changeCount, status.settings.seeded, status.settings.resetting], [55, false, true]);
+    assert.deepEqual([status.changeCount, status.settings.seeded, status.settings.resetting], [55, true, false]);
     assert.equal(status.settings.resetDrops, 30);
     await assert.rejects(state.resetDemo(), /30 added changes/);
-    await assert.rejects(store.listChanges(), /updating/);
-    await assert.rejects(store.getChange(extras[0]), /updating/);
-    await assert.rejects(state.removeDemo({ deleteIssues: true }), /updating/);
+    assert.equal((await store.listChanges()).length, 55);
+    assert.ok(await store.getChange(extras[0]));
+    assert.equal((await svc.board()).changes.length, 55);
     blockCommit = false;
-    J.bulkFails = true; // Recovery must use the already checked target.
+    // A retry checks live Jira again, with no interrupted reset marker.
     t.mock.method(console, 'warn', () => {});
     const fault = t.mock.method(kvs, 'batchDelete', () => { throw new Error('cleanup offline'); });
     const result = await state.resetDemo({ confirmDrops: status.settings.resetDrops });

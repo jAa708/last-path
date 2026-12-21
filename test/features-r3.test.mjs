@@ -324,14 +324,14 @@ test('X8 X22 X53 U26 D24 — scope, date, concise names, ADF panel and independe
   assert.match(pack.summary, /^CAB pack · Jan 9, 2027 – Jan 9, 2027 \(prepared /);
   assert.equal(pack.description.content[0].type, 'panel');
   const content = adfText(pack.description);
-  assert.match(content, /shows 1 overlap warning .*finds 1 real outage /);
+  assert.match(content, /shows 1 overlap warning .*finds 1 predicted outage /);
   assert.match(content, /OPS-1 Maintenance on a/);
   assert.match(content, /partial: more groups may matter/);
   assert.doesNotMatch(content, /\(s\)/);
   KV.get('windows').push({ id: 'w-sun', name: 'Sunday night window', start: sat + 86400_000, end: sat + 2 * 86400_000 });
   const sunday = await cabPack({ accountId: 'reviewer' }, 'Sunday');
   const empty = adfText(issue(sunday.key).description);
-  assert.match(empty, /finds 0 real outages.*No changes are scheduled in this window/);
+  assert.match(empty, /finds 0 predicted outages.*No changes are scheduled in this window/);
   assert.doesNotMatch(empty, /Every change.*safe|OPS-1/);
 });
 
@@ -344,7 +344,7 @@ test('X7 X8 — the second CAB window prices only its overlap with a spanning ou
   ]);
   const result = await cabPack(ctx, 'next');
   const text = adfText(issue(result.key).description);
-  assert.match(text, /finds 1 real outage.*\$600 at risk/);
+  assert.match(text, /finds 1 predicted outage.*\$600 at risk/);
   assert.match(text, /Shop \(60 min\).*01:30.*02:30/);
   assert.doesNotMatch(text, /First/);
 });

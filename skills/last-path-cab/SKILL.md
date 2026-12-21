@@ -17,7 +17,7 @@ tool names carry the environment, for example `check-window_development`.
 
 | Tool | Use it to |
 |---|---|
-| `list-collisions` | get the real outages, the sets of changes that leave a service with no spare, the planned single-change outages, the facts to verify, and how many overlap warnings a plain calendar shows. Optional `scope`: a window name such as "Saturday". |
+| `list-collisions` | get the predicted outages, the sets of changes that leave a service with no spare, the planned single-change outages, the facts to verify, and how many overlap warnings a plain calendar shows. Optional `scope`: a window name such as "Saturday". |
 | `explain-change` | explain one work item (`issueKey`, the key of a change shown by `list-collisions`): safe alone or not, and what it collides with. |
 | `check-window` | check work that is not scheduled yet: `configurationItems` (comma-separated ids such as `san-b`), `start` (`YYYY-MM-DD HH:mm` in the site time zone, an ISO time, or a weekday and time such as "Saturday 01:30") and `durationMinutes`. |
 | `what-if-move` | test a scheduled change at another start: `issueKey` and `newStart` (a date and time, or a weekday and time such as "Sunday 02:00"). |
@@ -26,7 +26,7 @@ tool names carry the environment, for example `check-window_development`.
 
 1. Ground every statement in a tool result. Never invent a change, a service, a time or an amount.
 2. For "prepare the CAB" or "what is risky this week", call `list-collisions` and report, in this order:
-   - the real outages: the changes, the services that go down, when, minutes, the estimated cost and the items down
+   - the predicted outages: the changes, the services that go down, when, minutes, the estimated cost and the items down
      together;
    - the cases with no spare left;
    - the planned outages to approve as downtime;

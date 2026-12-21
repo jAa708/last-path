@@ -19,7 +19,7 @@ globalThis.__jira = J;
 J.createIssue = (project, summary, labels = [], description = null) => {
   const id = String(J.nextId++);
   J.counters[project] = (J.counters[project] || 0) + 1;
-  const issue = { id, key: `${project}-${J.counters[project]}`, project, summary, labels, description, props: {}, comments: [], links: [] };
+  const issue = { id, key: `${project}-${J.counters[project]}`, project, summary, labels, description, props: {}, comments: [], links: [], fields: {} };
   J.issues.set(id, issue);
   return issue;
 };
@@ -30,6 +30,31 @@ const canSee = (who, issue) => perms(who, issue.project).has('BROWSE_PROJECTS') 
 
 const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, text: async () => (body == null ? '' : JSON.stringify(body)) });
 const err = (status, msg) => resp(status, { errorMessages: [msg] });
+const issueData = (i, fields) => {
+  const values = { ...i.fields, summary: i.summary, labels: i.labels };
+  return { id: i.id, key: i.key, fields: Object.fromEntries(fields.map((f) => [f, values[f] ?? null])) };
+};
+
+// Deliberately small JQL subset for offline checks. Reject unsupported
+// predicates rather than treating every query as a match.
+function search(who, body) {
+  if (J.searchError) return err(400, J.searchError);
+  let predicate = body.jql.replace(/\s+ORDER BY .*$/i, '').trim();
+  const one = predicate.match(/^id = (\d+) AND \((.*)\)$/s);
+  if (one) predicate = one[2];
+  const conditions = predicate.split(/\s+AND\s+/i).map((s) => s.trim().match(/^(project|labels|issuetype|statusCategory|key|id)\s*(!?=)\s*"?([\w:-]+)"?$/i));
+  if (!conditions.length || conditions.some((m) => !m)) return err(400, 'Invalid JQL');
+  const hits = [...J.issues.values()].filter((i) => (!one || i.id === one[1]) && canSee(who, i) &&
+    conditions.every(([, key, op, value]) => {
+      const actual = i[key] ?? i.fields[key]?.name ?? i.fields[key];
+      return [].concat(actual).includes(value) === (op === '=');
+    }));
+  if (/created DESC/i.test(body.jql)) hits.reverse();
+  const offset = Number(body.nextPageToken || 0);
+  const end = offset + Math.min(J.pageSize || 100, body.maxResults);
+  return resp(200, { issues: hits.slice(offset, end).map((i) => issueData(i, body.fields)),
+    isLast: end >= hits.length, ...(end < hits.length ? { nextPageToken: String(end) } : {}) });
+}
 
 function handle(who, path, options = {}) {
   J.log.push({ who, method: options.method || 'GET', path });
@@ -39,6 +64,9 @@ function handle(who, path, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const body = options.body ? JSON.parse(options.body) : null;
   let m;
+
+  if (p === '/rest/api/3/field') return resp(200, J.fields || [{ id: 'labels', name: 'Labels' }]);
+  if (p === '/rest/api/3/issuetype') return resp(200, J.types || [{ id: '3', name: 'Task' }]);
 
   if (p === '/rest/api/3/mypermissions') {
     const keys = (url.searchParams.get('permissions') || '').split(',');
@@ -66,18 +94,21 @@ function handle(who, path, options = {}) {
     return resp(200, { projectPermissions });
   }
   if (p === '/rest/api/3/project/search') {
-    const values = Object.values(J.projects).filter((pr) => perms(who, pr.key).has('CREATE_ISSUES')).map((pr) => ({ id: pr.id, key: pr.key, name: pr.name, projectTypeKey: pr.projectTypeKey }));
+    const permission = url.searchParams.get('action') === 'browse' ? 'BROWSE_PROJECTS' : 'CREATE_ISSUES';
+    const values = Object.values(J.projects).filter((pr) => perms(who, pr.key).has(permission)).map((pr) => ({ id: pr.id, key: pr.key, name: pr.name, projectTypeKey: pr.projectTypeKey }));
     return resp(200, { values, isLast: true });
   }
   if ((m = p.match(/^\/rest\/api\/3\/issue\/createmeta\/([^/]+)\/issuetypes$/))) {
-    return resp(200, { issueTypes: [{ id: '3', name: 'Task', untranslatedName: 'Task', subtask: false }] });
+    return resp(200, { issueTypes: J.types || [{ id: '3', name: 'Task', untranslatedName: 'Task', subtask: false }] });
   }
   if (/^\/rest\/api\/3\/issue\/createmeta\/[^/]+\/issuetypes\/[^/]+$/.test(p)) {
+    if (J.createFields) return resp(200, { fields: J.createFields, total: J.createFields.length });
     return resp(200, { fields: [{ fieldId: 'summary', required: true }, { fieldId: 'description' }, { fieldId: 'labels' }], total: 3 });
   }
   if (p === '/rest/api/3/issue/bulk' && method === 'POST') {
     const issues = body.issueUpdates.map((u) => {
       const i = J.createIssue(u.fields.project.key, u.fields.summary, u.fields.labels || [], u.fields.description || null);
+      i.fields = { ...u.fields };
       for (const prop of u.properties || []) i.props[prop.key] = prop.value;
       return { id: i.id, key: i.key };
     });
@@ -118,7 +149,7 @@ function handle(who, path, options = {}) {
       const found = [...J.issues.values()].filter((i) => i.project === m[1] && i.labels.includes('last-path-demo') && canSee(who, i));
       return resp(200, { issues: found.map((i) => ({ id: i.id, key: i.key, fields: { summary: i.summary, labels: i.labels }, properties: Object.fromEntries((body.properties || []).map((key) => [key, i.props[key]])) })), isLast: true });
     }
-    return err(400, `fake jira: unsupported JQL ${jql}`);
+    return search(who, body);
   }
   if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)\/comment$/)) && method === 'POST') {
     const issue = find(decodeURIComponent(m[1]));
@@ -135,6 +166,11 @@ function handle(who, path, options = {}) {
     if (!(k in issue.props)) return err(404, 'no property');
     return resp(200, { key: k, value: issue.props[k] });
   }
+  if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)\/editmeta$/))) {
+    const issue = find(m[1]);
+    if (!issue || !canSee(who, issue)) return err(404, 'no issue');
+    return resp(200, { fields: issue.editFields || {} });
+  }
   if ((m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)$/))) {
     const issue = find(decodeURIComponent(m[1]));
     if (!issue || !canSee(who, issue)) return err(404, 'Issue does not exist or you do not have permission to see it.');
@@ -142,7 +178,19 @@ function handle(who, path, options = {}) {
       if (!perms(who, issue.project).has('DELETE_ISSUES')) return err(403, 'You do not have permission to delete issues in this project.');
       J.issues.delete(issue.id); return resp(204, null);
     }
-    return resp(200, { id: issue.id, key: issue.key, fields: { summary: issue.summary, labels: issue.labels } });
+    if (method === 'PUT') {
+      if (!perms(who, issue.project).has('EDIT_ISSUES')) return err(403, 'Cannot edit this issue');
+      const absent = Object.keys(body.fields).find((f) => issue.blocked?.includes(f));
+      if (absent) return resp(400, { errors: { [absent]: 'Field cannot be set. It is not on the appropriate screen.' } });
+      for (const [id, value] of Object.entries(body.fields)) {
+        if (issue.ignoreField === id) continue;
+        const option = (v) => issue.editFields?.[id]?.allowedValues?.find((o) => o.id === v?.id) || v;
+        if (id === 'labels') issue.labels = value;
+        issue.fields[id] = Array.isArray(value) ? value.map(option) : option(value);
+      }
+      return resp(204, null);
+    }
+    return resp(200, issueData(issue, (url.searchParams.get('fields') || 'summary,labels').split(',')));
   }
   return err(400, `fake jira: unsupported ${method} ${p}`);
 }

@@ -1,16 +1,18 @@
 // Demo lifecycle and scheduled maintenance. Jira and KVS cannot share a transaction. Record the intent and
 // progress of each cross-system operation before the next irreversible step, and resume by stable issue id.
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import * as demo from '../engine/demo.js';
 import * as jira from './jira.js';
 import * as store from './store.js';
-import { requireAdmin, setupView, syncQuietly } from './service.js';
+import { MAX_CHANGES } from './store.js';
+import { projectWindows } from './windows.js';
+import { ciMatcher, demoFields, demoJql, discover, fieldIds, mapping, matchesRow, parseIssue, retentionCutoff, writeIssue } from './fields.js';
+import { requireAdmin, requireEdit, visibleSetup, syncQuietly } from './service.js';
 import { localAtFor, localDayDiff, nextSaturday, plural, safeZone, satOf, shiftLocal } from './time.js';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
-const MAX_CHANGES = 250;
-const KEEP_PAST_DAYS = 14;
 const pause = () => new Promise((resolve) => { setTimeout(resolve, 450); });
 const unique = (ids) => [...new Set(ids.map(String))];
 const demoRows = (sat, tz) => demo.changes(sat.ms, localAtFor(sat.date, tz));
@@ -21,12 +23,72 @@ const demoDescription = (c) => [
   'Its planned window lives in the Outage check section (Last Path) in the sidebar of this work item.',
 ];
 
+// Only choose a complete pair on this project's actual create screen. The
+// label is also needed to find this demo again. The ordinary manual demo
+// remains available when field metadata cannot be obtained.
+async function demoMapping(project, type, deadline) {
+  try {
+    const fields = await jira.createFields(project, type, deadline);
+    const catalogue = discover(fields);
+    if (!catalogue.ciFields.some((f) => f.id === 'labels')) return null;
+    return mapping({ ...catalogue.suggested, jql: demoJql }, catalogue);
+  } catch { return null; }
+}
+
+function demoSettings(settings, source) {
+  delete settings.sourceCursor;
+  delete settings.demoWarning;
+  delete settings.retryDemoSource;
+  settings.demoSource = !!source;
+  // A write receipt is not a JQL search result. Let the search index catch
+  // up for two minutes before automatic discovery. Sync now remains available.
+  settings.source = source ? { ...source, lastSync: null } : store.manualSource();
+  if (source) settings.demoWrittenAt = Date.now();
+  else delete settings.demoWrittenAt;
+}
+
+// The app edits only this installation's recorded demo ids, after the
+// caller's own permissions are checked. A refusal degrades the entire week
+// to one local clock. Never mix confirmed and unconfirmed demo schedules.
+function localWeek(settings, rows, source) {
+  demoSettings(settings, null);
+  settings.retryDemoSource = source;
+  settings.demoWarning = 'Jira could not confirm every demo field. This week the demo uses Last Path times. Reset to try again.';
+  for (const row of rows) { row.origin = 'manual'; delete row.jiraVersion; }
+}
+
+async function writeDemoRows(settings, rows, deadline, { datesOnly = false, verifyOnly = false } = {}) {
+  const map = demo.topology();
+  const matcher = ciMatcher(map);
+  const recorded = new Set(settings.demoIds);
+  const source = settings.source;
+  if (rows.length !== recorded.size) return localWeek(settings, rows, source);
+  for (let i = 0; i < rows.length; i += 5) {
+    const done = await Promise.allSettled(rows.slice(i, i + 5).map(async (row) => {
+      if (!recorded.has(row.id)) throw new Error('Unknown demo work item.');
+      if (verifyOnly) {
+        const issue = await jira.issueFields(row.id, fieldIds(source), deadline, true);
+        const parsed = parseIssue(issue, source, matcher, settings);
+        if (!matchesRow(parsed, row)) throw new Error('Jira did not confirm demo creation fields.');
+        row.jiraVersion = parsed.version;
+      } else {
+        await requireEdit(row.id, deadline);
+        const edit = await writeIssue(source, row, map, { deadline, datesOnly, demo: true });
+        row.jiraVersion = edit.row.jiraVersion;
+      }
+      row.origin = 'jira';
+    }));
+    if (done.some((r) => r.status === 'rejected')) return localWeek(settings, rows, source);
+  }
+}
+
 // Week rollover -------------------------------------------------------------
 // Windows are local opening and closing times. Work has an elapsed duration, including on a DST transition.
 // weekOf also lets us recover old installations interrupted halfway through a previous version's rollover.
 function futureWeek(state) {
   const s = state.settings;
-  if (!(s.seeded || s.autoWindows) || !s.saturday || s.pendingDemo || s.removal || s.resetting) return state;
+  if (!s.seeded) return projectWindows(state);
+  if (!s.saturday || s.pendingDemo || s.removal || s.resetting) return state;
   const due = Date.now() + 12 * HOUR;
   if (s.saturday > due) return state;
   const tz = safeZone(s.tz);
@@ -48,19 +110,33 @@ function futureWeek(state) {
   };
 }
 
-export async function keepDemoFresh(state, { persist = true, deferSync = false } = {}) {
+export async function keepDemoFresh(state, { persist = true, deferSync = false, allowDemoWrite = false } = {}) {
   const future = futureWeek(state);
-  if (!persist || (future === state && !state.rolling)) return future;
+  const native = state.settings.demoSource || state.settings.retryDemoSource;
+  if (future === state && !state.rolling) return state;
+  if (!persist) return native ? { ...state, demoWaiting: true } : future;
   const deadline = Date.now() + 12_000;
-  const result = await store.withWriter(async () => {
-    const latest = await store.readState();
-    const shifted = futureWeek(latest);
-    if (shifted === latest && !latest.rolling) return { state: latest };
-    await store.rollWeek(shifted);
-    return { state: await store.readState(), changed: true };
-  }, { maintenance: true, wait: false });
+  if (native && !state.rolling && (!allowDemoWrite || !await jira.isJiraAdmin(deadline).catch(() => false))) {
+    return { ...state, demoWaiting: true };
+  }
+  const roll = async () => {
+    if (native && !state.rolling) {
+      const settings = future.settings;
+      const rows = future.changes.filter((c) => c.demo);
+      demoSettings(settings, settings.retryDemoSource || settings.source);
+      await writeDemoRows(settings, rows, deadline, { datesOnly: true });
+    }
+    return store.withWriter(async () => {
+      const latest = await store.readState();
+      if (latest.revision !== state.revision || latest.settings.pendingDemo || latest.settings.removal) return { state: latest };
+      if (future.settings.seeded || future.rolling) await store.rollWeek(future);
+      else await store.commitMap(undefined, future.settings, future.windows);
+      return { state: await store.readState(), changed: true };
+    }, { maintenance: true, wait: false });
+  };
+  const result = native ? await store.withClaim('demo-operation', roll, { optional: true }) : await roll();
   // A concurrent rollover is still writing its batch. Show the same target week without writing a second time.
-  if (!result) return { ...future, rolling: true };
+  if (!result) return { ...(native ? state : future), rolling: true, demoWaiting: !!native };
   // Only the board resolver has a mandatory post-render maintenance call. All other rollover entry points
   // publish here. Unchanged receipts still identify pending work if the browser closes before maintenance.
   if (result.changed && !deferSync) {
@@ -80,7 +156,7 @@ export async function markStale(ids, limit = 40, deadline = Date.now() + 6000) {
   if (Date.now() + 500 < deadline) await markCleanup(ids.filter((id) => !pending.has(id)).slice(0, limit));
 }
 
-// The caller owns the writer. A stale cleanup page must never delete a newly tracked item's property.
+// Cleanup and mirror publication share a separate claim. A stale cleanup page must never delete a newly tracked item's property.
 // Read errors leave the marker intact. Drop the cache only after Jira confirms deletion or property absence.
 async function cleanupBatch(ids, deadline) {
   const removed = [];
@@ -110,7 +186,7 @@ export async function cleanupProperties({ deadline = Date.now() + 6000, limit = 
     if (Date.now() + (i ? 950 : 500) >= deadline) break;
     if (i) await pause();
     const batch = pending.slice(i, Math.min(i + 5, limit));
-    const failed = await store.withWriter(() => cleanupBatch(batch, deadline), { wait: false, maintenance: true });
+    const failed = await store.withClaim('property-mirror', () => cleanupBatch(batch, deadline), { optional: true });
     if (!failed) break;
     left -= batch.length - failed.length;
     onBatch?.(left, failed.length);
@@ -121,8 +197,8 @@ export async function cleanupProperties({ deadline = Date.now() + 6000, limit = 
 // The board never drains the property queue. Expiration is cheap KVS work in bounded groups. When the
 // budget runs out, skip expired entries in the response and let the next load continue immediately.
 export async function housekeeping(state) {
-  if (state.rolling || state.settings.removal || state.settings.pendingDemo) return state;
-  const cutoff = Date.now() - KEEP_PAST_DAYS * DAY;
+  if (state.rolling || state.demoWaiting || state.settings.removal || state.settings.pendingDemo) return state;
+  const cutoff = retentionCutoff();
   const deadline = Date.now() + 1400;
   const active = state.changes.filter((c) => c.end >= cutoff);
   const old = state.changes.filter((c) => c.end < cutoff).map((c) => c.id);
@@ -143,6 +219,7 @@ export async function housekeeping(state) {
       for (let i = 0; i < old.length; i += 24) {
         if (Date.now() >= deadline) return undefined;
         const ids = old.slice(i, i + 24);
+        await store.preserveBuffers(state.changes, ids);
         await markCleanup(ids);
         await store.deleteChanges(ids);
       }
@@ -207,7 +284,7 @@ async function saveReceipt(settings) {
   try { await store.setSettings(settings); } catch { await store.setSettings(settings); }
 }
 
-async function createMissing(settings, pending, missing, taken, deadline) {
+async function createMissing(settings, pending, missing, taken, deadline, revision) {
   const { projectKey, operationId, byRef } = pending;
   const previousFlight = pending.inFlight || [];
   // A malformed response must not put a pre-existing Jira id into the demo or its deletion list.
@@ -220,13 +297,22 @@ async function createMissing(settings, pending, missing, taken, deadline) {
   const candidates = await jira.issueTypeCandidates(projectKey, { deadline });
   let reason;
   for (const type of candidates.slice(0, 4)) {
+    if (pending.typeId && Object.keys(byRef).length && pending.typeId !== type.id) continue;
     pending.issueType = type.untranslatedName || type.name;
+    pending.typeId = type.id;
+    if (!Object.keys(byRef).length && !pending.localOnly) pending.source = await demoMapping(projectKey, type.id, deadline);
     pending.inFlight = missing.map((c) => c.ref);
-    await store.setSettings({ ...settings, pendingDemo: pending });
+    await store.withWriter(async () => {
+      await store.checkRevision(revision);
+      await store.setSettings({ ...settings, pendingDemo: pending });
+    }, { maintenance: true });
     let created;
     try {
       created = await jira.createIssues(projectKey, type.id, missing.map((c) => ({
-        summary: c.summary, ref: c.ref, description: demoDescription(c),
+        summary: c.summary, ref: c.ref, description: pending.source
+          ? [`Demo change created by Last Path. Configuration items: ${c.cis.join(', ')}.`, 'Its planned window is in Planned start and Planned end, and the items it takes down are its ci: labels. Last Path reads them from here.']
+          : demoDescription(c),
+        mappedFields: pending.source ? demoFields(pending.source, c) : undefined,
       })), { operationId, deadline });
     } catch (e) {
       if (e.ambiguous || (!e.deferred && ![400, 401, 403, 404, 413, 415, 422, 429].includes(e.status))) {
@@ -234,6 +320,20 @@ async function createMissing(settings, pending, missing, taken, deadline) {
       }
       checkReceipt(e.created || []);
       for (const { id, key, index } of e.created || []) byRef[missing[index].ref] = { id, key };
+      // A definite field refusal can be retried without optional demo
+      // fields. Never resubmit a confirmed slot or an ambiguous request.
+      if (pending.source && [400, 422].includes(e.status)) {
+        pending.retrySource = pending.source;
+        pending.source = null;
+        pending.localOnly = true;
+        pending.inFlight = previousFlight.filter((ref) => !byRef[ref]);
+        if (!pending.inFlight.length) delete pending.inFlight;
+        for (const created of e.created || []) taken.add(created.id);
+        await saveReceipt({ ...settings, pendingDemo: pending });
+        const remaining = missing.filter((c) => !byRef[c.ref]);
+        if (remaining.length) return createMissing(settings, pending, remaining, taken, deadline, revision);
+        return;
+      }
       // A refusal to replace a missing slot says nothing about the original unconfirmed request.
       pending.inFlight = previousFlight.filter((ref) => !byRef[ref]);
       if (!pending.inFlight.length) delete pending.inFlight;
@@ -263,8 +363,8 @@ export async function seed({ projectKey, tz, confirmReplace, recoverMissing, can
     const perm = await jira.myPermissions(['CREATE_ISSUES', 'BROWSE_PROJECTS'], { projectKey, deadline });
     if (!perm.CREATE_ISSUES || !perm.BROWSE_PROJECTS) throw new Error(`You need permission to create work items in ${projectKey}.`);
   }
-  const result = await store.withWriter(async () => {
-    const { settings, topology, changes, rolling } = await store.readState();
+  const result = await store.withClaim('demo-operation', async () => {
+    const { settings, topology, changes, windows, rolling, revision } = await store.readState();
     if (rolling || settings.removal) throw new Error('Finish the update in Last Path setup before loading the demo.');
     if (settings.seeded) return { alreadySeeded: true, projectKey: settings.projectKey, count: (settings.demoIds || []).length };
     const previous = settings.pendingDemo;
@@ -274,7 +374,8 @@ export async function seed({ projectKey, tz, confirmReplace, recoverMissing, can
       // This escape must work even when the project is no longer accessible. Never delete anything
       // in Jira on cancel. The pre-load map, windows and non-demo rows remain the live schedule.
       const { pendingDemo, ...rest } = settings;
-      await store.cancelSeed(topology, rest);
+      await store.withWriter(() => store.cancelSeed(topology, rest), { maintenance: true });
+      await store.forgetTeam().catch((e) => console.warn('Team snapshot cleanup deferred', e.message));
       return {
         cancelled: true, retained: changes.length, created: Object.keys(previous.byRef || {}).length,
         unconfirmed: previous.inFlight?.length || 0,
@@ -295,22 +396,30 @@ export async function seed({ projectKey, tz, confirmReplace, recoverMissing, can
     }
     await reconcile(settings, pending, planned, taken, deadline, recoverMissing === true);
     const missing = planned.filter((c) => !pending.byRef[c.ref]);
-    if (missing.length) await createMissing(settings, pending, missing, taken, deadline);
+    if (missing.length) await createMissing(settings, pending, missing, taken, deadline, revision);
     // Keep the receipt through every map and schedule write. A retry after any of them reuses these exact ids.
-    const rows = planned.map((c) => tracked(c, pending.byRef[c.ref], sat));
+    const rows = planned.map((c) => ({ ...tracked(c, pending.byRef[c.ref], sat), origin: pending.source ? 'jira' : 'manual' }));
     const ids = unique(rows.map((c) => c.id));
     if (ids.length !== rows.length) throw new Error('Jira returned duplicate work item ids. Check the demo before continuing.');
     await saveReceipt({ ...settings, pendingDemo: pending });
-    await store.stageDemo(topology, demo.topology(), rows);
     const { pendingDemo, ...rest } = settings;
     const next = {
-      ...rest, seeded: true, mapSource: 'demo', projectKey, tz: zone, tzSet: true, saturday: sat.ms, seededAt: Date.now(),
+      ...rest, teamIds: changes.map((c) => c.id), seeded: true, mapSource: 'demo', projectKey, tz: zone, tzSet: true, saturday: sat.ms, seededAt: Date.now(),
       demoIds: ids, demoRefs: Object.fromEntries(rows.map((c) => [c.ref, c.id])), issueType: pending.issueType || null,
       topologyVersion: (settings.topologyVersion || 0) + 1,
     };
-    await store.commitMap(undefined, next, demoWindows(sat, zone));
+    next.demoTypeId = pending.typeId || null;
+    demoSettings(next, pending.source);
+    if (pending.source) await writeDemoRows(next, rows, deadline - 1500, { verifyOnly: true });
+    if (pending.localOnly) localWeek(next, rows, pending.retrySource);
+    await store.withWriter(async () => {
+      await store.checkRevision(revision);
+      await store.saveTeam(topology, rest, windows);
+      await store.stageDemo(topology, demo.topology(), rows);
+      await store.commitMap(undefined, next, demoWindows(sat, zone));
+    }, { maintenance: true });
     return { alreadySeeded: false, projectKey, count: rows.length, issueType: pending.issueType, adopted: rows.length - missing.length, retained, priorityIds: ids };
-  }, { maintenance: true });
+  });
   const { priorityIds, ...response } = result;
   if (priorityIds) await syncQuietly(undefined, { deadline, priorityIds });
   return response;
@@ -324,7 +433,8 @@ function resetMembership(settings, current) {
   const refs = { ...settings.demoRefs };
   for (const c of current) if (c.demo && c.ref && !refs[c.ref]) refs[c.ref] = c.id;
   const restored = new Set(demoSlots.map((ref) => String(refs[ref] || '')));
-  const extra = current.filter((c) => !restored.has(c.id));
+  const team = new Set(settings.teamIds);
+  const extra = current.filter((c) => !restored.has(c.id) && !team.has(c.id));
   return { refs, drop: extra.map((c) => c.id), untracked: extra.filter((c) => !c.demo).length };
 }
 
@@ -365,13 +475,10 @@ async function resetTarget(settings, current, membership, deadline) {
 export async function resetDemo({ confirmDrops } = {}) {
   const deadline = Date.now() + 20_000;
   await requireAdmin();
-  const result = await store.withWriter(async () => {
-    const { settings, changes } = await store.readState({ allowReset: true });
+  const result = await store.withClaim('demo-operation', async () => {
+    const { settings, changes, revision } = await store.readState({ allowReset: true });
     if (!settings.seeded) throw new Error('Load the demo first.');
-    // Freeze the dates, dropped ids and counts through every retry, even across a weekly rollover.
     const { resetting, ...prior } = settings;
-    // Recheck under the schedule writer before any reset writes. While resuming, normal
-    // schedule reads are blocked, so the persisted target also supplies the count to setup.
     const membership = resetting || resetMembership(prior, changes);
     if (membership.untracked > 0 && confirmDrops !== membership.untracked) {
       throw new Error(`The schedule changed: ${membership.untracked} added change${membership.untracked === 1 ? '' : 's'} would be taken off. Confirm again.`);
@@ -380,15 +487,50 @@ export async function resetDemo({ confirmDrops } = {}) {
     const { rows, unreadable, saturday, refs, ids, windows, untracked, missingDemo } = op;
     const map = demo.topology();
     const next = { ...prior, mapSource: 'demo', saturday, demoRefs: refs, demoIds: ids, topologyVersion: (prior.topologyVersion || 0) + 1 };
-    if (!resetting) await store.beginReset(prior, op);
-    await store.finishReset(op, map, next, windows);
+    const typeId = prior.demoTypeId || (await jira.issueTypeCandidates(prior.projectKey, { deadline })
+      .catch(() => [])).find((t) => (t.untranslatedName || t.name) === prior.issueType)?.id;
+    const source = typeId ? await demoMapping(prior.projectKey, typeId, deadline) : null;
+    for (const row of rows) row.origin = source ? 'jira' : 'manual';
+    demoSettings(next, source);
+    // Commit the complete local week before touching Jira. This is also
+    // the recovery state if the invocation is interrupted after any PUT.
+    // No blocking reset flag is needed. Only promote to native once all
+    // dates have been confirmed, without overwriting concurrent edits.
+    const local = { ...next };
+    const target = rows.map((row) => ({ ...row }));
+    if (source) localWeek(local, target, source);
+    await store.withWriter(async () => {
+      await store.checkRevision(revision);
+      await store.publish(target, op.drop, local, { topology: map, windows, missing: unreadable.filter((id) => rows.some((c) => c.id === id)) });
+    }, { resumeReset: true });
+    if (source && !unreadable.length) {
+      await writeDemoRows(next, rows, deadline - 2500);
+      if (next.demoSource) {
+        await store.withWriter(async () => {
+          const live = await store.getSettings();
+          const current = await Promise.all(target.map((row) => store.getChange(row.id)));
+          // A concurrent rollback setting is independent of this reset.
+          // If a demo row was edited or removed, keep the live local week.
+          if (!live.retryDemoSource || live.topologyVersion !== next.topologyVersion ||
+              !isDeepStrictEqual(current, target)) {
+            // Jira confirmed the dates; the local week stays only because someone edited the demo meanwhile.
+            if (live.retryDemoSource && live.demoWarning) {
+              await store.setSettings({ ...live, demoWarning: 'A demo change was edited while the demo was being reset, so this week the demo uses Last Path times. Reset again to read them from Jira.' });
+            }
+            return;
+          }
+          demoSettings(live, source);
+          await store.publish(rows, [], live);
+        });
+      }
+    }
     return {
-      ...setupView(map, next, windows, rows),
+      ...await visibleSetup(await store.readState()),
       untracked, missingDemo,
       unreadableDemo: unreadable.length,
       warning: unreadable.length ? `${plural(unreadable.length, 'demo work item')} could not be checked. Last Path cannot read ${unreadable.length === 1 ? 'it' : 'them'}. The references were kept.` : null,
     };
-  }, { resumeReset: true });
+  });
   await syncQuietly(undefined, { deadline });
   return result;
 }
@@ -396,12 +538,13 @@ export async function resetDemo({ confirmDrops } = {}) {
 export async function untrackMissing() {
   const deadline = Date.now() + 18_000;
   await requireAdmin();
-  const result = await store.withWriter(async () => {
-    const changes = await store.listChanges();
-    let seen;
-    try { seen = await jira.visibleIssues(changes.map((c) => c.id), { asUserIdentity: false, deadline }); } catch (e) {
+  const { changes, revision } = await store.readState();
+  let seen;
+  try { seen = await jira.visibleIssues(changes.map((c) => c.id), { asUserIdentity: false, deadline }); } catch (e) {
       throw new Error(`Jira did not answer (${e.message}). Nothing was changed. Try again.`);
     }
+  const result = await store.withWriter(async () => {
+    await store.checkRevision(revision);
     const missing = changes.filter((c) => !seen[c.id]).map((c) => c.id);
     await markCleanup(missing);
     await store.deleteChanges(missing);
@@ -444,23 +587,35 @@ export async function removeDemo({ deleteIssues }) {
   const deadline = Date.now() + 16_000;
   const jiraDeadline = deadline - 1000;
   await requireAdmin();
-  return store.withWriter(async () => {
-    const { settings, changes, rolling } = await store.readState();
+  return store.withClaim('demo-operation', async () => {
+    const { settings, changes, rolling, revision, topology, windows } = await store.readState({ allowReset: true });
     if (rolling) throw new Error('The demo week is updating. Refresh in a moment.');
     if (settings.pendingDemo?.inFlight?.length && deleteIssues !== false) {
       throw new Error('Click Load demo to check the last request or cancel the pending load before deleting work items.');
     }
     const recorded = unique([...(settings.demoIds || []), ...Object.values(settings.demoRefs || {}),
       ...Object.values(settings.pendingDemo?.byRef || {}).map((item) => item.id)]);
+    const team = await store.teamSetup();
+    const restore = settings.seeded || settings.removal || settings.pendingDemo;
+    if (!restore && (settings.source.mode === 'jira' || settings.mapSource === 'import')) {
+      throw new Error('There is no demo to remove.');
+    }
+    const previous = restore && team.settings;
+    const teamIds = new Set(settings.teamIds || (settings.pendingDemo ? changes.map((c) => c.id) : []));
+    const dropped = changes.filter((c) => !teamIds.has(c.id)).map((c) => c.id);
     const clean = {
-      seeded: false, bufferMin: 30, tz: settings.tz || 'UTC', tzSet: !!(settings.tzSet || settings.seeded || settings.mapSource),
-      topologyVersion: (settings.topologyVersion || 0) + 1,
+      source: store.manualSource(), bufferMin: settings.bufferMin ?? 30, tz: settings.tz || 'UTC', tzSet: !!(settings.tzSet || settings.seeded || settings.mapSource),
+      ...(previous || (settings.mapSource === 'import' || settings.pendingDemo ? settings : {})),
+      seeded: false, demoSource: false, topologyVersion: (settings.topologyVersion || 0) + 1,
     };
+    for (const key of ['removal', 'resetting', 'pendingDemo', 'demoIds', 'demoRefs', 'teamIds', 'demoWarning', 'retryDemoSource', 'demoWrittenAt', 'demoTypeId', 'issueType', 'seededAt', 'projectKey']) delete clean[key];
+    if (clean.source.mode === 'jira') clean.source = { ...clean.source, lastSync: null };
+    if (!previous && settings.demoSource) clean.source = store.manualSource();
     const op = settings.removal || {
       deleteIssues: deleteIssues === true, issueIds: deleteIssues === true ? recorded : [],
       // Keep the operation small. Legacy stale verdicts have their own independent repair queue.
-      cleanupIds: unique([...recorded, ...changes.map((c) => c.id)]),
-      deleted: 0, notDeleted: 0, untracked: changes.length, abandoned: settings.pendingDemo?.inFlight?.length || 0,
+      cleanupIds: unique([...recorded, ...dropped]),
+      deleted: 0, notDeleted: 0, untracked: dropped.length, abandoned: settings.pendingDemo?.inFlight?.length || 0,
     };
     op.started ||= [];
     if (op.deleteIssues && typeof deleteIssues !== 'boolean') throw new Error('Confirm whether to continue deleting the remaining demo work items.');
@@ -483,15 +638,19 @@ export async function removeDemo({ deleteIssues }) {
       op.unconfirmed = op.started.length + (op.abandoned || 0);
       await store.setSettings({ ...clean, removal: op });
     };
-    await save();
-    if (!op.cleared) {
-      await markCleanup(op.cleanupIds);
-      // Include any staged demo rows from an interrupted seed. They are hidden from readState until its commit.
-      await store.deleteChanges(unique([...changes.map((c) => c.id), ...recorded, ...op.cleanupIds]));
-      await store.setMissing([]);
-      op.cleared = true;
-      await store.commitMap(null, { ...clean, removal: op }, null);
-    }
+    await store.withWriter(async () => {
+      await store.checkRevision(revision);
+      await save();
+      if (!op.cleared) {
+        await markCleanup(op.cleanupIds);
+        await store.deleteChanges(unique([...recorded, ...op.cleanupIds]));
+        await store.setMissing([]);
+        op.cleared = true;
+        const keepMap = settings.mapSource === 'import' || settings.pendingDemo;
+        await store.commitMap(previous ? team.topology : keepMap ? topology : null, { ...clean, removal: op },
+          previous ? team.windows : keepMap ? windows : null);
+      }
+    }, { maintenance: true, resumeReset: true });
 
     // Rotate each attempted batch before dispatch. Even a request that consumes the entire
     // time allowance leaves the next invoker able to reach other items. Only send a second
@@ -537,12 +696,15 @@ export async function removeDemo({ deleteIssues }) {
     for (let i = 0; i < cleanable.length && Date.now() + 1000 < jiraDeadline; i += 5) {
       if (i) await pause();
       const batch = cleanable.slice(i, i + 5);
-      await cleanupBatch(batch, jiraDeadline);
+      await store.withClaim('property-mirror', () => cleanupBatch(batch, jiraDeadline));
       op.cleanupIds = op.cleanupIds.filter((id) => !batch.includes(id));
       await save();
     }
     const done = !op.remaining && !op.started.length;
-    if (done) await store.setSettings(clean);
+    if (done) {
+      await store.setSettings(clean);
+      await store.forgetTeam().catch((e) => console.warn('Team snapshot cleanup deferred', e.message));
+    }
     return { ...removalStatus(op), done };
-  }, { maintenance: true });
+  });
 }

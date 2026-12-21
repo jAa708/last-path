@@ -229,7 +229,7 @@ const sug = (prev.suggestions || []).map((g) => g.id);
 r = await feat.importApply(feat.TINY_SAMPLE, sug, false);
 const topo = KV.get('topology');
 check('accepted suggestion is wired into the service', JSON.stringify(topo.services[0].structure).includes(`grp:${sug[0]}`), { sug, structure: topo.services[0].structure });
-check('import on a clean site adds maintenance windows', r.windowsAdded && (KV.get('windows') || []).length === 2, r);
+check('import materializes four weeks of both default rules', r.windowsAdded && KV.get('settings').windowRules.length === 2 && KV.get('windows').length >= 8, r);
 r = await tryIt(() => svc.seed({ projectKey: 'OPS', tz: 'UTC' }));
 check('loading the demo over an imported map needs confirmation', r.error && /confirm/.test(r.error), r);
 const nested = JSON.stringify({ cis: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], groups: [{ id: 'g', name: 'G', k: 1, of: [{ all: ['ci:a', { k: 1, of: ['ci:b', 'ci:c'] }] }, 'ci:c'] }], services: [{ id: 's', name: 'S', structure: { all: ['grp:g'] } }] });

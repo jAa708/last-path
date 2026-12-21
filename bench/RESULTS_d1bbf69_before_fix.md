@@ -86,7 +86,7 @@ The amount is hourly rate times minutes divided by sixty for downtime. Exposure 
 | no-redundancy-joint | D08 + D09 | Payroll | 60 | 18,000 | 0.00 |
 | no-redundancy-joint | D08 + D09 | Email | 60 | 9,000 | 0.00 |
 
-See [the protocol](PREREGISTRO.md), [methods and limitations](README.md) and [all observations](results.json).
+See [the protocol](PREREGISTRATION.md), [methods and limitations](README.md) and [all observations](results.json).
 
 ## Service-minute discrepancy log
 

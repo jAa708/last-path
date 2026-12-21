@@ -1,16 +1,18 @@
 // Features added on top of the core board: sidebar verdict, bring-your-own map, map health, what-if tools (Rovo and
 // MCP) and the CAB pack. Same rules as service.js: setup is admin-only, names only for what the viewer can see, and
-// the read-only tools (check-window, what-if-move) write nothing.
+// the what-if tools refresh stale source data but never save the hypothetical work.
+import { refreshIfDue } from './source.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolveScope } from './scope.js';
-import { fmt, range, safeZone, zoneLabel, nextSaturday, localAtFor, parseTime, plural } from './time.js';
+import { fmt, range, safeZone, zoneLabel, parseTime, plural } from './time.js';
 export { parseWhen } from './time.js';
+import { defaultRules, materialize, schedulingWindows } from './windows.js';
 import * as demo from '../engine/demo.js';
 import * as extras from '../engine/extras.js';
 import * as store from './store.js';
 import * as jira from './jira.js';
 import {
-  loadAll, keepDemoFresh, visibility, display, asEngineChanges, requireAdmin, BUFFER_MIN, syncQuietly, board, setupView, currentVerdict, completedAt, outageCount,
+  loadAll, keepDemoFresh, visibility, display, asEngineChanges, requireAdmin, syncQuietly, board, setupView, currentVerdict, completedAt, outageCount,
 } from './service.js';
 
 const MIN = 60 * 1000;
@@ -36,7 +38,7 @@ export async function issueStatus(issueId) {
   // The cached property is a historical Jira verdict. Even a legacy receipt
   // with a future expiry cannot establish that this work is still active.
   const change = canReuse ? await store.getChange(id) : null;
-  const verdict = change ? (completedAt(change, Date.now()) ? 'done' : v.verdict) : await currentVerdict(id);
+  const verdict = change ? (completedAt(change, Date.now(), settings.bufferMin) ? 'done' : v.verdict) : await currentVerdict(id);
   if (!verdict) return {};
   const l = LOZENGE[verdict] || { label: 'Scheduled', type: 'default' };
   return { status: { type: 'lozenge', value: { label: l.label, type: l.type } } };
@@ -149,22 +151,27 @@ export async function importApply(text, acceptIds, force, browserTz, previewHash
       throw new Error(`${orphans.length} tracked change${orphans.length === 1 ? ' now takes' : 's now take'} down items outside this map. Preview again to review them.`);
     }
     // Preserve explicit UTC too, including sites created before the tzSet flag.
-    const established = settings.tzSet ?? Boolean(settings.seeded || settings.mapSource || windows.length || (settings.tz && settings.tz !== 'UTC'));
+    const established = settings.tzSet ?? Boolean(settings.seeded || settings.mapSource || (windows.length && !settings.windowRules) || (settings.tz && settings.tz !== 'UTC'));
     const tz = safeZone(established ? settings.tz : browserTz);
     const next = { ...settings, tz, tzSet: true, mapSource: 'import', topologyVersion: (settings.topologyVersion || 0) + 1 };
     let initialWindows;
-    if (!windows.length) {
-      const sat = nextSaturday(Date.now(), tz);
-      const at = localAtFor(sat.date, tz);
-      initialWindows = [
-        { id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: at(0, 0), end: at(0, 6) },
-        { id: 'w-sun', name: 'Sunday night window', type: 'maintenance', start: at(1, 0), end: at(1, 6) },
-      ];
-      next.autoWindows = true;
-      next.saturday = sat.ms;
+    if (!settings.seeded) {
+      next.windowRules ??= defaultRules();
+      next.freezes ??= [];
+      delete next.autoWindows;
+      delete next.saturday;
+      initialWindows = materialize(next);
     }
-    await store.commitMap(topology, next, initialWindows);
-    return { cis: topology.cis.length, groups: topology.groups.length, services: topology.services.length, orphans: orphans.length, rewired, windowsAdded: !windows.length };
+    let importedTeam;
+    if (settings.seeded) {
+      const backup = await store.teamSetup();
+      const team = backup.settings;
+      importedTeam = { ...team, mapSource: 'import', tz: team?.tzSet || team?.mapSource || team?.windowRules ? team.tz : tz, tzSet: true };
+      importedTeam.windowRules ??= defaultRules();
+      importedTeam.freezes ??= [];
+    }
+    await store.commitMap(topology, next, initialWindows, importedTeam);
+    return { cis: topology.cis.length, groups: topology.groups.length, services: topology.services.length, orphans: orphans.length, rewired, windowsAdded: !windows.length && !!initialWindows?.length };
   });
   await syncQuietly();
   return saved;
@@ -172,13 +179,13 @@ export async function importApply(text, acceptIds, force, browserTz, previewHash
 
 // ---------------------------------------------------------------- what-if (Rovo actions and MCP tools)
 // Where a piece of work falls: inside which maintenance window, inside a freeze, or in the past.
-function placeNotes(t, end, windows, tz) {
+function placeNotes(t, end, windows, tz, bufferMin) {
   const notes = [];
   if (t <= Date.now()) notes.push(`That start (${fmt(t, tz)}) is already in the past.`);
-  const freeze = windows.find((w) => w.type === 'freeze' && t < w.end && w.start < end + BUFFER_MIN * MIN);
+  const freeze = windows.find((w) => w.type === 'freeze' && t < w.end && w.start < end + bufferMin * MIN);
   if (freeze) notes.push(`It falls in the ${freeze.name} (${range(freeze.start, freeze.end, tz)}). Changes are not allowed then.`);
-  const inside = windows.find((w) => w.type !== 'freeze' && t >= w.start && end + BUFFER_MIN * MIN <= w.end);
-  if (inside) notes.push(`It fits inside the ${inside.name}, rollback buffer included.`);
+  const inside = windows.find((w) => w.type !== 'freeze' && t >= w.start && end + bufferMin * MIN <= w.end);
+  if (inside && !freeze) notes.push(`It fits inside the ${inside.name}, rollback buffer included.`);
   else if (!freeze) notes.push('It is not inside any maintenance window (rollback buffer included).');
   return notes;
 }
@@ -194,7 +201,7 @@ async function whatIfLines(state, candidate, label) {
   const { topology, changes, settings } = state;
   const tz = safeZone(settings.tz);
   const others = changes.filter((c) => c.id !== candidate.key);
-  const r = extras.whatIf({ topology, changes: asEngineChanges(others), candidate, bufferMin: BUFFER_MIN, now: Date.now() });
+  const r = extras.whatIf({ topology, changes: asEngineChanges(others), candidate, bufferMin: settings.bufferMin, now: Date.now() });
   if (r.error) return { error: `${r.error} Nothing was saved.` };
   const lines = [];
   const subject = label === 'this work' ? 'This work' : label;
@@ -222,8 +229,10 @@ async function whatIfLines(state, candidate, label) {
     const detail = (items) => outage ? `${items.join(' and ')} down` : `everything depends on ${items.join(', ')}`;
     const partners = sets.map((set, i) => `with ${set.map(keyOf).join(' + ')}${different ? ' (' + detail(details[i]) + ')' : ''}`).join(', or ');
     const common = different ? '' : ` (${detail(outage ? event.lastPath : event.singlePoints)})`;
-    const roll = [candidate, ...sets.flat().map((k) => byId.get(k))].some((c) => c && c.end < event.end && event.end <= c.end + BUFFER_MIN * MIN);
-    const when = range(event.start, event.end, tz) + (roll ? ` (incl. ${BUFFER_MIN}-min rollback)` : '');
+    const roll = [candidate, ...sets.flat().map((k) => byId.get(k))].filter((c) =>
+      c && c.end < event.end && event.end <= c.end + (c.bufferMin ?? settings.bufferMin) * MIN);
+    const minutes = [...new Set(roll.map((c) => c.bufferMin ?? settings.bufferMin))];
+    const when = range(event.start, event.end, tz) + (minutes.length ? ` (incl. ${minutes.join('/')}-min rollback)` : '');
     const effect = outage ? 'cuts every working path for' : 'leaves no spare for';
     const limited = event.alternativesComplete === false ? ' Other combinations may also be sufficient.' : '';
     lines.push(`${verdict} · ${when}. Together ${partners}, ${label} ${effect} ${event.services.join(', ')}${common}.${existing}${limited}`);
@@ -234,8 +243,9 @@ async function whatIfLines(state, candidate, label) {
 }
 
 async function readState() {
-  const state = await loadAll();
-  return keepDemoFresh(state, { persist: false });
+  await refreshIfDue();
+  const state = await keepDemoFresh(await loadAll(), { persist: false });
+  return { ...state, windows: schedulingWindows(state) };
 }
 
 export async function checkWindowText({ cis, start, durationMinutes }) {
@@ -258,8 +268,8 @@ export async function checkWindowText({ cis, start, durationMinutes }) {
   const end = t + dur * MIN;
   const r = await whatIfLines(state, { key: 'WHAT-IF', cis: list, start: t, end }, 'this work');
   if (r.error) return r.error;
-  const head = `What-if · ${list.join(', ')} down ${range(t, end, tz)} (${tz}), plus a ${BUFFER_MIN}-minute rollback buffer. Services affected — ${r.services.join(', ') || 'none identified'}.`;
-  return [head, ...placeNotes(t, end, windows, tz), ...r.lines, 'Nothing was saved.'].join('\n');
+  const head = `What-if · ${list.join(', ')} down ${range(t, end, tz)} (${tz}), plus a ${settings.bufferMin}-minute rollback buffer. Services affected — ${r.services.join(', ') || 'none identified'}.`;
+  return [head, ...placeNotes(t, end, windows, tz, settings.bufferMin), ...r.lines, 'Nothing was saved.'].join('\n');
 }
 
 export async function whatIfMoveText({ issueKey, newStart }) {
@@ -276,11 +286,11 @@ export async function whatIfMoveText({ issueKey, newStart }) {
   const t = parsed.ms;
   if (!Number.isFinite(t)) return invalidStart(newStart, parsed, tz);
   const end = t + (ch.end - ch.start);
-  const r = await whatIfLines(state, { key: ch.id, cis: ch.cis, start: t, end }, basics.key);
+  const r = await whatIfLines(state, { key: ch.id, cis: ch.cis, start: t, end, bufferMin: ch.bufferMin }, basics.key);
   if (r.error) return r.error;
-  const notes = placeNotes(t, end, windows, tz);
+  const notes = placeNotes(t, end, windows, tz, ch.bufferMin ?? settings.bufferMin);
   if (ch.start <= Date.now()) notes.unshift(`${basics.key} has already started, so it cannot be moved.`);
-  return [`What-if · ${basics.key} moved from ${range(ch.start, ch.end, tz)} to ${range(t, end, tz)} (${tz}).`, ...notes, ...r.lines, 'Nothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.'].join('\n');
+  return [`What-if · ${basics.key} moved from ${range(ch.start, ch.end, tz)} to ${range(t, end, tz)} (${tz}), plus a ${ch.bufferMin ?? settings.bufferMin}-minute rollback buffer.`, ...notes, ...r.lines, 'Nothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.'].join('\n');
 }
 
 // ---------------------------------------------------------------- CAB pack
@@ -307,7 +317,7 @@ function cabDocument(b, chosen, scope, accountId, names) {
   const panelType = (t.collisions || t.exposures || t.unchecked || t.alone) ? 'warning' : 'info';
   const intro = [
     { type: 'panel', attrs: { panelType }, content: [para(summary)] },
-    para(`Times in ${b.tz}. Verdicts include a ${b.bufferMin}-minute rollback buffer.`),
+    para(`Times in ${b.tz}. Verdicts use each change's rollback buffer (site default ${b.bufferMin} minutes).`),
   ];
   if (t.coveredCollisions) intro.push(para(`Planned downtime also covers ${plural(t.coveredCollisions, 'joint finding')}. Its cost is counted once as planned downtime.`));
   if (t.unchecked) intro.push(para(`Not checked · ${plural(t.unchecked, 'change')} with unmapped items. Review the service map before approval.`));

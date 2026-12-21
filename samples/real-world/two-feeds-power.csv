@@ -1,0 +1,40 @@
+# Last Path pattern replay 2 of 3: one data centre, two power feeds plus generators.
+# Inspired by: Cloudflare control plane and analytics outage, Flexential PDX-04 (Hillsboro, Oregon), 2 November 2023.
+# Source: https://blog.cloudflare.com/post-mortem-on-cloudflare-control-plane-and-analytics-outage/
+# The post-mortem says: the utility's "unplanned maintenance event" shut down one of the facility's two power feeds,
+# and the site ran on the remaining feed plus generators. A ground fault on a utility transformer then took down
+# all the generators and, Cloudflare believes, the remaining feed. Its control plane and analytics were disrupted.
+# This is a simplified pattern inspired by the public post-mortem, not the company's architecture.
+# Every id, name, k value and change used with this map is illustrative. Users and cost per hour are left out.
+# In the incident the feed maintenance was not planned and the second loss was a fault; the replay schedules both.
+type,id,name,extra
+service,control-plane,Control plane (dashboard and API)
+service,analytics,Analytics
+ci,feed-a,Utility power feed A,type=Power feed;dc=Site-1
+ci,feed-b,Utility power feed B,type=Power feed;dc=Site-1
+ci,generators,On-site generators (all),type=Generators;dc=Site-1
+ci,cool-1,Cooling unit 1,type=Cooling;dc=Site-1
+ci,cool-2,Cooling unit 2,type=Cooling;dc=Site-1
+ci,cp-1,Control plane server 1,type=App server;dc=Site-1
+ci,cp-2,Control plane server 2,type=App server;dc=Site-1
+ci,an-1,Analytics server 1,type=App server;dc=Site-1
+ci,an-2,Analytics server 2,type=App server;dc=Site-1
+group,g-power,Site power sources (feed A or feed B or generators),k=1
+member,g-power,feed-a
+member,g-power,feed-b
+member,g-power,generators
+group,g-cooling,Cooling units,k=1
+member,g-cooling,cool-1
+member,g-cooling,cool-2
+group,g-cp,Control plane servers,k=1
+member,g-cp,cp-1
+member,g-cp,cp-2
+group,g-an,Analytics servers,k=1
+member,g-an,an-1
+member,g-an,an-2
+depends,control-plane,g-power
+depends,control-plane,g-cooling
+depends,control-plane,g-cp
+depends,analytics,g-power
+depends,analytics,g-cooling
+depends,analytics,g-an

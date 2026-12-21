@@ -93,15 +93,17 @@ describe('lifecycle reproductions', () => {
     await add(extra, start, ['san-b']);
     const original = kvs.batchSet.bind(kvs);
     const fault = t.mock.method(kvs, 'batchSet', (items) => {
-      if (items.some(({ key }) => key === `chg:${secondBatchId}`)) throw new Error('second reset batch unavailable');
+      if (items.some(({ key }) => key === `stage:${secondBatchId}`)) throw new Error('second reset batch unavailable');
       return original(items);
     });
     await assert.rejects(lifecycle.resetDemo({ confirmDrops: 1 }), /second reset batch unavailable/);
-    assert.equal((await service.setup()).settings.resetting, true);
+    assert.equal((await service.setup()).settings.resetting, false);
     assert.ok(storage.has(`chg:${extra.id}`));
-    await assert.rejects(store.readState(), /updating/i);
-    await assert.rejects(service.board(), /updating/i);
-    await assert.rejects(store.withWriter(() => null), /updating/i);
+    const unchanged = await store.readState();
+    assert.equal(unchanged.changes.length, 26);
+    for (const id of [firstBatchId, secondBatchId]) assert.equal(unchanged.changes.find((c) => c.id === id).start, start);
+    assert.equal((await service.board()).changes.length, 26);
+    await store.withWriter(() => null);
     fault.mock.restore();
     const completed = await lifecycle.resetDemo({ confirmDrops: 1 });
     assert.equal(completed.untracked, 1);

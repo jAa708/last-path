@@ -22,6 +22,7 @@ const ctxOf = (context) => ({
 // Resolver for the change board (global page) and the issue sidebar. Writes check the caller's Jira permissions.
 const ui = new Resolver();
 ui.define('board', wrap(() => svc.board({ persist: true, deferRolloverSync: true })));
+ui.define('demoMaintenance', wrap(() => svc.demoMaintenance()));
 ui.define('boardMaintenance', wrap(() => svc.boardMaintenance()));
 ui.define('issueView', wrap(async ({ context }) => {
   const c = ctxOf(context);
@@ -38,8 +39,16 @@ export const uiHandler = ui.getDefinitions();
 
 // Resolver for the admin page. Every operation re-checks that the caller is a Jira administrator.
 const admin = new Resolver();
+admin.define('demoMaintenance', wrap(() => svc.demoMaintenance()));
 admin.define('setup', wrap(() => svc.setup()));
 admin.define('projects', wrap(() => svc.projects()));
+admin.define('sourceOptions', wrap(() => svc.sourceOptions()));
+admin.define('sourcePreview', wrap(({ payload }) => svc.sourcePreview(payload || {})));
+admin.define('sourceSave', wrap(({ payload }) => svc.sourceSave(payload || {})));
+admin.define('syncNow', wrap(() => svc.syncNow()));
+admin.define('setBuffer', wrap(({ payload }) => svc.setBuffer(payload || {})));
+admin.define('windowsGet', wrap(() => svc.windowsGet()));
+admin.define('windowsSave', wrap(({ payload }) => svc.windowsSave(payload || {})));
 admin.define('seed', wrap(({ payload }) => svc.seed(payload || {})));
 admin.define('reset', wrap(({ payload }) => svc.resetDemo(payload || {})));
 admin.define('remove', wrap(({ payload }) => svc.removeDemo(payload || {})));

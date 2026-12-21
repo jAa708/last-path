@@ -1,0 +1,34 @@
+# Last Path pattern replay 1 of 3: two networks, one storage service.
+# Inspired by: AWS, Amazon EBS event in one US East Availability Zone, 21 April 2011.
+# Source: https://aws.amazon.com/message/65648/ (AWS summary dated 29 April 2011)
+# The summary says: during a planned upgrade of the primary EBS network's capacity, traffic meant to move off one
+# primary router was shifted by mistake onto the lower-capacity secondary network. The change
+# "disconnected both the primary and secondary network simultaneously".
+# This is a simplified pattern inspired by the public post-mortem, not the company's architecture.
+# Every id, name, k value and change used with this map is illustrative. Users and cost per hour are left out.
+# Pattern: storage traffic needs 1 of 2 networks. The primary network works while 1 of its 2 routers is up.
+# The secondary network has less capacity: in this map it carries the load only while both its links are up (k=2).
+type,id,name,extra
+service,volumes,Block storage volumes (one zone)
+ci,pri-rtr-1,Primary network router 1,type=Router;dc=Zone-1
+ci,pri-rtr-2,Primary network router 2,type=Router;dc=Zone-1
+ci,sec-link-1,Secondary network link 1,type=Network link;dc=Zone-1
+ci,sec-link-2,Secondary network link 2,type=Network link;dc=Zone-1
+ci,stor-1,Storage node 1,type=Storage node;dc=Zone-1
+ci,stor-2,Storage node 2,type=Storage node;dc=Zone-1
+ci,stor-3,Storage node 3,type=Storage node;dc=Zone-1
+group,g-primary,Primary storage network,k=1
+member,g-primary,pri-rtr-1
+member,g-primary,pri-rtr-2
+group,g-secondary,Secondary storage network (lower capacity),k=2
+member,g-secondary,sec-link-1
+member,g-secondary,sec-link-2
+group,g-storage-net,Storage network (primary or secondary),k=1
+member,g-storage-net,g-primary
+member,g-storage-net,g-secondary
+group,g-stor,Storage nodes,k=2
+member,g-stor,stor-1
+member,g-stor,stor-2
+member,g-stor,stor-3
+depends,volumes,g-storage-net
+depends,volumes,g-stor

@@ -11,6 +11,10 @@ const CHANGE_PREFIX = 'chg:';
 const VERDICT_PREFIX = 'vrd:';
 const CLEANUP_PREFIX = 'cleanup:';
 const SCHEDULE = 'schedule-index';
+export const MAX_CHANGES = 1000;
+export const manualSource = () => ({
+  mode: 'manual', jql: '', startField: null, endField: null, ciField: null, ciPrefix: '', lastSync: null,
+});
 const PREVIOUS_MAP = 'demo:previous-map';
 const RESET_MESSAGE = 'The demo schedule is updating. Finish the reset in Last Path setup.';
 const HOUR = { value: 1, unit: 'HOURS' };
@@ -31,7 +35,8 @@ export async function getWindows() {
   return windows.map((w) => w.id === 'f-qe' && w.name === 'Quarter-end freeze' ? { ...w, name: 'Change freeze' } : w);
 }
 
-export async function getSettings() { return (await kvs.get(KEYS.settings)) || { bufferMin: 30, tz: 'UTC' }; }
+const defaults = (s) => ({ bufferMin: 30, tz: 'UTC', source: manualSource(), ...s });
+export async function getSettings() { return defaults(await kvs.get(KEYS.settings)); }
 export async function setSettings(s) { await kvs.set(KEYS.settings, bounded(s)); }
 
 async function listPrefix(prefix, deadline = Infinity) {
@@ -109,7 +114,7 @@ export async function ensureAliases(ids, revision) {
   }, { maintenance: true });
 }
 const byStart = (a, b) => a.start - b.start || String(a.key).localeCompare(String(b.key));
-function nextIndex(index, add = [], remove = []) {
+function nextIndex(index, add = [], remove = [], fromSync = false) {
   const ids = new Set(index.ids);
   const aliases = { ...index.aliases };
   for (const id of add) {
@@ -120,7 +125,12 @@ function nextIndex(index, add = [], remove = []) {
     ids.delete(String(id));
     delete aliases[id];
   }
-  return { ...index, aliases, revision: index.revision + 1, ids: [...ids] };
+  // Cache refreshes can change Jira metadata without affecting a plan.
+  // Keep the last local edit as a separate fence, including same-value
+  // saves. The normal revision still protects every read and write.
+  const revision = index.revision + 1;
+  const localRevision = fromSync ? index.localRevision ?? index.revision : revision;
+  return { ...index, aliases, revision, localRevision, ids: [...ids] };
 }
 export async function listChanges(index) {
   const [meta, rows] = await Promise.all([index || schedule(), listPrefix(CHANGE_PREFIX)]);
@@ -153,9 +163,9 @@ export async function readState({ allowReset = false } = {}) {
     if (index.revision !== await getRevision()) continue;
     const shift = index.rollover;
     return {
-      topology, windows: shift?.windows || windows, settings: shift?.settings || settings,
+      topology, windows: shift?.windows || windows, settings: shift?.settings ? defaults(shift.settings) : settings,
       changes: index.seeding ? changes.filter((c) => !index.seeding.includes(c.id)) : changes,
-      revision: index.revision, rolling: !!shift,
+      revision: index.revision, localRevision: index.localRevision ?? index.revision, rolling: !!shift,
     };
   }
   throw new Error('The schedule is updating. Refresh in a moment.');
@@ -167,45 +177,137 @@ export async function getChange(id, index) {
   const meta = index || await schedule();
   if (meta.resetting) throw new Error(RESET_MESSAGE);
   if (meta.discarded?.includes(String(id))) return undefined;
+  // During promotion a reader may still hold the pre-cleanup index.
+  // A staging key disappears only after all canonical rows are durable.
+  if (meta.staged?.includes(String(id))) {
+    const staged = await kvs.get('stage:' + id);
+    if (staged) return staged;
+  }
   return kvs.get(CHANGE_PREFIX + id);
 }
-export async function putChange(c) {
-  const index = nextIndex(await schedule(), [c.id]);
-  await kvs.transact().set(CHANGE_PREFIX + c.id, bounded(c)).set(SCHEDULE, index).execute();
+// An override belongs to the work item, even when a JQL or date change
+// takes it off the schedule. Explicit removal and inheritance clear it.
+export const getBuffer = (id) => kvs.get('buffer:' + id);
+// Upgrade pre-v3-fix rows on the way out, before the only copy of
+// an existing override could be lost to the search or housekeeping.
+export async function preserveBuffers(changes, ids) {
+  const leaving = new Set(ids);
+  const overrides = changes.filter((c) => c.bufferMin != null && leaving.has(c.id));
+  await batchSetChecked(overrides.map((c) => ({ key: 'buffer:' + c.id, value: c.bufferMin })));
 }
-export async function deleteChange(id) { await deleteChanges([id]); }
-export async function deleteChanges(ids) {
+export async function putChange(c, { saveBuffer = false, fromSync = false } = {}) {
+  if (!saveBuffer) return putChanges([c], fromSync);
+  const index = nextIndex(await schedule(), [c.id]);
+  const tx = kvs.transact().set(SCHEDULE, bounded(index)).set(CHANGE_PREFIX + c.id, bounded(c));
+  const key = 'buffer:' + c.id;
+  await (c.bufferMin == null ? tx.delete(key) : tx.set(key, c.bufferMin)).execute();
+}
+// The index and each set of rows share a revision. A reader straddling a
+// batch sees a new revision and an outstanding plan can no longer be applied.
+export async function putChanges(rows, fromSync = false) {
+  if (!rows.length) return;
+  let index = await schedule();
+  for (let i = 0; i < rows.length;) {
+    // Leave room in a 4 MB transaction for the index even if individual
+    // Jira fields approach the value ceiling.
+    let size = 0;
+    const slice = [];
+    while (i < rows.length && slice.length < 24) {
+      const bytes = Buffer.byteLength(JSON.stringify(rows[i]));
+      if (slice.length && size + bytes > 3500000) break;
+      size += bytes;
+      slice.push(rows[i++]);
+    }
+    index = nextIndex(index, slice.map((c) => c.id), [], fromSync);
+    let tx = kvs.transact();
+    for (const row of slice) tx = tx.set(CHANGE_PREFIX + row.id, bounded(row));
+    await tx.set(SCHEDULE, bounded(index)).execute();
+  }
+}
+export async function deleteChange(id) {
+  const index = nextIndex(await schedule(), [], [id]);
+  await kvs.transact().set(SCHEDULE, index).delete(CHANGE_PREFIX + id).delete('buffer:' + id).execute();
+}
+export async function deleteChanges(ids, { fromSync = false } = {}) {
   let index = await schedule();
   for (let i = 0; i < ids.length; i += 24) {
     const slice = ids.slice(i, i + 24);
-    index = nextIndex(index, [], slice);
+    index = nextIndex(index, [], slice, fromSync);
     let tx = kvs.transact().set(SCHEDULE, index);
     for (const id of slice) tx = tx.delete(CHANGE_PREFIX + id);
     await tx.execute();
   }
 }
 
-// A reset exceeds the transaction limit. Persist the full small demo target before overwriting any rows.
-// Publish the map, window, membership, missing list and end of the updating state in one transaction.
-// Until that transaction succeeds even the raw keys of unrelated tracked work remain untouched.
-export async function beginReset(settings, resetting) {
-  const index = { ...nextIndex(await schedule()), resetting: true };
-  await kvs.transact().set(SCHEDULE, index).set(KEYS.settings, bounded({ ...settings, resetting })).execute();
-}
-export async function finishReset(op, topology, settings, windows) {
-  const { rows, drop, unreadable } = op;
-  const ids = rows.map((c) => c.id);
-  await batchSetChecked(rows.map((c) => ({ key: CHANGE_PREFIX + c.id, value: c })));
-  await queueCleanup(drop);
-  const index = nextIndex(await schedule(), ids, drop);
+// Publish a complete replacement in one transaction. Larger replacements
+// stage rows outside the live prefix. Until the index flips, a failed batch
+// cannot change the schedule. After the flip, readers use stage: until all
+// canonical keys exist. A later writer can finish an interrupted copy.
+export async function publish(rows, drop, settings, options = {}) {
+  const reset = options.topology ? options : null;
+  const ids = rows.map((row) => row.id);
+  const index = nextIndex(await schedule(), ids, drop, options.fromSync);
   delete index.resetting;
-  if (drop.length) index.discarded = drop;
-  const missing = unreadable.filter((id) => ids.includes(id));
-  const tx = kvs.transact().set(SCHEDULE, bounded(index)).set(KEYS.settings, bounded(settings))
-    .set(KEYS.topology, bounded(topology)).set(KEYS.windows, bounded(windows));
-  await (missing.length ? tx.set('missing', missing) : tx.delete('missing')).execute();
-  try { await discardRows(index); } catch (e) { console.warn('Reset row cleanup deferred', e.message); }
+  const stage = !!reset || rows.length + drop.length > 23 || Buffer.byteLength(JSON.stringify(rows)) > 3400000;
+  if (stage) {
+    if (ids.length) index.staged = ids;
+    if (drop.length) index.discarded = drop;
+  }
+  let tx = kvs.transact().set(SCHEDULE, bounded(index)).set(KEYS.settings, bounded(settings));
+  if (!stage) {
+    for (const row of rows) tx = tx.set(CHANGE_PREFIX + row.id, bounded(row));
+    for (const id of drop) tx = tx.delete(CHANGE_PREFIX + id);
+  }
+  if (reset) {
+    tx = tx.set(KEYS.topology, bounded(reset.topology)).set(KEYS.windows, bounded(reset.windows));
+    tx = reset.missing.length ? tx.set('missing', reset.missing) : tx.delete('missing');
+  }
+  try {
+    if (stage) await batchSetChecked(rows.map((value) => ({ key: 'stage:' + value.id, value })));
+    await queueCleanup(drop);
+    await tx.execute();
+  } catch (error) {
+    // A lost receipt is not evidence that the switch failed. Do not
+    // remove a published row or turn a committed reset into a retry.
+    const live = await schedule();
+    if (live.revision !== index.revision) {
+      if (stage) await batchDeleteChecked(ids.map((id) => 'stage:' + id))
+        .catch(() => console.warn('Could not discard unused staging rows.'));
+      throw error;
+    }
+  }
+  if (stage) {
+    try { await finishPublication(index, rows); } catch (e) { console.warn('Row cleanup deferred', e.message); }
+  }
 }
+
+async function finishPublication(index, rows) {
+  if (index.staged?.length) {
+    const { staged, ...clean } = index;
+    const values = rows || await Promise.all(staged.map((id) => getChange(id, index)));
+    await batchSetChecked(values.map((value) => ({ key: CHANGE_PREFIX + value.id, value })));
+    await batchDeleteChecked(staged.map((id) => 'stage:' + id));
+    await kvs.set(SCHEDULE, clean);
+    index = clean;
+  }
+  await discardRows(index);
+}
+
+export async function saveTeam(topology, settings, windows) {
+  const { pendingDemo, sourceCursor, ...team } = settings;
+  // Keep large maps separate from settings. A failed seed leaves these
+  // dormant until the next load replaces them.
+  await kvs.transact().set('team:map', bounded(topology)).set('team:settings', bounded(team))
+    .set('team:windows', bounded(windows)).execute();
+}
+export async function teamSetup() {
+  const [topology, settings, windows] = await Promise.all(['team:map', 'team:settings', 'team:windows'].map((key) => kvs.get(key)));
+  return { topology, settings, windows };
+}
+export async function forgetTeam() {
+  await batchDeleteChecked(['team:map', 'team:settings', 'team:windows']);
+}
+
 // Prefix queries also find pre-index rows. Keep the committed exclusion list until all those keys are
 // physically gone, even if cleanup was interrupted. Every writer completes this before re-adding a row.
 async function discardRows(index) {
@@ -230,13 +332,15 @@ export async function cancelSeed(previous, settings) {
   await deleteChanges(seeding);
   await commitMap(previous, settings);
 }
-export async function commitMap(topology, settings, windows) {
+export async function commitMap(topology, settings, windows, importedTeam) {
   const index = nextIndex(await schedule());
   const staged = index.seeding;
+  delete index.resetting;
   delete index.seeding;
   delete index.rollover;
   let tx = kvs.transact().set(SCHEDULE, index).set(KEYS.settings, bounded(settings));
   if (staged) tx = tx.delete(PREVIOUS_MAP);
+  if (importedTeam) tx = tx.set('team:map', bounded(topology)).set('team:settings', bounded(importedTeam));
   if (topology !== undefined) tx = topology ? tx.set(KEYS.topology, bounded(topology)) : tx.delete(KEYS.topology);
   if (windows !== undefined) tx = windows ? tx.set(KEYS.windows, bounded(windows)) : tx.delete(KEYS.windows);
   await tx.execute();
@@ -309,6 +413,11 @@ export async function runCabLinksOnce(token, post) {
 }
 
 // Several changes and the plan deletion in one transaction (all or nothing; at most 25 operations).
+export async function consumePlan(id, guard) {
+  const tx = kvs.transact().delete('plan:' + id);
+  guard();
+  await tx.execute();
+}
 export async function applyMoves(changes, planId, guard) {
   if (changes.length > 12) throw new Error('This plan is too large to apply. Plan again.');
   const index = nextIndex(await schedule(), changes.map((c) => c.id));
@@ -374,6 +483,21 @@ export async function claimCabPack(key) {
 // including the revision check and commit. It lasts longer than either a UI invocation or a Rovo action.
 // https://developer.atlassian.com/platform/forge/storage-reference/kvs-api/#change-write-conflict-strategy
 const WRITER = 'schedule-writer';
+export async function checkRevision(revision) {
+  if (revision !== await getRevision()) throw new Error('The schedule changed. Refresh and try again.');
+}
+
+// Only serialize competing operations on the same resource. A Jira round
+// trip must never reserve the installation-wide schedule writer.
+export async function withClaim(key, fn, { optional = false } = {}) {
+  if (!await claim(key, { value: 90, unit: 'SECONDS' })) {
+    if (optional) return undefined;
+    throw new Error('This operation is already in progress. Try again in a moment.');
+  }
+  try { return await fn(); }
+  finally { await release(key).catch((e) => console.warn('Operation lock will expire', e.message)); }
+}
+
 export async function withWriter(fn, { maintenance = false, wait = true, resumeReset = false } = {}) {
   for (let attempt = 0; attempt < (wait ? 16 : 1); attempt += 1) {
     if (attempt) await new Promise((resolve) => { setTimeout(resolve, 75); });
@@ -381,7 +505,7 @@ export async function withWriter(fn, { maintenance = false, wait = true, resumeR
     try {
       const [index, settings] = await Promise.all([schedule(), maintenance ? null : getSettings()]);
       if (index.resetting && !resumeReset) throw new Error(RESET_MESSAGE);
-      if (index.discarded) await discardRows(index);
+      if (index.staged || index.discarded) await finishPublication(index);
       if (!maintenance) {
         if (settings.removal) throw new Error('Demo removal is in progress. Finish it in Last Path setup.');
         if (settings.pendingDemo) throw new Error('Demo loading is in progress. Click Load demo again in Last Path setup.');

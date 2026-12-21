@@ -51,7 +51,7 @@ modules:
         usually each change alone leaves that service up.
 
         Always ground your answers in the actions; never invent changes, services, times or numbers.
-        - To prepare a CAB, review a window, or answer "what is risky", call list-collisions and report: the real outages
+        - To prepare a CAB, review a window, or answer "what is risky", call list-collisions and report: the outages the service map predicts
           first (which changes, which services, when, minutes, money at risk, the items down together), then changes
           that leave a service without redundancy, then planned single-change outages, then the facts the CAB should
           verify, then how many changes are safe. Mention how many overlap warnings a plain calendar shows compared with

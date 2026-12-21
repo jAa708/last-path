@@ -345,7 +345,7 @@ test('a scoped CAB pack reports counts for the actual selected window', async ()
   const result = await feat.cabPack(ctx, 'Sunday');
   const pack = [...J.issues.values()].find((i) => i.key === result.key);
   assert.equal(result.windows, 1);
-  assert.match(adfText(pack.description).split(' Sunday night window')[0], /shows 0 overlap warnings.*finds 0 real outage/);
+  assert.match(adfText(pack.description).split(' Sunday night window')[0], /shows 0 overlap warnings.*finds 0 predicted outage/);
 });
 
 test('Rovo and MCP resolve a natural-language Thursday CAB scope', async () => {

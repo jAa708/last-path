@@ -5,7 +5,7 @@ const FAKES = {
   '@forge/kvs': './fakes/forge-kvs.mjs',
   '@forge/resolver': './fakes/forge-resolver.mjs',
 };
-export async function resolve(specifier, context, nextResolve) {
+export function resolve(specifier, context, nextResolve) {
   if (FAKES[specifier]) return { url: new URL(FAKES[specifier], import.meta.url).href, shortCircuit: true };
   return nextResolve(specifier, context);
 }

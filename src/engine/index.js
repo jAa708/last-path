@@ -282,7 +282,7 @@ function minimalCovers(target, candidates) {
   }, target.length);
 }
 
-function changeEnd(c, bufferMin) { return c.end + (bufferMin || 0) * MINUTE; }
+function changeEnd(c, bufferMin = 30) { return c.end + (c.bufferMin ?? bufferMin ?? 0) * MINUTE; }
 const cisOf = (combo, svcCis) => new Set(combo.flatMap((c) => c.cis.filter((ci) => svcCis.has(ci))));
 
 // Per-event amounts are useful to explain each cause, but two planned jobs can take the same service down
@@ -466,7 +466,7 @@ function splitExposure(ev, collisions, now, byOwner = false, checkBudget) {
 // Callers running many analyses may supply a budget check that throws to abandon an unfinished result.
 // Without that callback this remains an exact, clock-independent analysis. The board and whatIf request
 // the original slices for clipping. Other callers receive only the merged events and per-change verdicts.
-function analyze({ topology, changes, bufferMin = 30, services: compiled, now = null, checkBudget, includeSlices = false }) {
+function analyze({ topology, changes, bufferMin = 30, services: compiled, now = null, checkBudget, includeSlices = false, planning = false }) {
   const services = compiled || compileServices(topology, checkBudget);
   const list = (changes || []).filter((c) => c && Array.isArray(c.cis) && Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start);
   const points = [...new Set(list.flatMap((c) => [c.start, changeEnd(c, bufferMin)]))].sort((a, b) => a - b);
@@ -609,6 +609,10 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
   }
   exposures.sort((a, b) => b.usersAffected - a.usersAffected);
 
+  // Trials use the exact risks but never display calendar pairs, individual
+  // verdicts or a downtime bill. Avoid building those large, unused views.
+  if (planning) return { collisions, coveredCollisions, alone, exposures, runUps };
+
   // What a plain change calendar flags: pairs of changes whose planned windows overlap (no rollback buffer: a calendar
   // only knows planned times) and that touch a common service.
   const svcOf = new Map(list.map((c) => [c.key, services.filter((s) => c.cis.some((ci) => s.cis.has(ci))).map((s) => s.id)]));
@@ -703,12 +707,20 @@ function overlaps(a0, a1, b0, b1) { return a0 < b1 && b0 < a1; }
 function addsDowntime(before, after, checkBudget) {
   for (const event of after) {
     for (const svc of event.services) {
-      checkBudget();
+      checkBudget?.();
       const covered = before.get(svc.id)?.intervals || [];
       if (svc.intervals.some(([start, end]) => !covered.some(([a, b]) => a <= start && end <= b))) return true;
     }
   }
   return false;
+}
+
+// Re-use the planner's service-by-service test after a Jira refusal.
+// A better total alone can hide new minutes of downtime on another service.
+function safeTransition(before, after) {
+  const live = (r) => r.collisions.filter((e) => !e.past);
+  return !addsDowntime(outageIntervals(live(before)), live(after)) &&
+    !addsDowntime(outageIntervals(before.alone), after.alone);
 }
 
 function stillAffected(target, remaining) {
@@ -742,7 +754,6 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   const slot = slotMin * MINUTE;
   if (!(slot > 0)) throw new RangeError('slotMin must be positive');
   const earliest = now + leadMin * MINUTE;
-  const buffer = bufferMin * MINUTE;
   let working = changes;
   let services;
   let before;
@@ -761,6 +772,43 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   const better = (a, b) => { for (let i = 0; i < a.length; i += 1) { if (a[i] !== b[i]) return a[i] < b[i]; } return false; };
   const evaluate = (jobs) => analyze({ topology, changes: jobs, bufferMin, services, now, checkBudget: checkAnalysis });
 
+  // A positive gap in the buffered schedule separates independent sets of
+  // findings. No change, merged event, or exposure owner can span it. Keep
+  // touching intervals together (handoffs), and include every component
+  // reached by either end of the move, even when a move bridges a gap.
+  function components() {
+    const out = [];
+    for (const job of [...working].sort((a, b) => a.start - b.start)) {
+      checkAnalysis();
+      const end = changeEnd(job, bufferMin);
+      if (!out.length || out.at(-1).end < job.start) out.push({ start: job.start, end, keys: [] });
+      const group = out.at(-1);
+      group.end = Math.max(group.end, end);
+      group.keys.push(job.key);
+    }
+    return out;
+  }
+  function trialResult(cand, groups) {
+    const moved = { ...working.find((c) => c.key === cand.key), start: cand.t, end: cand.t + cand.dur };
+    const end = changeEnd(moved, bufferMin);
+    const keys = new Set();
+    for (const group of groups) {
+      checkAnalysis();
+      if (group.keys.includes(cand.key) || (group.start <= end && group.end >= moved.start)) {
+        for (const key of group.keys) keys.add(key);
+      }
+    }
+    const jobs = working.filter((c) => keys.has(c.key)).map((c) => c.key === cand.key ? moved : c);
+    const result = analyze({ topology, changes: jobs, bufferMin, services, now, checkBudget: checkAnalysis, planning: true });
+    for (const kind of ['collisions', 'alone', 'exposures', 'coveredCollisions', 'runUps']) {
+      for (const e of current[kind]) if (!keys.has(e.changes[0])) result[kind].push(e);
+    }
+    const outages = live(result);
+    result.totals = { collisions: outages.length, costAtRisk: outages.reduce((sum, e) => sum + e.costAtRisk, 0),
+      exposures: liveExposures(result).length };
+    return result;
+  }
+
   // Merge the two directions of each window's grid in increasing distance from the original start.
   // Keeping only the next slot in each direction avoids constructing and sorting years of slots up front.
   function* candidates(target) {
@@ -770,6 +818,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       const ch = working.find((c) => c.key === key);
       if (!ch || ch.locked || ch.start <= earliest) continue;
       const dur = ch.end - ch.start;
+      const buffer = changeEnd(ch, bufferMin) - ch.end;
       for (const window of maint) {
         checkBudget();
         const first = window.start + Math.max(0, Math.ceil((earliest - window.start) / slot)) * slot;
@@ -778,7 +827,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
         const offset = (ch.start - first) / slot;
         const left = Math.min(last, first + (Math.ceil(offset) - 1) * slot);
         const right = Math.max(first, first + (Math.floor(offset) + 1) * slot);
-        const job = { key, dur, window, origin: ch.start };
+        const job = { key, dur, buffer, window, origin: ch.start };
         if (left >= first) cursors.push({ ...job, t: left, step: -slot, limit: first });
         if (right <= last) cursors.push({ ...job, t: right, step: slot, limit: last });
       }
@@ -794,7 +843,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
         if (compare(cursors[i], cursors[next]) < 0) next = i;
       }
       const cursor = cursors[next];
-      const { key, t, dur, window, step, limit } = cursor;
+      const { key, t, dur, buffer, window, step, limit } = cursor;
       const candidate = { key, t, dur, window, delay: delay(cursor) };
       cursor.t += step;
       if (step < 0 ? cursor.t < limit : cursor.t > limit) cursors.splice(next, 1);
@@ -817,6 +866,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     const currentScore = score(current);
     const joint = outageIntervals(curLive, checkAnalysis);
     const planned = outageIntervals(current.alone, checkAnalysis);
+    const groups = components();
     let best = null;
     let trials = 0;
     for (const cand of candidates(target)) {
@@ -825,8 +875,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
         limited.add(target.id);
         break;
       }
-      const trial = working.map((c) => (c.key === cand.key ? { ...c, start: cand.t, end: cand.t + cand.dur } : c));
-      const res = evaluate(trial);
+      const res = trialResult(cand, groups);
       checkBudget();
       trials += 1;
       const resLive = live(res);
@@ -851,6 +900,11 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     const ch = working.find((c) => c.key === best.key);
     const prev = moves.find((m) => m.key === best.key);
     const to = { start: best.to, end: best.to + (ch.end - ch.start) };
+    // Restore canonical whole-schedule ordering before choosing another
+    // target. A timeout here leaves the previous completed plan untouched.
+    const next = working.map((c) => (c.key === best.key ? { ...c, ...to } : c));
+    best.res = evaluate(next);
+    checkBudget();
     // A job can be moved twice during the search. The caller sees one move from the
     // original start to the final destination, so recheck its earlier targets too.
     const targets = targetsByJob.get(ch.key) || [];
@@ -877,7 +931,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     else {
       moves.push({ key: best.key, summary: ch.summary, kind, partial, from: { start: ch.start, end: ch.end }, to, window: best.window.name, resolves: target.id, reason, cis: [...ch.cis] });
     }
-    working = working.map((c) => (c.key === best.key ? { ...c, start: to.start, end: to.end } : c));
+    working = next;
     current = best.res;
   };
 
@@ -972,10 +1026,12 @@ module.exports = {
   compileServices,
   minimalSubsets,
   minimalCovers,
+  changeEnd,
   analyze,
   clipEvent,
   splitExposure,
   proposeReslot,
+  safeTransition,
   suggestGroups,
   singlePointsOfFailure,
 };

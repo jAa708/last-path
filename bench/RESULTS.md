@@ -3,6 +3,8 @@
 Ran `node bench\run_bench.js` on 2026-12-21T05:28:46.219Z with Node v26.15.1 (win32 x64).
 Measured from an internal commit; the public history is squashed, so match the measured files by the SHA-256
 hashes in `results.json` (computed with LF line endings, as the repository serves them).
+The protocol was later renamed from `PREREGISTRO.md` to `PREREGISTRATION.md` (an English file name); its content
+and hash are unchanged, so `results.json` still lists it under the old name.
 Measurement time was 122.38 s. The rollback buffer was 30 min.
 
 | Question | Result | Criterion | Verdict |
@@ -104,4 +106,4 @@ The amount is hourly rate times minutes divided by sixty for downtime. Exposure 
 | no-redundancy-joint | D08 + D09 | Email | 60 | 9,000 | 0.00 |
 | no-redundancy-joint | D05 + D06 | Online store | 10 | 65,000 | 0.00 |
 
-See [the protocol](PREREGISTRO.md), [methods and limitations](README.md) and [all observations](results.json).
+See [the protocol](PREREGISTRATION.md), [methods and limitations](README.md) and [all observations](results.json).

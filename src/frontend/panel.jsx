@@ -1,14 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, DatePicker, Inline, Label, LinkButton, LoadingButton, Lozenge, SectionMessage, SectionMessageAction, Select, Stack, Text,
+  Box, Button, Checkbox, DatePicker, Inline, Label, LinkButton, LoadingButton, Lozenge, SectionMessage, SectionMessageAction, Select, Stack, Text,
   Textfield, TimePicker, xcss,
 } from '@forge/react';
+import { acceptSave, replacementEnd } from './forms';
 import { call, appLinks, goTo, verdictOf, MODULES, SETUP_PATH } from './api';
 import { Changes, Diagrams, Failure, Loading, Rich, useRovo, AskCabPrep } from './parts';
 
 const card = xcss({ padding: 'space.150', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
 const BASE_DURATIONS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720];
 const CUSTOM = 'custom';
+const BUFFERS = [0, 15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
+const DEFAULT_BUFFER = 'default';
+const fromJira = (view) => view.origin === 'jira' && view.fromFields;
 const durLabel = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`);
 // Every quarter hour of the day: maintenance windows are at night, and the picker's default list is office hours.
 const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
@@ -19,35 +23,47 @@ function Editor({ view, onSaved, onCancel }) {
   const [date, setDate] = useState(d.date);
   const [time, setTime] = useState(d.time);
   const [dur, setDur] = useState(d.durationMin);
+  const [replaceEnd, setReplaceEnd] = useState(false);
+  const keepEnd = view.fixedEnd && !replaceEnd;
   const [useCustom, setUseCustom] = useState(!BASE_DURATIONS.includes(d.durationMin));
   // The minutes box is uncontrolled (its typed text is only read on save), so fast typing never loses keys.
   const custom = useRef(String(d.durationMin));
-  const [cis, setCis] = useState(view.change ? view.change.cis : []);
+  const [previewMinutes, setPreviewMinutes] = useState(d.durationMin);
+  const newEnd = replaceEnd && replacementEnd(date, time, useCustom ? previewMinutes : dur, view.tz);
+  const jira = fromJira(view);
+  const known = new Set(view.cis.map((c) => c.id));
+  const initial = (view.change && view.change.cis) || view.initialCis || [];
+  const [cis, setCis] = useState(jira ? initial.filter((id) => known.has(id)) : initial);
+  const [buffer, setBuffer] = useState(view.bufferOverride == null ? DEFAULT_BUFFER : view.bufferOverride);
   const [err, setErr] = useState(null);
   const [offsets, setOffsets] = useState([]);
   const [saving, setSaving] = useState(false);
-  const known = new Set(view.cis.map((c) => c.id));
-  const unknown = cis.filter((id) => !known.has(id));
-  // Items that are no longer in the map stay visible, marked, so they can be removed or replaced on purpose.
+  const unknown = (jira ? initial : cis).filter((id) => !known.has(id));
   const options = [
     ...view.cis.map((c) => ({ label: c.label, value: c.id })),
-    ...unknown.map((id) => ({ label: `${id} · not in the map (remove it)`, value: id })),
+    ...(jira ? [] : unknown).map((id) => ({ label: `${id} · not in the map (remove it)`, value: id })),
   ];
   const durations = [...BASE_DURATIONS.map((m) => ({ label: durLabel(m), value: m })), { label: 'Other…', value: CUSTOM }];
+  const siteBuffer = view.defaultBufferMin == null ? 30 : view.defaultBufferMin;
+  const buffers = [{ label: `Site default (${siteBuffer} min)`, value: DEFAULT_BUFFER }, ...[...new Set([...BUFFERS, siteBuffer, view.bufferOverride])].filter(Number.isInteger).sort((a, b) => a - b).map((m) => ({ label: m ? durLabel(m) : 'None', value: m }))];
 
   const save = async (chosenOffset) => {
     setErr(null); setOffsets([]);
     if (!date || !time) { setErr('Pick a date and a start time.'); return; }
     const minutes = useCustom ? Number(custom.current) : dur;
-    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 10080) { setErr('The duration must be a whole number of minutes from 5 to 10,080 (7 days).'); return; }
-    if (!cis.length) { setErr('Pick at least one configuration item.'); return; }
-    if (unknown.length) { setErr(`Remove or replace the items that are not in the map: ${unknown.join(', ')}.`); return; }
+    if (!keepEnd && (!Number.isInteger(minutes) || minutes < 5 || minutes > 10080)) { setErr('The duration must be a whole number of minutes from 5 to 10,080 (7 days).'); return; }
+    if (!cis.length && !(jira && !initial.some((id) => known.has(id)))) { setErr('Pick at least one configuration item.'); return; }
+    if (!jira && unknown.length) { setErr(`Remove or replace the items that are not in the map: ${unknown.join(', ')}.`); return; }
     setSaving(true);
     // The saved offset only applies while the date and time are unchanged; a repeated local time needs a chosen one.
     const keep = d.offset && date === d.date && time === d.time ? d.offset : null;
     const offset = chosenOffset || keep;
     try {
-      onSaved(await call('saveChange', { date, time, durationMin: minutes, cis, ...(offset ? { offset } : {}) }));
+      const result = await call('saveChange', {
+        date, time, durationMin: minutes, replaceEnd, cis, jiraVersion: view.jiraVersion,
+        bufferMin: buffer === DEFAULT_BUFFER ? null : buffer, ...(offset ? { offset } : {}),
+      });
+      acceptSave(result, onSaved, setErr);
     } catch (e) {
       setErr(e.message);
       const found = /happens twice|occurs twice/.test(e.message) ? (e.message.match(/[+-]\d{2}:\d{2}/g) || []) : [];
@@ -59,28 +75,49 @@ function Editor({ view, onSaved, onCancel }) {
   return (
     <Box xcss={card}>
       <Stack space="space.150">
+        {jira ? <SectionMessage appearance="information"><Text>{`These come from Jira: ${jira.start} and ${jira.end}${jira.ci ? `, and ${jira.ci}` : ''}. Only edited fields are written back. Rollback time stays in Last Path.`}</Text></SectionMessage> : null}
         {d.hint ? <Text>{d.hint}</Text> : null}
-        {unknown.length ? <SectionMessage appearance="warning"><Text>{`Not in the current service map: ${unknown.join(', ')}. Remove ${unknown.length === 1 ? 'it' : 'them'} below and pick the right items before saving.`}</Text></SectionMessage> : null}
-        <Stack space="space.050"><Label labelFor="lp-date">{`Date (${view.tz || view.zone})`}</Label><DatePicker id="lp-date" value={date} onChange={setDate} /></Stack>
-        <Stack space="space.050"><Label labelFor="lp-time">Start</Label><TimePicker id="lp-time" value={time} onChange={setTime} times={TIMES} timeIsEditable /></Stack>
-        <Stack space="space.050">
-          <Label labelFor="lp-dur">Duration</Label>
-          <Select
-            id="lp-dur"
-            options={durations}
-            value={useCustom ? durations[durations.length - 1] : durations.find((x) => x.value === dur)}
-            onChange={(o) => { if (o.value === CUSTOM) { custom.current = String(dur); setUseCustom(true); } else { setUseCustom(false); setDur(o.value); } }}
-          />
-        </Stack>
-        {useCustom ? (
+        {unknown.length ? <SectionMessage appearance="warning"><Text>{jira ? `Outside the map · ${unknown.join(', ')}. These stay in Jira.` : `Not in the current service map: ${unknown.join(', ')}. Remove ${unknown.length === 1 ? 'it' : 'them'} below and pick the right items before saving.`}</Text></SectionMessage> : null}
+        <Stack space="space.050"><Label labelFor="lp-date">{`Date (${view.tz || view.zone})`}</Label><DatePicker placeholder="Choose a date" id="lp-date" value={date} onChange={setDate} /></Stack>
+        <Stack space="space.050"><Label labelFor="lp-time">Start</Label><TimePicker timeFormat="HH:mm" placeholder="HH:MM" id="lp-time" value={time} onChange={setTime} times={TIMES} timeIsEditable /></Stack>
+        {view.fixedEnd ? (
           <Stack space="space.050">
-            <Label labelFor="lp-min">Minutes (5 to 10,080)</Label>
-            <Textfield id="lp-min" type="number" min={5} max={10080} defaultValue={custom.current} onChange={(e) => { custom.current = e.target.value; }} />
+            <Text>{`Planned end in Jira · ${view.fixedEnd}`}</Text>
+            <Checkbox label="Replace the planned end" isChecked={replaceEnd} onChange={() => setReplaceEnd(!replaceEnd)} />
           </Stack>
         ) : null}
+        {!keepEnd ? (
+          <Stack space="space.050">
+            <Label labelFor="lp-dur">Duration</Label>
+            <Select
+              id="lp-dur"
+              options={durations}
+              value={useCustom ? durations[durations.length - 1] : durations.find((x) => x.value === dur)}
+              onChange={(o) => {
+                if (o.value === CUSTOM) { custom.current = String(dur); setPreviewMinutes(dur); setUseCustom(true); }
+                else { setUseCustom(false); setDur(o.value); }
+              }}
+            />
+          </Stack>
+        ) : null}
+        {!keepEnd && useCustom ? (
+          <Stack space="space.050">
+            <Label labelFor="lp-min">Minutes (5 to 10,080)</Label>
+            <Textfield id="lp-min" type="number" min={5} max={10080} defaultValue={custom.current} onChange={(e) => {
+              custom.current = e.target.value;
+              if (replaceEnd) setPreviewMinutes(Number(custom.current));
+            }} />
+          </Stack>
+        ) : null}
+        {newEnd ? <Text>{`New planned end · ${newEnd}`}</Text> : null}
         <Stack space="space.050">
           <Label labelFor="lp-cis">Configuration items this change takes down</Label>
           <Select id="lp-cis" isMulti options={options} value={options.filter((o) => cis.includes(o.value))} onChange={(v) => setCis((v || []).map((o) => o.value))} placeholder="For example san-b" />
+        </Stack>
+        <Stack space="space.050">
+          <Label labelFor="lp-buffer">Rollback time after the work</Label>
+          <Select id="lp-buffer" options={buffers} value={buffers.find((o) => o.value === buffer) || buffers[0]} onChange={(o) => setBuffer(o.value)} />
+          <Text size="small" color="color.text.subtle">Kept free in case the change has to be undone; the items stay down for it.</Text>
         </Stack>
         {err ? <SectionMessage appearance="error"><Text>{err}</Text></SectionMessage> : null}
         {offsets.length ? (
@@ -136,6 +173,7 @@ function Verdict({ view, rovo, links }) {
         <Lozenge appearance={v.appearance}>{v.text}</Lozenge>
         <Text>{`${ch.when}${ch.past ? ' · already happened' : ''}`}</Text>
       </Inline>
+      {fromJira(view) ? <Text size="small" color="color.text.subtle">{`From Jira: ${view.fromFields.start} and ${view.fromFields.end}${view.fromFields.ci ? ` · ${view.fromFields.ci}` : ''}${view.bufferOverride != null ? ` · ${view.bufferMin}-minute rollback time` : ''}.`}</Text> : null}
       <Rich>Takes down <Text as="strong">{ch.cis.join(', ')}</Text>{` · services depending on it: ${view.servicesTouched.join(', ') || 'none'}`}</Rich>
       {ch.unknownCis && ch.unknownCis.length ? (
         <SectionMessage appearance="warning" title="Not checked">
@@ -223,7 +261,9 @@ const App = () => {
     } catch (e) { if (current(n)) setError(e.message); }
     setBusy(null);
   };
-  const saved = (r) => { request.current += 1; afterWrite(r, 'Saved.'); setEditing(false); };
+  const saved = (r) => {
+    request.current += 1; afterWrite(r, 'Saved.'); setEditing(false);
+  };
 
   if (!view && error) return <Failure error={error} onRetry={() => { setError(null); load(true); }} />;
   if (!view) return <Loading text="Checking this change…" />;
@@ -241,12 +281,22 @@ const App = () => {
     if (!view.cis.length) return <Text>{`Last Path has no service map yet. A Jira administrator can load the demo in ${SETUP_PATH}.`}</Text>;
     return (
       <Stack space="space.150">
-        <Text>This work item is not in the change schedule. Add its planned window and the configuration items it takes down, and Last Path checks it against every other change and every service&apos;s redundancy.</Text>
+        {view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null}
+        {view.sourceHint === 'missing-dates' ? <SectionMessage appearance="information"><Text>{view.fixedEnd
+          ? `Add the missing start. The planned end in Jira is ${view.fixedEnd}.`
+          : 'This change matches the Jira search. Save here to fill in the missing dates in Jira.'}</Text></SectionMessage> : null}
+        {view.sourceHint === 'declined' ? <Text>This change was cancelled or turned down.</Text> : null}
+        {view.sourceHint === 'badDates' ? <Text>Check the planned dates in Jira. The end must follow the start.</Text> : null}
+        {view.sourceHint === 'past' ? <Text>This change ended more than 14 days ago.</Text> : null}
+        {view.sourceHint === 'overCap' ? <Text>The schedule is full. Ask an administrator to narrow the search.</Text> : null}
+        {view.sourceHint === 'not-in-jql' ? <Text size="small" color="color.text.subtle">Last Path reads changes from a Jira search set in setup, and this work item is not in it. You can still add it by hand.</Text> : null}
+        {!view.sourceHint && !view.sourceWarning ? <Text>This work item is not in the change schedule. Add its planned window and the configuration items it takes down, and Last Path checks it against every other change and every service&apos;s redundancy.</Text> : null}
         {error ? <Failure error={error} /> : null}
         {notice ? <SectionMessage appearance="information" actions={[<SectionMessageAction key="recheck" onClick={() => load(true)}>Re-check</SectionMessageAction>]}><Text>{notice}</Text></SectionMessage> : null}
         {view.canEdit === false ? <Text size="small" color="color.text.subtle">You cannot edit this work item, so you cannot add it to the schedule.</Text> : null}
         {editing ? <Editor view={view} onSaved={saved} onCancel={() => setEditing(false)} />
-          : view.canEdit === false || stale ? null : <Inline><Button appearance="primary" onClick={() => setEditing(true)}>Add to change schedule</Button></Inline>}
+          : view.canEdit === false || stale || (view.sourceHint && !['not-in-jql', 'missing-dates'].includes(view.sourceHint)) ? null : <Inline><Button appearance="primary" onClick={() => setEditing(true)}>Add to change schedule</Button></Inline>}
+        {!editing ? <Inline><LoadingButton isLoading={busy === 'check'} onClick={() => load(true)}>Re-check</LoadingButton></Inline> : null}
       </Stack>
     );
   }
@@ -257,6 +307,7 @@ const App = () => {
     <Stack space="space.200">
       {error ? <Failure error={error} /> : null}
       {notice ? <SectionMessage appearance="information" actions={[<SectionMessageAction key="recheck" onClick={() => load(true)}>Re-check</SectionMessageAction>]}><Text>{notice}</Text></SectionMessage> : null}
+      {view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null}
       {editing ? <Editor view={view} onSaved={saved} onCancel={() => setEditing(false)} /> : <Verdict view={view} rovo={rovo} links={links} />}
       {!editing && confirmRemove ? (
         <SectionMessage appearance="warning" title="Take this change off the schedule?">
@@ -272,12 +323,14 @@ const App = () => {
       {!editing && !confirmRemove ? (
         <Inline space="space.100" alignBlock="center" shouldWrap>
           {canEdit ? <Button isDisabled={!!busy} onClick={() => setEditing(true)}>Edit window</Button> : null}
-          {canEdit ? <Button appearance="subtle" isDisabled={!!busy} onClick={() => setConfirmRemove(true)}>Remove from schedule</Button> : null}
+          {canEdit && !fromJira(view) ? <Button appearance="subtle" isDisabled={!!busy} onClick={() => setConfirmRemove(true)}>Remove from schedule</Button> : null}
           <LoadingButton appearance="subtle" isLoading={busy === 'check'} onClick={() => load(true)}>Re-check</LoadingButton>
           {checkedAt ? <Text size="small" color="color.text.subtle">{`Checked at ${checkedAt}`}</Text> : null}
         </Inline>
       ) : null}
-      {!mayEdit ? <Text size="small" color="color.text.subtle">You can see this change but not edit it.</Text> : null}
+      {!mayEdit ? <Text size="small" color="color.text.subtle">{view.teamPaused
+        ? 'Editing your team’s changes resumes when the demo is removed.'
+        : 'You can see this change but not edit it.'}</Text> : null}
     </Stack>
   );
 };

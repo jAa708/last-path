@@ -9,10 +9,13 @@ installed.
 
 - the service dependency map: configuration item names, redundancy groups, and business services with user counts
   and cost per hour;
-- the maintenance windows and freezes;
-- settings: the schedule's time zone, and for the demo its project, its week and the ids of its work items;
-- for each tracked change: the work item id and key, its summary as of the last time it was saved in Last Path, its
-  planned window and its configuration items;
+- the maintenance windows (weekly rules) and freezes;
+- settings: the schedule's time zone, the rollback time, the JQL search and the ids and names of the fields Last Path
+  reads changes from, a summary of the last sync (counts, and up to 20 examples of item names that are not in the
+  map, with their work item keys), and for the demo its project, its week and the ids of its work items;
+- for each tracked change: the work item id and key, its summary as of the last time it was saved or synced, its
+  planned window, its configuration items, its own rollback time if it has one, and whether it came from the Jira
+  search or was added by hand;
 - the last verdict written to each tracked work item;
 - the ids of tracked work items Last Path could not read at its last check (at most once an hour, when someone opens
   the board);
@@ -49,8 +52,18 @@ keeps a small cleanup marker and tries again on later visits.
   change is named. Any other change appears as "a restricted change", "a change in another project" or "another
   change".
 
+**What it reads from Jira.** When changes come from Jira, Last Path runs the administrator's JQL search as the app and
+reads, for each work item it returns, the key, summary, status, resolution and the fields chosen in setup (planned
+start, planned end and the items taken down). It does this when someone opens the board, before the Rovo agent or an
+MCP tool answers (at most every two minutes), and when an administrator clicks Sync now. Keys and summaries are then
+shown only as described below.
+
 **What it writes to Jira.**
-- *Load demo:* creates demo work items labelled `last-path-demo`.
+- *Load demo:* creates demo work items labelled `last-path-demo`. In a project whose work type has planned start and
+  end fields, it fills them (and the items field) with the demo's times.
+- *Save a change in its sidebar, or apply a re-slot,* when the change comes from Jira: writes the planned start and
+  end (and, from the sidebar, the items field) into that work item, as the person who clicked, with their edit
+  permission.
 - *Apply a re-slot:* adds a comment to each moved work item that mentions the person who applied it, when that person
   may comment there (the board reports any comment Jira did not add or confirm). The comment is an
   internal note in Jira Service Management projects, and an ordinary comment in other project types.

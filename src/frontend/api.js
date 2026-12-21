@@ -29,7 +29,7 @@ export const money = (n) => `$${Math.round(n || 0).toLocaleString('en-US')}`;
 export const SETUP_PATH = 'Jira settings (gear icon) > Marketplace apps > Last Path setup, in the left menu';
 
 // “1 change”, “3 changes”; `many` for irregular plurals.
-export const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+export { plural, ago } from './forms';
 
 // Every screen uses the same names and colours for the verdicts (the README uses these names too).
 export const VERDICT = {

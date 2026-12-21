@@ -14,7 +14,7 @@ installation are needed.
 
 Run `node --test test\` for the engine and generator tests. Run
 `node bench\repro_exposure.js` for the small example of missing exposure
-minutes. The [pre-registration](PREREGISTRO.md) fixes the questions, seeds,
+minutes. The [pre-registration](PREREGISTRATION.md) fixes the questions, seeds,
 sample sizes, calculation rules and thresholds.
 
 ### Repeating the run in a restricted Windows shell
@@ -41,7 +41,7 @@ clock on every machine. Elapsed time will vary.
 ## What was generated
 
 All distributions, service sizes, costs and scheduling choices are synthetic
-assumptions. The source for the units and ranges is the [protocol](PREREGISTRO.md).
+assumptions. The source for the units and ranges is the [protocol](PREREGISTRATION.md).
 The [demo](../src/engine/demo.js) supplies only the fixed comparison case
 and an example of the topology format. No customer observations or external
 economic figures enter the benchmark.

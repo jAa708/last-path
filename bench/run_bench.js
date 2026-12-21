@@ -38,7 +38,7 @@ function metadata(quick) {
   assert.match(gitHead, /^[0-9a-f]{40,64}$/i);
 
   // Hash local sources too. A worktree's HEAD alone cannot identify uncommitted files.
-  const files = ['bench/PREREGISTRO.md', 'bench/run_bench.js', 'bench/bruteforce.js',
+  const files = ['bench/PREREGISTRATION.md', 'bench/run_bench.js', 'bench/bruteforce.js',
     'src/engine/generator.js', 'src/engine/index.js', 'src/engine/demo.js', 'src/engine/extras.js'];
   const sha256 = Object.fromEntries(files.map((name) => [
     name, createHash('sha256').update(fs.readFileSync(path.join(ROOT, name), 'utf8').replace(/\r\n/g, '\n')).digest('hex'),
@@ -627,7 +627,7 @@ function report(data) {
   for (const r of e.rows) {
     lines.push(`| ${r.state} | ${r.keys.join(' + ')} | ${r.service} | ${r.minutes} | ${number(r.hourly)} | ${number(r.amount, 2)} |`);
   }
-  lines.push('', 'See [the protocol](PREREGISTRO.md), [methods and limitations](README.md) and [all observations](results.json).', '');
+  lines.push('', 'See [the protocol](PREREGISTRATION.md), [methods and limitations](README.md) and [all observations](results.json).', '');
   if (a.invalid.length) {
     lines.push('## Invalid alternatives', '', '```json', JSON.stringify(a.invalid, null, 2), '```', '');
   }

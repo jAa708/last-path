@@ -1,0 +1,37 @@
+# Last Path pattern replay 3 of 3: a network control plane run in several locations.
+# Inspired by: Google Cloud networking incident, 2 June 2019.
+# Source: https://status.cloud.google.com/incident/cloud-networking/19009 (Google Cloud incident report)
+# The report says: routine maintenance began in one physical location. "Two normally-benign misconfigurations,
+# and a specific software bug, combined" with it: network control-plane jobs were descheduled in several
+# locations at once, and BGP routes between those locations were withdrawn.
+# This is a simplified pattern inspired by the public post-mortem, not the company's architecture.
+# Every id, name, k value and change used with this map is illustrative. Users and cost per hour are left out.
+# In the incident the other locations were hit by automation and a software bug, not by a second scheduled
+# change; the replay enters that second change in the schedule, which is what Last Path reads.
+type,id,name,extra
+service,routing,Routing between locations
+service,object-storage,Object storage in the region
+ci,ctl-a,Network control plane cluster A,type=Control plane cluster;dc=Location-A
+ci,ctl-b,Network control plane cluster B,type=Control plane cluster;dc=Location-B
+ci,ctl-c,Network control plane cluster C,type=Control plane cluster;dc=Location-C
+ci,ctl-d,Network control plane cluster D,type=Control plane cluster;dc=Location-D
+ci,wan-1,Backbone link 1,type=Backbone link;dc=Location-A
+ci,wan-2,Backbone link 2,type=Backbone link;dc=Location-B
+ci,store-fe-1,Storage front end 1,type=Storage front end;dc=Location-A
+ci,store-fe-2,Storage front end 2,type=Storage front end;dc=Location-B
+group,g-netctl,Network control plane clusters (2 of 4 must run),k=2
+member,g-netctl,ctl-a
+member,g-netctl,ctl-b
+member,g-netctl,ctl-c
+member,g-netctl,ctl-d
+group,g-wan,Backbone links,k=1
+member,g-wan,wan-1
+member,g-wan,wan-2
+group,g-store-fe,Storage front ends,k=1
+member,g-store-fe,store-fe-1
+member,g-store-fe,store-fe-2
+depends,routing,g-netctl
+depends,routing,g-wan
+depends,object-storage,g-netctl
+depends,object-storage,g-wan
+depends,object-storage,g-store-fe

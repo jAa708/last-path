@@ -94,11 +94,18 @@ export async function myPermissions(keys, { issueId, projectKey, deadline } = {}
   for (const k of keys) out[k] = !!(body && body.permissions && body.permissions[k] && body.permissions[k].havePermission);
   return out;
 }
-// Omit accountId: Jira checks the logged-in user. With the 250-change site cap
-// this fits in one permissions/check request and retains issue-level conditions.
+// Omit accountId so Jira checks the logged-in user. Keep issue-level
+// conditions and the previous maximum request size on larger schedules.
 export async function editableIssueIds(ids) {
   const issues = [...new Set(ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))];
   if (!issues.length) return new Set();
+  if (issues.length > 250) {
+    const allowed = new Set();
+    for (let i = 0; i < issues.length; i += 250) {
+      for (const id of await editableIssueIds(issues.slice(i, i + 250))) allowed.add(id);
+    }
+    return allowed;
+  }
   const body = await asUser(route`/rest/api/3/permissions/check`, {
     method: 'POST', body: JSON.stringify({ projectPermissions: [{ issues, permissions: ['EDIT_ISSUES'] }] }),
   });
@@ -125,9 +132,10 @@ async function pages(fetchPage, key) {
     if (!values.length) throw new Error('Jira returned an incomplete page of results. Please retry.');
   }
 }
-export async function listProjects() {
+export async function listProjects({ browse = false } = {}) {
   const deadline = Date.now() + 20_000;
-  const projects = await pages((startAt) => asUser(route`/rest/api/3/project/search?maxResults=50&startAt=${startAt}&orderBy=name&action=create`, {}, deadline), 'values');
+  const action = browse ? 'browse' : 'create';
+  const projects = await pages((startAt) => asUser(route`/rest/api/3/project/search?maxResults=50&startAt=${startAt}&orderBy=name&action=${action}`, {}, deadline), 'values');
   return projects.filter((p) => ['software', 'service_desk', 'business'].includes(p.projectTypeKey))
     .map((p) => ({ id: p.id, key: p.key, name: p.name, type: p.projectTypeKey }));
 }
@@ -146,13 +154,17 @@ export async function issueTypeCandidates(projectKey, { cab = false, deadline } 
   return ranked;
 }
 
-export async function cabFieldBlockers(projectKey, typeId, deadline) {
-  const fields = await pages(async (startAt) => {
+export async function createFields(projectKey, typeId, deadline) {
+  return pages(async (startAt) => {
     const body = await asApp(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes/${typeId}?maxResults=100&startAt=${startAt}`, {}, deadline);
     // If field metadata is unavailable for an advertised type, let Jira
     // validate the actual create request and handle its field-specific errors.
     return body && !body.fields && !body.values ? { fields: [] } : body;
   }, 'fields');
+}
+
+export async function cabFieldBlockers(projectKey, typeId, deadline) {
+  const fields = await createFields(projectKey, typeId, deadline);
   if (!fields.length) return [];
   const provided = ['project', 'issuetype', 'summary', 'description', 'labels'];
   const idOf = (f) => f.fieldId || f.key;
@@ -184,6 +196,7 @@ export async function createIssues(projectKey, issueTypeId, items, { withLabels 
           issuetype: { id: issueTypeId },
           summary: it.summary,
           ...(withLabels ? { description: adfDoc(it.description), labels: ['last-path-demo'] } : {}),
+          ...it.mappedFields,
         },
       })),
     }),
@@ -243,15 +256,15 @@ export async function findSeeded(projectKey, operationId, deadline = Date.now() 
 // The subset of issue ids the current user can see, with key, summary, project and whether an issue security level
 // restricts it. Bulk fetch returns the visible ones and lists the others as errors, so one deleted or hidden work
 // item never makes the whole check fail (a JQL `id in (...)` query would).
-export async function visibleIssues(ids, { asUserIdentity = true, deadline } = {}) {
+export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsOnly = false } = {}) {
   const map = {};
-  const clean = [...new Set(ids.map(String).filter((x) => /^\d+$/.test(x)))];
+  const clean = [...new Set(ids.map(String).filter((x) => /^(?:[A-Z][A-Z0-9_]*-)?\d+$/i.test(x)))];
   for (let i = 0; i < clean.length; i += 100) {
     const chunk = clean.slice(i, i + 100);
     // eslint-disable-next-line no-await-in-loop
     const body = await send(asUserIdentity ? api.asUser() : api.asApp(), route`/rest/api/3/issue/bulkfetch`, {
       method: 'POST',
-      body: JSON.stringify({ issueIdsOrKeys: chunk, fields: ['summary', 'project', 'security', 'labels'] }),
+      body: JSON.stringify({ issueIdsOrKeys: chunk, fields: idsOnly ? ['id'] : ['summary', 'project', 'security', 'labels'] }),
     }, deadline);
     if (!Array.isArray(body?.issues)) throw new Error('Jira could not confirm which work items are visible.');
     for (const it of body.issues) {
@@ -266,6 +279,31 @@ export async function visibleIssues(ids, { asUserIdentity = true, deadline } = {
 export async function getIssueBasics(idOrKey, { asUserIdentity = false, deadline } = {}) {
   const body = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/issue/${idOrKey}?fields=summary,labels`, {}, deadline);
   return { id: String(body.id), key: body.key, summary: body.fields?.summary || body.key, labels: body.fields?.labels || [] };
+}
+
+// JQL is administrator-supplied and sent in a JSON body. Only the source
+// reader and discovery use the app identity. Only recorded demo items can use app edits.
+export const allFields = () => asApp(route`/rest/api/3/field`);
+export const allIssueTypes = () => asApp(route`/rest/api/3/issuetype`);
+export async function searchIssues(jql, fields, nextPageToken, deadline) {
+  const page = await asApp(route`/rest/api/3/search/jql`, {
+    method: 'POST', body: JSON.stringify({ jql, fields, maxResults: 100, nextPageToken }),
+  }, deadline);
+  if (!Array.isArray(page?.issues) || (page.isLast !== true && !page.nextPageToken) ||
+      page.issues.some((i) => !/^\d+$/.test(i?.id) || !i.key || !i.fields)) {
+    throw new Error('Jira returned an incomplete search page. Try syncing again.');
+  }
+  return { issues: page.issues, token: page.isLast ? null : page.nextPageToken };
+}
+
+export async function issueFields(id, fields, deadline, demo = false) {
+  const issue = await (demo ? asApp : asUser)(route`/rest/api/3/issue/${id}?fields=${fields.join(',')}`, {}, deadline);
+  if (String(issue?.id) !== String(id) || !issue.key || !issue.fields) throw new Error('Jira did not return the requested work item.');
+  return issue;
+}
+export const editFields = (id, deadline) => asUser(route`/rest/api/3/issue/${id}/editmeta`, {}, deadline);
+export async function updateFields(id, fields, deadline, demo = false) {
+  await send(demo ? api.asApp() : api.asUser(), route`/rest/api/3/issue/${id}`, { method: 'PUT', body: JSON.stringify({ fields }) }, deadline, 204);
 }
 
 // Comments are internal in Jira Service Management (never sent to customers); the property is ignored elsewhere.
