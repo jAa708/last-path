@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Box, Button, DatePicker, DynamicTable, Heading, Inline, Label, LoadingButton, Lozenge, SectionMessage, Select, Stack,
+  Box, Button, Checkbox, DatePicker, DynamicTable, Heading, Inline, Label, LoadingButton, Lozenge, SectionMessage, Select, Stack,
   Text, Textfield, TimePicker, xcss,
 } from '@forge/react';
-import { newRule, newFreeze, previewLine, syncLine, syncTone } from './forms';
+import { newRule, newFreeze, previewLine, sourceProblem, syncLine, syncTone } from './forms';
+import { offsetLabel, parseTime, range, zoneLabel } from '../backend/time.js';
 import { call, plural } from './api';
 import { Failure, Loading, Rich } from './parts';
 
@@ -16,7 +17,7 @@ const Small = ({ children }) => <Text size="small" color="color.text.subtle">{ch
 const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DAY_OPTIONS = DAYS.map((d, i) => ({ label: d, value: i }));
-const KIND = { text: 'text field', labels: 'labels', components: 'components', options: 'options' };
+const KIND = { assets: 'Assets objects', text: 'text field', labels: 'labels', components: 'components', options: 'options' };
 
 const fieldOption = (f) => (f ? { label: f.name, value: f.id } : null);
 const findField = (list, id) => (list || []).find((f) => f.id === id) || null;
@@ -25,7 +26,7 @@ export function when(ms, tz, withDay = true) {
   if (!ms) return '';
   try {
     return new Intl.DateTimeFormat('en-US', {
-      timeZone: tz || 'UTC', hour12: false, hour: '2-digit', minute: '2-digit',
+      timeZone: tz || 'UTC', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
       ...(withDay ? { weekday: 'short', month: 'short', day: 'numeric' } : {}),
     }).format(new Date(ms));
   } catch (e) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' '); }
@@ -40,15 +41,18 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(null);
   const [msg, setMsg] = useState(null);
+  const draft = useRef(0);
 
   const load = async () => {
     try {
       const o = await call('sourceOptions');
-      setOpts(o); setError(null);
+      draft.current += 1;
+      setOpts(o); setError(null); setPreview(null);
       const cur = o.current && o.current.mode === 'jira' ? o.current : null;
       const base = cur || o.suggested || {};
       setForm({
-        jql: base.jql || '',
+        jql: base.jql || '', pinJql: base.pinJql || '',
+        excludeRestricted: !!base.excludeRestricted,
         startField: base.startField ? base.startField.id : null,
         endField: base.endField ? base.endField.id : null,
         ciField: base.ciField ? base.ciField.id : null,
@@ -64,15 +68,25 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
   const cur = opts.current || {};
   const connected = cur.mode === 'jira';
   const ciField = findField(opts.ciFields, form.ciField);
-  const payload = () => ({
-    jql: form.jql.trim(),
+  const payload = {
+    sourceVersion: opts.sourceVersion,
+    jql: form.jql.trim(), pinJql: form.pinJql.trim(),
+    excludeRestricted: form.excludeRestricted,
     startField: findField(opts.datetimeFields, form.startField),
     endField: findField(opts.datetimeFields, form.endField),
     ciField,
-    ciPrefix: ciField && ciField.kind === 'labels' ? form.ciPrefix.trim() : '',
-  });
-  const ready = form.jql.trim() && form.startField && form.endField && form.ciField && !form.jql.includes('[restricted]') && ciField && (ciField.kind !== 'labels' || form.ciPrefix.trim());
-  const set = (k, v) => { setForm({ ...form, [k]: v }); setPreview(null); };
+    ciPrefix: ciField && ciField.kind === 'labels' ? form.ciPrefix : '',
+  };
+  const problem = sourceProblem(form, payload);
+  const hiddenMain = form.jql.includes('[restricted]');
+  const hiddenPins = form.pinJql.includes('[restricted]');
+  const ready = !problem && !hiddenMain && !hiddenPins && payload.jql && payload.startField && payload.endField && ciField;
+  const saving = busy === 'save' || busy === 'stop';
+  const set = (k, v) => {
+    draft.current += 1;
+    setForm((previous) => ({ ...previous, [k]: v }));
+    setPreview(null); setMsg(null);
+  };
 
   const act = async (key, fn) => {
     if (busy || locked) return;
@@ -80,9 +94,22 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
     try { await fn(); } catch (e) { setMsg({ tone: 'error', text: e.message }); }
     setBusy(null);
   };
-  const runPreview = () => act('preview', async () => setPreview(await call('sourcePreview', payload())));
+  // Typing is allowed while Jira searches. A late success or error belongs
+  // only to the draft that was sent, including its field and checkbox values.
+  const runPreview = () => act('preview', async () => {
+    if (!ready) return;
+    const sent = draft.current;
+    setPreview(null);
+    try {
+      const result = await call('sourcePreview', payload);
+      if (sent === draft.current) setPreview(result);
+    } catch (e) {
+      if (sent === draft.current) throw e;
+    }
+  });
   const save = (mode) => act(mode === 'jira' ? 'save' : 'stop', async () => {
-    const r = await call('sourceSave', { mode, ...payload() });
+    if (mode === 'jira' && !ready) return;
+    const r = await call('sourceSave', mode === 'jira' ? { mode, ...payload } : { mode, sourceVersion: opts.sourceVersion });
     if (r && r.ok === false) { setMsg({ tone: 'error', text: r.error || 'Last Path could not save this.' }); return; }
     setMsg({ tone: mode === 'jira' ? syncTone(r.sync) : 'success', text: mode === 'jira' ? `Connected. ${syncLine(r && r.sync)}` : 'Stopped syncing. The changes already on the schedule stay, and you can edit them by hand from each work item.' });
     await load();
@@ -102,9 +129,13 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
     cells: [
       { key: 'k', content: r.key },
       { key: 's', content: r.summary || '' },
-      { key: 'w', content: r.start ? `${when(r.start, tz)} – ${when(r.end, tz, false)}` : '—' },
-      { key: 'c', content: <Stack space="space.0"><Text>{(r.cis || []).join(', ') || '—'}</Text>{r.unknown && r.unknown.length ? <Box><Text size="small" color="color.text.danger">{`Not in the map: ${r.unknown.join(', ')}`}</Text></Box> : null}</Stack> },
-      { key: 'p', content: r.problem ? <Text color="color.text.warning">{r.problem}</Text> : <Lozenge appearance="success">ready</Lozenge> },
+      { key: 'w', content: r.start && r.end ? range(r.start, r.end, tz) : '—' },
+      { key: 'c', content: <Stack space="space.0"><Text>{r.rolling ? 'Rolling (one item at a time) · ' : ''}{(r.cis || []).join(', ') || '—'}</Text>{r.unknown && r.unknown.length ? <Box><Text size="small" color="color.text.danger">{`Not in the map: ${r.unknown.join(', ')}`}</Text></Box> : null}</Stack> },
+      { key: 'p', content: <Stack space="space.050">
+        {r.problem ? <Text color="color.text.warning">{r.problem}</Text> : <Lozenge appearance="success">ready</Lozenge>}
+        {r.searchPinned ? <Box><Small>Pinned by the keep-in-place search</Small></Box> : null}
+        {r.labelPinned || (r.pinned && !r.searchPinned) ? <Box><Small>Pinned by label</Small></Box> : null}
+      </Stack> },
     ],
   })) : [];
 
@@ -122,35 +153,45 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
             ? 'Last Path reads each change’s planned start, planned end and the items it takes down straight from your work items. When you apply a re-slot, it writes the new times back into the same fields.'
             : 'Point Last Path at the work items that are changes. It then reads their planned times and the items they take down from Jira itself, keeps them in sync, and writes re-slotted times back. Nothing to enter twice.'}</Text>
         </Box>
-        {form.jql.includes('[restricted]') ? <Small>Some work items are hidden. Enter a new search to replace this one.</Small> : null}
+        {opts.prefixWarning ? <SectionMessage appearance="warning"><Text>{opts.prefixWarning}</Text></SectionMessage> : null}
         <Stack space="space.050">
           <Label labelFor="lp-jql">Which work items are changes (JQL)</Label>
-          <Textfield id="lp-jql" value={form.jql} onChange={(e) => set('jql', e.target.value)} />
+          <Textfield id="lp-jql" isDisabled={saving} value={form.jql} onChange={(e) => set('jql', e.target.value)} />
+          {hiddenMain ? <Box><Small>The change search names work items you cannot see. Enter a new change search.</Small></Box> : null}
           <Small>For example: issuetype = Change AND statusCategory != Done. Declined and cancelled changes are left out on their own.</Small>
+          <Checkbox label="Leave out work items that have an issue security level" isDisabled={saving} isChecked={form.excludeRestricted} onChange={() => set('excludeRestricted', !form.excludeRestricted)} />
+        </Stack>
+        <Stack space="space.050">
+          <Label labelFor="lp-pin-jql">Keep-in-place search (JQL, optional)</Label>
+          <Textfield id="lp-pin-jql" isDisabled={saving} value={form.pinJql} placeholder={'status = "Awaiting implementation"'} onChange={(e) => set('pinJql', e.target.value)} />
+          {hiddenPins ? <Box><Small>The keep-in-place search names work items you cannot see. Enter a new keep-in-place search.</Small></Box> : null}
+          <Small>Last Path pins matching changes and will not move them. Jira runs this search as the app.</Small>
         </Stack>
         <Inline space="space.200" shouldWrap>
           <Stack space="space.050">
             <Label labelFor="lp-start">Planned start field</Label>
-            <Select id="lp-start" options={dateOptions} value={dateOptions.find((o) => o.value === form.startField) || null} onChange={(o) => set('startField', o.value)} placeholder="Choose a date-time field" />
+            <Select id="lp-start" isDisabled={saving} options={dateOptions} value={dateOptions.find((o) => o.value === form.startField) || null} onChange={(o) => set('startField', o.value)} placeholder="Choose a date-time field" />
           </Stack>
           <Stack space="space.050">
             <Label labelFor="lp-end">Planned end field</Label>
-            <Select id="lp-end" options={dateOptions} value={dateOptions.find((o) => o.value === form.endField) || null} onChange={(o) => set('endField', o.value)} placeholder="Choose a date-time field" />
+            <Select id="lp-end" isDisabled={saving} options={dateOptions} value={dateOptions.find((o) => o.value === form.endField) || null} onChange={(o) => set('endField', o.value)} placeholder="Choose a date-time field" />
           </Stack>
           <Stack space="space.050">
             <Label labelFor="lp-ci">Items the change takes down</Label>
-            <Select id="lp-ci" options={ciOptions} value={ciOptions.find((o) => o.value === form.ciField) || null} onChange={(o) => set('ciField', o.value)} placeholder="Choose a field" />
-            <Small>The Assets field “Impacted Configuration Items” is not supported yet. Use Affected hardware or labels.</Small>
+            <Select id="lp-ci" isDisabled={saving} options={ciOptions} value={ciOptions.find((o) => o.value === form.ciField) || null} onChange={(o) => set('ciField', o.value)} placeholder="Choose a field" />
+            <Box><Small>Choose the field listing the items. It can be an Assets field such as “Impacted Configuration Items”, components, options, Affected hardware or labels. Last Path never edits an Assets field.</Small></Box>
+            <Small>Add the Jira label last-path-rolling to a change that takes its items down one at a time.</Small>
           </Stack>
           {ciField && ciField.kind === 'labels' ? (
             <Stack space="space.050">
               <Label labelFor="lp-prefix">Label prefix</Label>
-              <Textfield id="lp-prefix" value={form.ciPrefix} onChange={(e) => set('ciPrefix', e.target.value)} />
+              <Textfield id="lp-prefix" isDisabled={saving} value={form.ciPrefix} onChange={(e) => set('ciPrefix', e.target.value)} />
               <Small>Use a separator, for example ci:</Small>
             </Stack>
           ) : null}
         </Inline>
         <Small>Items are matched to the service map by ID or name, ignoring case; separate several with commas.</Small>
+        {problem ? <Text color="color.text.danger">{problem}</Text> : null}
         </Stack>
         )}
         {connected ? <Small>{syncLine(cur.lastSync)}</Small> : null}
@@ -182,6 +223,20 @@ function localParts(ms, tz) {
   } catch (e) { return { date: '', time: '00:00' }; }
 }
 
+// Only an ambiguous local time needs an offset picker. Preserve the
+// existing occurrence on reload and require a fresh choice after an edit.
+function freezeEndpoint(freeze, side, tz) {
+  const date = freeze[side + 'Date'];
+  const time = freeze[side + 'Time'];
+  if (!date || !time) return { problem: 'needs a date and time.' };
+  const parsed = parseTime(`${date} ${time}`, { tz });
+  if (Number.isFinite(parsed.ms)) return {};
+  if (!parsed.offsets || parsed.offsets.length < 2) return { problem: `does not exist in ${tz}. Choose a different date or time.` };
+  const options = parsed.offsets.map((value) => ({ label: `UTC${value}`, value }));
+  const value = options.find((o) => o.value === freeze[side + 'Offset']) || null;
+  return { options, value, problem: value ? null : `occurs twice in ${tz}. Choose its UTC offset.` };
+}
+
 export function WindowsEditor({ tz, demo, locked, onSaved }) {
   const [data, setData] = useState(null);
   const [showAll, setShowAll] = useState(false);
@@ -189,6 +244,9 @@ export function WindowsEditor({ tz, demo, locked, onSaved }) {
   const [freezes, setFreezes] = useState([]);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Guard events already queued by UI Kit before the disabled props arrive.
+  // Keep both the rows and the add/remove controls locked through the reload.
+  const saving = useRef(false);
   const [msg, setMsg] = useState(null);
   const rows = [...rules, ...freezes, ...((data && data.rules) || []), ...((data && data.freezes) || [])];
 
@@ -200,7 +258,11 @@ export function WindowsEditor({ tz, demo, locked, onSaved }) {
       setFreezes((d.freezes || []).map((f) => {
         const a = localParts(f.start, tz);
         const b = localParts(f.end, tz);
-        return { id: f.id, name: f.name, startDate: a.date, startTime: a.time, endDate: b.date, endTime: b.time };
+        const row = { id: f.id, name: f.name, startDate: a.date, startTime: a.time, endDate: b.date, endTime: b.time };
+        for (const side of ['start', 'end']) {
+          if (freezeEndpoint(row, side, tz).options) row[side + 'Offset'] = offsetLabel(f[side], tz);
+        }
+        return row;
       }));
     } catch (e) { setError(e.message); }
   };
@@ -209,36 +271,65 @@ export function WindowsEditor({ tz, demo, locked, onSaved }) {
   if (error) return <Failure title="Could not read the maintenance windows" error={error} onRetry={load} />;
   if (!data) return <Loading text="Reading the maintenance windows" />;
 
-  const editRule = (i, k, v) => setRules(rules.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
-  const editFreeze = (i, k, v) => setFreezes(freezes.map((f, j) => (j === i ? { ...f, [k]: v } : f)));
+  const disabled = busy || !!locked;
+  const updateRules = (update) => { if (!saving.current && !locked) setRules(update); };
+  const updateFreezes = (update) => { if (!saving.current && !locked) setFreezes(update); };
+  const editRule = (i, k, v) => updateRules((all) => all.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const editFreeze = (i, k, v) => updateFreezes((all) => all.map((f, j) => {
+    if (j !== i || v === f[k]) return f;
+    const next = { ...f, [k]: v };
+    if (k === 'startDate' || k === 'startTime') delete next.startOffset;
+    if (k === 'endDate' || k === 'endTime') delete next.endOffset;
+    return next;
+  }));
+  const endpoints = freezes.map((f) => ({ start: freezeEndpoint(f, 'start', tz), end: freezeEndpoint(f, 'end', tz) }));
+  const invalidRule = rules.findIndex((r) => r.start && r.start === r.end);
+  const freezeProblems = endpoints.flatMap((pair, i) => ['start', 'end'].filter((side) => pair[side].problem)
+    .map((side) => `Freeze ${i + 1} ${side} ${pair[side].problem}`));
+  const problem = invalidRule >= 0 ? `Weekly window ${invalidRule + 1} needs different start and end times.` : freezeProblems[0];
   const save = async () => {
-    if (busy || locked) return;
+    if (saving.current || disabled || problem) return;
+    saving.current = true;
     setBusy(true); setMsg(null);
     try {
-      const r = await call('windowsSave', { rules, freezes, revision: data.revision });
+      const r = await call('windowsSave', { rules, freezes, revision: data.revision, tz });
       if (r && r.ok === false) setMsg({ tone: 'error', text: (r.errors || []).join(' ') || 'Last Path could not save these windows.' });
       else { setMsg({ tone: 'success', text: 'Saved. Every verdict and the re-slot now use these windows.' }); await load(); if (onSaved) onSaved(); }
     } catch (e) { setMsg({ tone: 'error', text: e.message }); }
+    saving.current = false;
     setBusy(false);
   };
 
   const ruleRows = rules.map((r, i) => ({
     key: r.id || `rule-${i}`,
     cells: [
-      { key: 'n', content: <Textfield aria-label="Window name" value={r.name} onChange={(e) => editRule(i, 'name', e.target.value)} /> },
-      { key: 'd', content: <Select aria-label="Day" options={DAY_OPTIONS} value={DAY_OPTIONS[r.weekday] || null} onChange={(o) => editRule(i, 'weekday', o.value)} /> },
-      { key: 's', content: <TimePicker timeFormat="HH:mm" placeholder="HH:MM" aria-label="Start" value={r.start} onChange={(v) => editRule(i, 'start', v)} times={TIMES} timeIsEditable /> },
-      { key: 'e', content: <TimePicker timeFormat="HH:mm" placeholder="HH:MM" aria-label="End" value={r.end} onChange={(v) => editRule(i, 'end', v)} times={TIMES} timeIsEditable /> },
-      { key: 'x', content: <Button appearance="subtle" onClick={() => setRules(rules.filter((_, j) => j !== i))}>Remove</Button> },
+      { key: 'n', content: <Textfield isDisabled={disabled} aria-label="Window name" value={r.name} onChange={(e) => editRule(i, 'name', e.target.value)} /> },
+      { key: 'd', content: <Select isDisabled={disabled} aria-label="Day" options={DAY_OPTIONS} value={DAY_OPTIONS[r.weekday] || null} onChange={(o) => editRule(i, 'weekday', o.value)} /> },
+      { key: 's', content: <TimePicker isDisabled={disabled} timeFormat="HH:mm" placeholder="HH:MM" aria-label="Start" value={r.start} onChange={(v) => editRule(i, 'start', v)} times={TIMES} timeIsEditable /> },
+      { key: 'e', content: <TimePicker isDisabled={disabled} timeFormat="HH:mm" placeholder="HH:MM" aria-label="End" value={r.end} onChange={(v) => editRule(i, 'end', v)} times={TIMES} timeIsEditable /> },
+      { key: 'x', content: <Button isDisabled={disabled} appearance="subtle" onClick={() => updateRules(rules.filter((_, j) => j !== i))}>Remove</Button> },
     ],
   }));
+  const endpointControls = (f, i, side, label) => {
+    const endpoint = endpoints[i][side];
+    return (
+      <Stack space="space.050">
+        <Inline space="space.050" shouldWrap>
+          <DatePicker isDisabled={disabled} placeholder="Choose a date" aria-label={`${label} date`} value={f[side + 'Date']} onChange={(v) => editFreeze(i, side + 'Date', v)} />
+          <TimePicker isDisabled={disabled} timeFormat="HH:mm" placeholder="HH:MM" aria-label={`${label} time`} value={f[side + 'Time']} onChange={(v) => editFreeze(i, side + 'Time', v)} times={TIMES} timeIsEditable />
+        </Inline>
+        {endpoint.options ? <Select isDisabled={disabled} aria-label={`${label} UTC offset`} placeholder="Choose UTC offset" options={endpoint.options}
+          value={endpoint.value} onChange={(o) => editFreeze(i, side + 'Offset', o.value)} /> : null}
+      </Stack>
+    );
+  };
   const freezeRows = freezes.map((f, i) => ({
     key: f.id || `freeze-${i}`,
     cells: [
-      { key: 'n', content: <Textfield aria-label="Freeze name" value={f.name} onChange={(e) => editFreeze(i, 'name', e.target.value)} /> },
-      { key: 's', content: <Inline space="space.050"><DatePicker placeholder="Choose a date" aria-label="Start date" value={f.startDate} onChange={(v) => editFreeze(i, 'startDate', v)} /><TimePicker timeFormat="HH:mm" placeholder="HH:MM" aria-label="Start time" value={f.startTime} onChange={(v) => editFreeze(i, 'startTime', v)} times={TIMES} timeIsEditable /></Inline> },
-      { key: 'e', content: <Inline space="space.050"><DatePicker placeholder="Choose a date" aria-label="End date" value={f.endDate} onChange={(v) => editFreeze(i, 'endDate', v)} /><TimePicker timeFormat="HH:mm" placeholder="HH:MM" aria-label="End time" value={f.endTime} onChange={(v) => editFreeze(i, 'endTime', v)} times={TIMES} timeIsEditable /></Inline> },
-      { key: 'x', content: <Button appearance="subtle" onClick={() => setFreezes(freezes.filter((_, j) => j !== i))}>Remove</Button> },
+      { key: 'n', content: <Textfield isDisabled={disabled} aria-label="Freeze name" value={f.name} onChange={(e) => editFreeze(i, 'name', e.target.value)} /> },
+      { key: 's', content: endpointControls(f, i, 'start', 'Start') },
+      { key: 'e', content: endpointControls(f, i, 'end', 'End') },
+      { key: 'x', content: <Button isDisabled={disabled} appearance="subtle" onClick={() => updateFreezes(freezes.filter((_, j) => j !== i))}>Remove</Button> },
     ],
   }));
   const upcoming = data.upcoming || [];
@@ -249,16 +340,17 @@ export function WindowsEditor({ tz, demo, locked, onSaved }) {
         <Heading size="medium">Maintenance windows and freezes</Heading>
         <Box xcss={prose}><Text>{demo
           ? 'The demo uses its own four windows and a change freeze. Remove the demo to set your team’s weekly windows.'
-          : `When changes may run, every week, and the dates when nothing may change. Verdicts and re-slots use them. Times in ${tz}; a window whose end is earlier than its start ends the next day.`}</Text></Box>
+          : `Times in ${tz}. An earlier end means the next day. Start and end times must differ. Weekly windows skip nonexistent clock times and include both occurrences of repeated times. For a freeze, choose the UTC offset when a time repeats.`}</Text></Box>
         {!demo ? (
           <Stack space="space.100">
             <Heading size="small">Weekly windows</Heading>
             {ruleRows.length ? <DynamicTable head={{ cells: [{ key: 'n', content: 'Name' }, { key: 'd', content: 'Day', width: 18 }, { key: 's', content: 'Start', width: 14 }, { key: 'e', content: 'End', width: 14 }, { key: 'x', content: '', width: 10 }] }} rows={ruleRows} /> : <Small>No weekly window yet: the re-slot has nowhere to move changes.</Small>}
-            <Inline><Button isDisabled={rules.length >= 14} onClick={() => { setRules([...rules, newRule(rows)]); }}>Add a weekly window</Button></Inline>
+            <Inline><Button isDisabled={disabled || rules.length >= 14} onClick={() => updateRules([...rules, newRule(rows)])}>Add a weekly window</Button></Inline>
             <Heading size="small">Change freezes</Heading>
             {freezeRows.length ? <DynamicTable head={{ cells: [{ key: 'n', content: 'Name' }, { key: 's', content: 'From' }, { key: 'e', content: 'To' }, { key: 'x', content: '', width: 10 }] }} rows={freezeRows} /> : <Small>No freeze.</Small>}
-            <Inline><Button isDisabled={freezes.length >= 20} onClick={() => { setFreezes([...freezes, newFreeze(rows)]); }}>Add a freeze</Button></Inline>
-            <Inline><LoadingButton appearance="primary" isLoading={busy} isDisabled={locked} onClick={save}>Save windows and freezes</LoadingButton></Inline>
+            <Inline><Button isDisabled={disabled || freezes.length >= 20} onClick={() => updateFreezes([...freezes, newFreeze(rows)])}>Add a freeze</Button></Inline>
+            {problem ? <Text color="color.text.danger">{problem}</Text> : null}
+            <Inline><LoadingButton appearance="primary" isLoading={busy} isDisabled={disabled || !!problem} onClick={save}>Save windows and freezes</LoadingButton></Inline>
           </Stack>
         ) : null}
         {upcoming.length ? (
@@ -266,7 +358,7 @@ export function WindowsEditor({ tz, demo, locked, onSaved }) {
             <Rich weight="medium">Coming up</Rich>
             {(showAll ? upcoming : upcoming.slice(0, 12)).map((w) => (
               <Box key={`${w.id}-${w.start}`}>
-                <Text>{`${w.type === 'freeze' ? 'Freeze · ' : ''}${w.name} · ${when(w.start, tz)} – ${when(w.end, tz, when(w.start, tz).slice(0, 11) !== when(w.end, tz).slice(0, 11))}`}</Text>
+                <Text>{`${w.type === 'freeze' ? 'Freeze · ' : ''}${w.name} · ${when(w.start, tz)} ${zoneLabel(tz, w.start)} – ${when(w.end, tz, when(w.start, tz).slice(0, 11) !== when(w.end, tz).slice(0, 11))} ${zoneLabel(tz, w.end)}`}</Text>
               </Box>
             ))}
             {upcoming.length > 12 ? <Inline><Button appearance="subtle" onClick={() => setShowAll(!showAll)}>
@@ -288,9 +380,11 @@ export function BufferSetting({ value, locked, onSaved }) {
   const [previous, setPrevious] = useState(value);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
+  // Number('') is zero. A deliberate zero is the only way to turn rollback off.
+  const m = /^\d+$/.test(minutes) ? Number(minutes) : NaN;
+  const valid = Number.isInteger(m) && m >= 0 && m <= 480;
   const save = async () => {
-    const m = Number(minutes);
-    if (!Number.isInteger(m) || m < 0 || m > 480) { setMsg({ tone: 'error', text: 'Use whole minutes from 0 to 480.' }); return; }
+    if (busy || locked || !valid) return;
     setBusy(true); setMsg(null);
     try {
       const r = await call('setBuffer', { minutes: m, previous });
@@ -309,9 +403,10 @@ export function BufferSetting({ value, locked, onSaved }) {
         <Heading size="medium">Rollback time</Heading>
         <Box xcss={prose}><Text>Minutes kept free after each change in case it has to be undone. A change that needs more (a database rollback, say) can set its own in its sidebar.</Text></Box>
         <Inline space="space.100" alignBlock="end">
-          <Stack space="space.050"><Label labelFor="lp-buffer">Minutes after each change</Label><Textfield id="lp-buffer" type="number" min={0} max={480} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></Stack>
-          <LoadingButton isLoading={busy} isDisabled={locked} onClick={save}>Save</LoadingButton>
+          <Stack space="space.050"><Label labelFor="lp-buffer">Minutes after each change</Label><Textfield id="lp-buffer" isDisabled={busy || locked} type="number" min={0} max={480} value={minutes} onChange={(e) => { setMinutes(e.target.value); setMsg(null); }} /></Stack>
+          <LoadingButton isLoading={busy} isDisabled={busy || locked || !valid} onClick={save}>Save</LoadingButton>
         </Inline>
+        {!valid ? <Text color="color.text.danger">Use whole minutes from 0 to 480.</Text> : null}
         {msg ? <SectionMessage appearance={msg.tone}><Text>{msg.text}</Text></SectionMessage> : null}
       </Stack>
     </Box>

@@ -45,7 +45,7 @@ function example(structures, changes, bufferMin = 0) {
   const topology = { services: structures.map((structure, i) => ({ id: 's' + i, structure })) };
   const services = compileReference(topology);
   const reference = bruteForce({ services, changes, bufferMin });
-  const result = analyze({ topology, changes, bufferMin });
+  const result = analyze({ topology, changes, bufferMin, includeSlices: true });
   function check() {
     const invalid = [];
     const counts = checkAlternatives({ seed: 1, result, services, changes, bufferMin, reference, invalid });
@@ -61,7 +61,7 @@ test('benchmark checks each service separately and requires the event union', ()
   ], [job('A', 0, 60, 'a'), job('B', 0, 60, 'b'), job('C', 0, 60, 'c')]);
   const [event] = result.collisions;
   assert.deepEqual(check(), {
-    checks: 5, singles: 10, checksByType: { collisions: 5, alone: 0, exposures: 0, runUps: 0 }, invalid: [],
+    checks: 5, singles: 10, checksByType: { collisions: 5, alone: 0, exposures: 0, runUps: 0, coveredCollisions: 0 }, invalid: [],
   });
   const second = event.services.find((s) => s.id === 's1');
   second.alternatives = event.alternatives;

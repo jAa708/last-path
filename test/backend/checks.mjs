@@ -92,7 +92,7 @@ r = await idx.actExplainChange({ issueKey: sec.key }, { principal: { accountId: 
 const r2 = await idx.actExplainChange({ issueKey: 'OPS-999' }, { principal: { accountId: 'ursula' } });
 check('explain gives the same answer for hidden and missing', r.replace(sec.key, 'X') === r2.replace('OPS-999', 'X'), [r, r2]);
 // The Rovo identity comes only from the context.
-r = await idx.actApplyReslot({ planId: 'plan-abc', context: { accountId: 'alice' } }, {});
+r = await idx.actApplyReslot({ planId: 'plan-abc', moveIds: 'all', context: { accountId: 'alice' } }, {});
 check('apply ignores an account id inside the payload', /expired|Only the person/.test(r), r);
 
 // ---------------------------------------------------------------- 4. read-only entry points write nothing

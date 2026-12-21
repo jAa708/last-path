@@ -20,6 +20,8 @@ const percentile = (xs, p) => [...xs].sort((a, b) => a - b)[Math.ceil(xs.length 
 
 async function measure(size) {
   const { topology, changes, windows } = generateCompany(20001, { scaled: true, changeCount: 250 });
+  // Build the same persisted rows and per-issue evidence as a real first scan.
+  // Bare counters are deliberately ignored by the visibility filter.
   jira.user = 'reviewer';
   jira.users = { reviewer: { perms: { OPS: ['BROWSE_PROJECTS', 'EDIT_ISSUES'] } } };
   jira.issues.clear();
@@ -45,9 +47,19 @@ async function measure(size) {
     endField: { id: 'customfield_2', name: 'Planned end' },
     ciField: { id: 'customfield_3', name: 'Affected hardware', kind: 'text' }, ciPrefix: '',
     lastSync: { at: now, matched: size, tracked: size, added: size, updated: 0, removed: 0,
+      evidence: Object.fromEntries(rows.map(({ id }) => [id, 'ma'])),
       skipped: { noDates: 0, badDates: 0, declined: 0, overCap: 0 }, partial: false, unknownCount: 0, unknownCis: [], errors: [] } };
+  const { ciMatcher, parseIssue, rowFrom } = await import('../src/backend/fields.js');
+  const matcher = ciMatcher(topology);
+  const persisted = rows.map(({ id }) => {
+    const issue = jira.issues.get(id);
+    const parsed = parseIssue({ ...issue, fields: { ...issue.fields, labels: issue.labels, summary: issue.summary } },
+      settings.source, matcher, settings);
+    assert.ok(!parsed.problem);
+    return rowFrom(id, parsed);
+  });
   await store.commitMap(topology, settings, materialize(settings));
-  await store.putChanges(rows);
+  await store.putChanges(persisted);
   const request = { context: { accountId: jira.user } };
   const times = { board: [], stale: [], propose: [] };
   const info = { size, cis: topology.cis.length, services: topology.services.length };

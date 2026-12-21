@@ -5,8 +5,9 @@ import { item, enable, site, now, time, from, to, ci, start, payload, config, ji
 site('a Jira sidebar edit uses the viewer identity and refreshes dates, CI and the override', async () => {
   const i = item();
   await enable();
+  const { tz, changeVersion } = await svc.issueView(subject(i));
   const view = await handlers.uiHandler.saveChange({
-    context: { ...context, extension: { issue: { id: i.id, key: i.key } } }, payload: { ...payload, bufferMin: 0 },
+    context: { ...context, extension: { issue: { id: i.id, key: i.key } } }, payload: { ...payload, bufferMin: 0, tz, changeVersion },
   });
   assert.equal(view.data.jiraUpdated, true);
   assert.equal(view.data.committed, true);
@@ -119,7 +120,7 @@ site('failed Jira move stays in its original slot and receives no move comment',
 site('an intervening Jira edit is reported to Rovo and is never overwritten', async () => {
   const { i, plan } = await plannedPair();
   i.fields[from] = time(start + minute);
-  await assert.rejects(svc.applyText(context, plan.id), /schedule changed in Jira/);
+  await assert.rejects(svc.applyText(context, plan.id, 'all'), /schedule changed in Jira/);
   assert.equal(edits().length, 0);
 });
 

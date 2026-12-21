@@ -210,9 +210,12 @@ inFakeSite('The demo tour leads to Payroll, changes k and returns the four san-b
   assert.ok(patch);
   const result = await service.issueView({ issueId: patch.id, issueKey: patch.key });
   assert.ok(result.collisions[0].changes.some((c) => c.summary === 'Firmware upgrade on storage array SAN-A'));
-  assert.equal((await adminHandler.setGroupK({ payload: { groupId: 'g-ad', k: 2 } })).ok, true);
+  const vote = async (k) => adminHandler.setGroupK({ payload: {
+    groupId: 'g-ad', k, topologyVersion: (await adminHandler.setup({})).data.settings.topologyVersion,
+  } });
+  assert.equal((await vote(2)).ok, true);
   assert.equal((await uiHandler.board({})).data.totals.collisions, 4);
-  assert.equal((await adminHandler.setGroupK({ payload: { groupId: 'g-ad', k: 1 } })).ok, true);
+  assert.equal((await vote(1)).ok, true);
   assert.equal((await uiHandler.board({})).data.totals.collisions, 3);
   const action = await actCheckWindow({ configurationItems: 'san-b', start: 'Saturday 01:30', durationMinutes: 60 });
   assert.match(action, /fits inside the Saturday night window/);

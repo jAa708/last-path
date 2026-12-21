@@ -2,11 +2,11 @@ import { previewLine } from '../../../../src/frontend/forms.js';
 import assert from 'node:assert/strict';
 import { kvs } from '../../../backend/fakes/forge-kvs.mjs';
 import {
-  config, context, day, enable, features, fields, from, handlers, item, jira, minute, start,
+  api, config, context, day, enable, features, fields, from, handlers, item, jira, minute, start,
   site, store, stored, subject, svc, to,
 } from '../../site.mjs';
 
-site('F4 an unfinished source replacement does not relabel old rows as using the new fields', async () => {
+site('F4 an unfinished source replacement does not relabel old rows as using the new fields', async (t, advance) => {
   const old = item();
   await enable();
   const newFrom = { ...fields[0], id: 'customfield_201', name: 'New start' };
@@ -19,8 +19,16 @@ site('F4 an unfinished source replacement does not relabel old rows as using the
     issue.fields[newTo.id] = issue.fields[to];
   }
   jira.pageSize = 1;
+  // Small pages alone no longer truncate a replacement. Bring the
+  // fiftieth page to the deadline and verify the same rollback.
+  const client = api.asApp();
+  t.mock.method(api, 'asApp', () => ({ requestJira: async (path, options) => {
+    if (path.endsWith('/search/jql') && JSON.parse(options.body).nextPageToken === '49') advance(14700);
+    return client.requestJira(path, options);
+  } }));
   const result = await svc.sourceSave({
     ...config, jql: 'labels = new-source ORDER BY created DESC', startField: newFrom, endField: newTo,
+    sourceVersion: (await svc.sourceOptions()).sourceVersion,
   });
   assert.equal(result.ok, false);
   assert.match(result.error, /did not finish/);
@@ -48,7 +56,8 @@ site('F4 a failed replacement save keeps the previous source and schedule usable
     };
     return transaction;
   });
-  const result = await svc.sourceSave({ ...config, jql: 'labels = new-source ORDER BY created DESC' });
+  const result = await svc.sourceSave({ ...config, jql: 'labels = new-source ORDER BY created DESC',
+    sourceVersion: (await svc.sourceOptions()).sourceVersion });
   assert.equal(result.ok, false);
   assert.match(result.error, /Simulated KVS write failure/);
   const { settings, changes } = await store.readState();

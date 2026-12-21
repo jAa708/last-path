@@ -27,7 +27,7 @@ export function localParts(ms, tz) {
   const p = Object.fromEntries(formatter(tz).formatToParts(ms).map((x) => [x.type, x.value]));
   return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, wd: p.weekday, sec: +p.second };
 }
-function tzOffsetMs(ms, tz) {
+export function tzOffsetMs(ms, tz) {
   const p = localParts(ms, tz);
   return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.sec) - Math.floor(ms / 1000) * 1000;
 }

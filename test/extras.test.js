@@ -376,7 +376,7 @@ test('importMap enforces the size limits', () => {
   assert.match(X.importMap(JSON.stringify(many)).report.errors.join(' '), /Too many services: 101/);
 });
 
-test('exportCsv writes inline k-of-n nodes as extra groups that import back', () => {
+test('F32 · exportCsv preserves inline k-of-n nodes without synthesizing extra groups', () => {
   const topo = {
     cis: [{ id: 'a', name: 'A, primary', type: 'x', dc: 'DC1' }, { id: 'b', name: 'B', type: 'x', dc: 'DC2' }, { id: 'c', name: 'C', type: 'x', dc: 'DC1' }],
     groups: [],
@@ -384,11 +384,87 @@ test('exportCsv writes inline k-of-n nodes as extra groups that import back', ()
   };
   const r = X.importMap(X.exportCsv(topo));
   assert.equal(r.ok, true, r.report.errors.join('; '));
+  assert.deepEqual(r.topology, topo);
   assert.equal(r.topology.cis[0].name, 'A, primary');
   const svc = E.compileServices(r.topology)[0];
   assert.equal(E.isUp(svc.structure, new Set(['a'])), true);
   assert.equal(E.isUp(svc.structure, new Set(['a', 'b'])), false);
   assert.equal(E.isUp(svc.structure, new Set(['c'])), false);
+});
+
+test('F33 · quotes in original CSV metadata remain literal, including a separator inside the quotes', () => {
+  const text = ['type,id,name,extra', 'service,s,S,', 'ci,a,A,"type=""Rack"";dc=""Tower;2"""',
+    'ci,b,B,"type=""Rack"";dc=North"', 'depends,s,a+b'].join('\n');
+  const original = X.importMap(text);
+  assert.deepEqual(original.report.errors, []);
+  assert.deepEqual(original.report.warnings, []);
+  assert.deepEqual(original.topology.cis, [
+    { id: 'a', name: 'A', type: '"Rack"', dc: '"Tower;2"' },
+    { id: 'b', name: 'B', type: '"Rack"', dc: 'North' },
+  ]);
+  original.topology.cis[1].dc = ' "East"; South\\West  ';
+  assert.deepEqual(X.importMap(X.exportCsv(original.topology)).topology, original.topology);
+});
+
+test('jira-8 · spreadsheet operators, apostrophes and leading whitespace round-trip as data, including ids', () => {
+  const names = ['=SUM(1,2)', '+1', '-2', '@field', "'=literal", '  =SUM(3)', '\t+3', '＝1', 'first\r\nsecond'];
+  const topo = X.importMap({
+    cis: names.map((name, i) => ({ id: '-' + i, name, type: '=a', dc: '@area' })),
+    groups: [{ id: '-g', name: '=Group', of: ['ci:-0', 'ci:-1'] }],
+    services: [{ id: '-s', name: '+Service', structure: { all: ['grp:-g', 'ci:-2'] } }],
+  }).topology;
+  const csv = X.exportCsv(topo);
+  assert.match(csv, /ci,'-0,"'=SUM\(1,2\)",/);
+  assert.match(csv, /group,'-g,'=Group,/);
+  assert.match(csv, /service,'-s,'\+Service,/);
+  assert.match(csv, /ci,'-4,''=literal,/);
+  for (const line of csv.split('\n').filter((s) => s && !s.startsWith('#'))) {
+    const cells = line.match(/"(?:[^"]|"")*"|[^,"]+/g);
+    for (const field of cells) assert.doesNotMatch(field.replace(/^"/, ''), /^\s*[=+@＝＋－＠-]/);
+  }
+  const reread = X.importMap(csv.replace(/\n/g, '\r\n'));
+  assert.deepEqual(reread.topology, topo);
+  assert.deepEqual(reread.report.unconfirmedGroups, ['-g']);
+  // The original format never interpreted apostrophes.
+  assert.equal(X.importMap("type,id,name,extra\nci,a,'=A,\nservice,s,S,\ndepends,s,a").topology.cis[0].name, "'=A");
+});
+
+test('F32 · a large quote-heavy or multiline service map fits the Forge import envelope', () => {
+  for (const ci of [{ type: '"'.repeat(99000) }, { name: '\n'.repeat(98000) }]) {
+    const { topology } = X.importMap({ cis: [{ id: 'a', ...ci }], services: [{ id: 's', structure: 'ci:a' }] });
+    const text = X.exportCsv(topology);
+    if (ci.type) assert.ok(text.includes('base64:'));
+    assert.ok(Buffer.byteLength(JSON.stringify({ text, accept: [], previewHash: '0'.repeat(64) })) <= 450 * 1024);
+    assert.ok(text.split('\n').length <= 50000);
+    const restored = X.importMap(text);
+    assert.equal(restored.ok, true, restored.report.errors.join(' '));
+    assert.deepEqual(restored.topology, topology);
+  }
+});
+
+test('F32 · structured export handles long owner ids and preserves repeated and nested series', () => {
+  const refs = Array.from({ length: 300 }, (_, i) => 'ci:c' + i);
+  const { topology } = X.importMap({
+    cis: refs.map((r) => ({ id: r.slice(3) })),
+    services: [{ id: 's'.repeat(3000), structure: { all: refs } }],
+  });
+  assert.ok(topology);
+  assert.ok(X.exportCsv(topology).length < 450 * 1024);
+  topology.services.push({ id: 's', name: 'S', users: 0, costPerHour: 0,
+    structure: { all: ['ci:c0', 'ci:c0', { all: ['ci:c1'] }] } });
+  assert.deepEqual(X.importMap(X.exportCsv(topology)).topology, topology);
+});
+
+test('F32 · extended CSV retains id, reference, data shape and topology validation', () => {
+  const errors = (row) => X.importMap(['type,id,name,extra-json', 'ci,a,A,{}',
+    'service,s,S,"{""structure"":""ci:a""}"', row].join('\n')).report.errors.join(' ');
+  for (const [row, expected] of [
+    ['ci,a,Again,{}', /duplicate id/], ['ci,a+b,Name,{}', /invalid id/],
+    ['ci,b,Name,base64:!', /valid settings object/], ['ci,b,Name,[]', /valid settings object/],
+    ['ci,b,Name,"{""id"":""override""}"', /own column/], ['ci,b,Name,{},x', /four columns/],
+    ['member,g,a,{}', /in extra-json/], ['service,t,T,"{""structure"":""ci:missing""}"', /unknown reference/],
+    ['group,g,G,"{""k"":2,""of"":[""ci:a""]}"', /k must be a whole number/],
+  ]) assert.match(errors(row), expected);
 });
 
 // ---------------------------------------------------------------- timeline
@@ -520,7 +596,7 @@ test('whatIf: a quiet slot is safe, and a key that matches a planned change repl
   const ch = demoChanges();
   const wed = SAT + 4 * 24 * H + 2 * H;
   const safe = X.whatIf({ topology: topo, changes: ch, candidate: { key: 'WHAT-IF', cis: ['web-1'], start: wed, end: wed + H }, bufferMin: 30 });
-  assert.deepEqual(safe, { aloneSafe: true, aloneServices: [], collisions: [], exposures: [], servicesTouched: ['Online store'] });
+  assert.deepEqual(safe, { aloneSafe: true, aloneServices: [], collisions: [], exposures: [], lastPaths: [], servicesTouched: ['Online store'] });
   // Moving D07 (web-3) to Wednesday removes the triple web collision from its own result.
   const moved = X.whatIf({ topology: topo, changes: ch, candidate: { key: 'D07', cis: ['web-3'], start: wed, end: wed + H }, bufferMin: 30 });
   assert.deepEqual(moved.collisions, []);

@@ -59,9 +59,9 @@ function compileReference(topology) {
 function walk(changes, bufferMin, minimumActive, visit) {
   const edges = [];
   for (const change of changes) {
-    const job = new Set(change.cis);
+    const job = { key: change.key, cis: new Set(change.cis), rolling: change.rolling };
     edges.push({ time: change.start, job, entering: true });
-    edges.push({ time: change.end + bufferMin * MINUTE, job, entering: false });
+    edges.push({ time: change.end + (change.bufferMin ?? bufferMin) * MINUTE, job, entering: false });
   }
   edges.sort((a, b) => a.time - b.time);
   const active = new Set();
@@ -71,27 +71,82 @@ function walk(changes, bufferMin, minimumActive, visit) {
     else active.delete(job);
     const end = edges[i + 1].time;
     if (time === end || active.size < minimumActive) continue;
-    const down = new Set();
-    for (const jobCis of active) {
-      for (const id of jobCis) down.add(id);
-    }
-    if (visit(active, down, time, end)) return true;
+    if (visit(active, time, end)) return true;
   }
   return false;
+}
+
+// Exhaust the Cartesian product of rolling choices. With monotone
+// dependencies, idling cannot be worse than picking an item.
+function canFail(service, jobs, probe) {
+  const base = new Set();
+  const rolls = [];
+  for (const job of jobs) {
+    if (job.rolling && (job.cis.size || job.cis.length)) rolls.push(job.cis);
+    else for (const ci of job.cis) base.add(ci);
+  }
+  function visit(i, down) {
+    if (i === rolls.length) return !service.up(down, probe);
+    for (const ci of rolls[i]) {
+      if (visit(i + 1, new Set([...down, ci]))) return true;
+    }
+    return false;
+  }
+  return visit(0, base);
 }
 
 // For outage attribution test each job alone. For exposure attribution test
 // each job with the *same* candidate CI also unavailable.
 function anySingleFails(service, active, probe) {
   for (const job of active) {
-    if (!service.up(job, probe)) return true;
+    if (canFail(service, [job], probe)) return true;
   }
   return false;
 }
 
-function classify(service, active, down) {
-  if (!service.up(down)) {
-    return { state: anySingleFails(service, active) ? 'outage-alone' : 'outage-joint' };
+// A joint cause must be minimal at one fixed choice of phases. Changing
+// the phase while removing a job could discard a real cause. This also
+// accepts a job that alone cuts a different path in some other phase.
+function minimalJoint(service, jobs, probe) {
+  if (jobs.length < 2) return false;
+  const phases = [];
+  function choose(i) {
+    if (i === jobs.length) {
+      const fails = (skip) => {
+        const down = new Set();
+        phases.forEach((cis, j) => { if (j !== skip) for (const id of cis) down.add(id); });
+        return !service.up(down, probe);
+      };
+      return fails(-1) && phases.every((_, j) => !fails(j));
+    }
+    const job = jobs[i];
+    for (const phase of job.rolling ? [...new Set(job.cis)].map((ci) => [ci]) : [job.cis]) {
+      phases[i] = phase;
+      if (choose(i + 1)) return true;
+    }
+    return false;
+  }
+  return choose(0);
+}
+
+// Planned downtime can mask an independent joint cut. Ignore fatal
+// individual phases and check whether the remaining choices can still
+// stop the service. The primary service-minute label stays unchanged.
+function coveredJoint(service, active) {
+  const candidates = [];
+  for (const job of active) {
+    if (job.rolling) {
+      const cis = [...job.cis].filter((ci) => service.up(new Set([ci])));
+      if (cis.length) candidates.push({ ...job, cis });
+    } else if (service.up(job.cis)) candidates.push(job);
+  }
+  return candidates.length > 1 && canFail(service, candidates);
+}
+
+function classify(service, active) {
+  if (canFail(service, active)) {
+    if (anySingleFails(service, active)) return { state: 'outage-alone', covered: coveredJoint(service, active) };
+    return { state: 'outage-joint' };
   }
   // Keep every joint single point for this exact slice. When an exposure
   // spans several slices, a candidate cause must expose the same live CI
@@ -99,8 +154,8 @@ function classify(service, active, down) {
   const singlePoints = [];
   if (active.size >= 2) {
     for (const id of service.cis) {
-      if (down.has(id) || service.baseline.has(id)) continue;
-      if (!service.up(down, id) && !anySingleFails(service, active, id)) {
+      if (service.baseline.has(id)) continue;
+      if (canFail(service, active, id) && !anySingleFails(service, active, id)) {
         singlePoints.push(id);
       }
     }
@@ -110,9 +165,9 @@ function classify(service, active, down) {
 
 function bruteForce({ topology, changes, bufferMin = 30, services = compileReference(topology) }) {
   const slices = [];
-  walk(changes, bufferMin, 1, (active, down, start, end) => {
+  walk(changes, bufferMin, 1, (active, start, end) => {
     for (const service of services) {
-      slices.push({ serviceId: service.id, start, end, ...classify(service, active, down) });
+      slices.push({ serviceId: service.id, start, end, ...classify(service, active) });
     }
   });
   return slices;
@@ -121,8 +176,8 @@ function bruteForce({ topology, changes, bufferMin = 30, services = compileRefer
 // A joint outage requires at least two active jobs. Skip all exposure probes
 // and stop on the first counterexample to an outage-free schedule.
 function hasJointOutage(services, changes, bufferMin = 30) {
-  return walk(changes, bufferMin, 2, (active, down) =>
-    services.some((service) => !service.up(down) && !anySingleFails(service, active)));
+  return walk(changes, bufferMin, 2, (active) =>
+    services.some((service) => canFail(service, active) && !anySingleFails(service, active)));
 }
 
-module.exports = { compileReference, bruteForce, hasJointOutage };
+module.exports = { canFail, minimalJoint, compileReference, bruteForce, hasJointOutage };

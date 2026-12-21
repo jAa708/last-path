@@ -175,13 +175,20 @@ The [runner](run_bench.js) builds a separate small problem with a shared
 touches a different CI and is safe alone. Each of 1–3 windows starts at
 midnight. A job plus rollback must fit on the 30-minute grid. The exhaustive
 search evaluates the original schedule, every single move and every pair on
-different keys, even when an intermediate step makes things worse.
+different keys. It preserves the registered simultaneous comparison in
+`reslot.simultaneous`. A second, post-registration comparison checks the
+write order under the same rule as the independent replay of the shipped
+plan. A first step may leave existing downtime in place. Every step must
+avoid new downtime for each service and outage class. A pair qualifies
+if at least one order passes both steps.
 
 The reference first minimizes changed jobs among plans with no joint outage,
 then minimizes the sum of absolute start shifts in minutes. Moving earlier
 also counts. The runner checks destinations and replays the greedy plan
-independently. The clearance percentage uses the cases solvable with at most
-two moves. Exact ties and mean extras use cases both methods cleared.
+independently. The clearance percentage uses cases solvable with at most
+two moves in a safe order. Exact ties and mean extras use cases both methods
+cleared. Each row records an `optimalOrder` where one exists. A
+`matchesOptimum` value of true requires equality on both objectives.
 The greedy plan can move up to twelve jobs and can spend moves restoring
 redundancy. A two-move search says nothing about the minimum for cases
 where it found no solution.

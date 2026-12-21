@@ -64,11 +64,19 @@ site('CAB 4 · without a board, the app reads additions, re-evaluates both issue
   appOnly();
 });
 
-site('CAB 4 · either board or scheduled maintenance can drain the same bounded source cursor and mirror', async () => {
+site('CAB 4 · either board or scheduled maintenance can drain the same bounded source cursor and mirror', async (t, advance) => {
   await enable();
   const jobs = Array.from({ length: 105 }, (_, i) => item('c', start + i * 90 * minute));
   jira.log = [];
+  // Leave enough of the maintenance budget for the mirror but not
+  // enough to start a second hourly batch. A fast tick drains both.
+  const client = api.asApp();
+  const slow = t.mock.method(api, 'asApp', () => ({ requestJira: (path, options) => {
+    if (path.endsWith('/search/jql')) advance(12600);
+    return client.requestJira(path, options);
+  } }));
   await tick();
+  slow.mock.restore();
   assert.equal(searches().length, 1);
   assert.equal((await store.listChanges()).length, 100);
   assert.equal((await store.getSettings()).sourceCursor.token, '100');
@@ -154,7 +162,8 @@ test('CAB 5 · the prompt preserves full change lists, four check-window points,
   assert.match(prompt, /quote every change exactly as the action lists it.*ITC-1 \+ ITC-2.*never ITC-2 alone/);
   assert.match(prompt, /all four points.*fits the window.*collisions.*schedule already has.*exact change lists.*planned outage/);
   assert.match(prompt, /confirm explicitly.*moveIds.*whole plan/);
-  assert.match(manifest, /moveIds:\s+title: Selected moves\s+type: string\s+required: false/);
+  assert.match(manifest, /moveIds:\s+title: Selected moves\s+type: string\s+required: true/);
+  assert.match(prompt, /pass "all" in moveIds.*whole plan/i);
   assert.match(manifest, /Return all four points including none/);
   assert.match(manifest, /Quote every change list exactly/);
   assert.match(manifest, /rovo:mcp:[^]*?tools:\s+- list-collisions\s+- explain-change\s+- check-window\s+- what-if-move\s+function:/);

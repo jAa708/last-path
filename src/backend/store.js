@@ -248,7 +248,7 @@ export async function publish(rows, drop, settings, options = {}) {
   const ids = rows.map((row) => row.id);
   const index = nextIndex(await schedule(), ids, drop, options.fromSync);
   delete index.resetting;
-  const stage = !!reset || rows.length + drop.length > 23 || Buffer.byteLength(JSON.stringify(rows)) > 3400000;
+  const stage = !!reset || !!options.mapImport || rows.length + drop.length > 23 || Buffer.byteLength(JSON.stringify(rows)) > 3400000;
   if (stage) {
     if (ids.length) index.staged = ids;
     if (drop.length) index.discarded = drop;
@@ -261,6 +261,14 @@ export async function publish(rows, drop, settings, options = {}) {
   if (reset) {
     tx = tx.set(KEYS.topology, bounded(reset.topology)).set(KEYS.windows, bounded(reset.windows));
     tx = reset.missing.length ? tx.set('missing', reset.missing) : tx.delete('missing');
+  }
+  // Rebinding Jira names can update the entire schedule. Flip the staged
+  // rows and their new map together, leaving demo reset metadata alone.
+  if (options.mapImport) {
+    const { topology, windows, importedTeam } = options.mapImport;
+    tx = tx.set(KEYS.topology, bounded(topology));
+    if (windows !== undefined) tx = tx.set(KEYS.windows, bounded(windows));
+    if (importedTeam) tx = tx.set('team:map', bounded(topology)).set('team:settings', bounded(importedTeam));
   }
   try {
     if (stage) await batchSetChecked(rows.map((value) => ({ key: 'stage:' + value.id, value })));

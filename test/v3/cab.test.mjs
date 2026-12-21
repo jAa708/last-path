@@ -129,7 +129,10 @@ site('CAB 1 · a matching label prefix never turns the pin into a CI or deletes 
   const i = item();
   i.labels = ['track', 'last-path-a'];
   pin(i);
-  await enable({ ...config, jql: 'labels = track', ciField: { id: 'labels' }, ciPrefix: 'last-path-' });
+  // Setup now refuses this prefix. Exercise an existing site's stored mapping.
+  await store.setSettings({ ...await store.getSettings(), source: { ...config, jql: 'labels = track',
+    ciField: { id: 'labels', kind: 'labels' }, ciPrefix: 'last-path-' } });
+  assert.equal((await svc.syncNow()).ok, true);
   assert.deepEqual(stored(i).cis, ['a']);
   assert.equal(stored(i).pinned, true);
   const result = await svc.saveChange(subject(i), { ...payload, time: '02:00', durationMin: 60 });
@@ -363,8 +366,8 @@ site('CAB 2 · a manual transaction failure preserves the plan and both original
 
 for (const manual of [true, false]) {
   site('CAB 2 · omitting a prerequisite cannot create downtime in a ' + (manual ? 'manual' : 'Jira') + ' plan', async () => {
-    // The second move places d where the first one frees b+c. Without
-    // that first move c+d would take the second service down earlier.
+    // The shorter two-move solution puts a in the slot vacated by b+c.
+    // Without that prerequisite a+b would take the first service down later.
     const topology = { cis: [...'abcd'].map((id) => ({ id })), groups: [],
       services: [['a', 'b'], ['c', 'd']].map(([x, y]) => ({ id: x, name: x, costPerHour: 60,
         structure: { k: 1, of: ['ci:' + x, 'ci:' + y] } })) };
@@ -376,9 +379,14 @@ for (const manual of [true, false]) {
     }
     if (!manual) await enable();
     const p = await svc.propose(context);
-    assert.deepEqual(p.moves.map((m) => m.key), ['OPS-2', 'OPS-4']);
+    assert.deepEqual(p.moves.map((m) => [m.key, (m.to.start - start) / minute]), [['OPS-3', 0], ['OPS-1', 90]]);
     if (manual) await assert.rejects(select(p), /add downtime/);
-    else assert.match((await select(p)).failed[0].reason, /add downtime/);
+    else {
+      const receipt = await select(p);
+      assert.match(receipt.failed[0].reason, /add downtime/);
+      assert.equal(receipt.planRetained, true);
+      assert.equal((await store.getPlan(p.id)).moves.length, 2);
+    }
     assert.equal(edits().length, 0);
     for (const move of p.moves) assert.deepEqual(slot(stored(work(move))), slot(move.from));
   });
@@ -395,9 +403,19 @@ site('CAB 2 · Rovo accepts only the named keys and never silently expands a bad
   assert.equal(edits().length, 1);
 });
 
-site('CAB 2 · Rovo still applies all moves when no selection is supplied', async () => {
+site('F2 · Rovo needs an explicit all or confirmed keys, even for a valid plan', async () => {
   const p = await twoPairs();
-  const result = await handlers.actApplyReslot({ planId: p.id }, principal);
+  for (const moveIds of [undefined, '', '  \n', null, [], 0, [p.moves[0].key]]) {
+    const input = moveIds === undefined ? { planId: p.id } : { planId: p.id, moveIds };
+    assert.match(await handlers.actApplyReslot(input, principal), /Say which moves to apply, or all/);
+    assert.equal(edits().length, 0);
+    assert.ok(await store.getPlan(p.id));
+  }
+  for (const moveIds of ['all,' + p.moves[0].key, 'all,', ',', p.moves[0].id]) {
+    assert.match(await handlers.actApplyReslot({ planId: p.id, moveIds }, principal), /Select/);
+  }
+  assert.equal(edits().length, 0);
+  const result = await handlers.actApplyReslot({ planId: p.id, moveIds: ' all ' }, principal);
   assert.match(result, /Applied 2 moves.*2 outages → 0/);
   assert.equal(edits().length, 2);
   assert.equal(memory.has('plan:' + p.id), false);

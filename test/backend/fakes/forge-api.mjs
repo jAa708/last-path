@@ -30,8 +30,19 @@ const canSee = (who, issue) => perms(who, issue.project).has('BROWSE_PROJECTS') 
 
 const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, text: async () => (body == null ? '' : JSON.stringify(body)) });
 const err = (status, msg) => resp(status, { errorMessages: [msg] });
-const issueData = (i, fields) => {
+const issueData = (i, fields, expansions = []) => {
   const values = { ...i.fields, summary: i.summary, labels: i.labels };
+  // Optional offline Assets catalogue, independent of the stored bare
+  // references. Only return the properties requested for this field.
+  if (i.assetCatalogue) for (const path of expansions) {
+    const match = /^(customfield_\d+)\.cmdb\.(objectKey|label)$/.exec(path);
+    if (!match || !Array.isArray(values[match[1]])) continue;
+    const [, field, property] = match;
+    values[field] = values[field].map((object) => {
+      const value = i.assetCatalogue[object?.id]?.[property];
+      return value == null ? object : { ...object, cmdb: { ...object.cmdb, [property]: value } };
+    });
+  }
   return { id: i.id, key: i.key, fields: Object.fromEntries(fields.map((f) => [f, values[f] ?? null])) };
 };
 
@@ -41,18 +52,24 @@ function search(who, body) {
   if (J.searchError) return err(400, J.searchError);
   let predicate = body.jql.replace(/\s+ORDER BY .*$/i, '').trim();
   const one = predicate.match(/^id = (\d+) AND \((.*)\)$/s);
+  const many = predicate.match(/^id in \(([\d,]+)\) AND \((.*)\)$/s);
+  if (many) predicate = many[2];
   if (one) predicate = one[2];
-  const conditions = predicate.split(/\s+AND\s+/i).map((s) => s.trim().match(/^(project|labels|issuetype|statusCategory|key|id)\s*(!?=)\s*"?([\w:-]+)"?$/i));
-  if (!conditions.length || conditions.some((m) => !m)) return err(400, 'Invalid JQL');
-  const hits = [...J.issues.values()].filter((i) => (!one || i.id === one[1]) && canSee(who, i) &&
-    conditions.every(([, key, op, value]) => {
+  const unclassified = predicate.match(/^\((.*)\) AND level IS EMPTY$/is);
+  if (unclassified) predicate = unclassified[1];
+  const branches = predicate.split(/\s+OR\s+/i).map((branch) => branch.split(/\s+AND\s+/i)
+    .map((s) => s.trim().match(/^(project|labels|issuetype|statusCategory|status|key|id)\s*(!?=)\s*"?([\w: -]+)"?$/i)));
+  if (branches.some((conditions) => !conditions.length || conditions.some((m) => !m))) return err(400, 'Invalid JQL');
+  const hits = [...J.issues.values()].filter((i) => (!one || i.id === one[1]) && (!many || many[1].split(',').includes(i.id)) && canSee(who, i) &&
+    (!unclassified || !i.security) && branches.some((conditions) => conditions.every(([, key, op, value]) => {
       const actual = i[key] ?? i.fields[key]?.name ?? i.fields[key];
       return [].concat(actual).includes(value) === (op === '=');
-    }));
+    })));
   if (/created DESC/i.test(body.jql)) hits.reverse();
   const offset = Number(body.nextPageToken || 0);
   const end = offset + Math.min(J.pageSize || 100, body.maxResults);
-  return resp(200, { issues: hits.slice(offset, end).map((i) => issueData(i, body.fields)),
+  const expand = typeof body.expand === 'string' ? body.expand.split(',') : [];
+  return resp(200, { issues: hits.slice(offset, end).map((i) => issueData(i, body.fields, expand)),
     isLast: end >= hits.length, ...(end < hits.length ? { nextPageToken: String(end) } : {}) });
 }
 
@@ -124,7 +141,12 @@ function handle(who, path, options = {}) {
     const issueErrors = [];
     for (const id of body.issueIdsOrKeys) {
       const issue = find(id);
-      if (issue && canSee(who, issue)) issues.push({ id: issue.id, key: issue.key, fields: { summary: issue.summary, labels: issue.labels, project: { key: issue.project }, security: issue.security ? { id: '1', name: 'Confidential' } : null } });
+      if (issue && canSee(who, issue)) {
+        const data = issueData(issue, body.fields, Array.isArray(body.expand) ? body.expand : []);
+        if (body.fields.includes('project')) data.fields.project = { key: issue.project };
+        if (body.fields.includes('security')) data.fields.security = issue.security ? { id: '1', name: 'Confidential' } : null;
+        issues.push(data);
+      }
       else issueErrors.push({ id, error: 'not found' });
     }
     return resp(200, { issues, issueErrors });
@@ -190,7 +212,8 @@ function handle(who, path, options = {}) {
       }
       return resp(204, null);
     }
-    return resp(200, issueData(issue, (url.searchParams.get('fields') || 'summary,labels').split(',')));
+    return resp(200, issueData(issue, (url.searchParams.get('fields') || 'summary,labels').split(','),
+      (url.searchParams.get('expand') || '').split(',')));
   }
   return err(400, `fake jira: unsupported ${method} ${p}`);
 }

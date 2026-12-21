@@ -138,7 +138,10 @@ describe('Round 3c workflow evidence', () => {
     // One has no spare from 100 to 150. Two has no spare from 60 to 105.
     for (const [name, minutes] of [['One', 50], ['Two', 45]]) {
       const card = window.collisions.find((event) => event.services[0].name === name);
-      assert.deepEqual(card.runUps, [{ changes: [a.key, b.key], services: [{ name, minutes }] }]);
+      assert.deepEqual(card.runUps, [{
+        changes: [a.key, b.key], services: [{ name, minutes, alternatives: [[a.key, b.key]], alternativesComplete: true }],
+        text: `${a.key} + ${b.key} · ${name} with no spare for ${minutes} min`,
+      }]);
     }
   });
 

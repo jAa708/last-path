@@ -25,9 +25,10 @@ test('perChange drops past red, planned and amber events, including their partne
   assert.equal(result.exposures.length, 2);
   assert.deepEqual(result.perChange.A, {
     key: 'A', status: 'amber', collisions: [], alone: [], exposures: ['exposure:A+E'], partners: ['E'],
+    lastPaths: [{ services: ['red'], moreServices: 0, items: ['b'], moreItems: 0, from: 0, to: 60 * M }],
   });
   for (const key of ['B', 'C']) {
-    assert.deepEqual(result.perChange[key], { key, status: 'green', collisions: [], alone: [], exposures: [], partners: [] });
+    assert.deepEqual(result.perChange[key], { key, status: 'green', collisions: [], alone: [], exposures: [], partners: [], lastPaths: [] });
   }
   assert.equal(analyzeJobs(services, changes, 19 * M).perChange.A.status, 'red');
 });

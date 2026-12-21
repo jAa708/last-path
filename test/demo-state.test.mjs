@@ -366,7 +366,7 @@ describe('durable demo operations and schedule revisions', () => {
     const setup = (await adminHandler.setup({})).data;
     assert.deepEqual([setup.changeCount, setup.settings.resetDrops], [25, 1]);
     const { id: groupId, k } = setup.groups[0];
-    const edited = await adminHandler.setGroupK({ payload: { groupId, k } });
+    const edited = await adminHandler.setGroupK({ payload: { groupId, k, topologyVersion: setup.settings.topologyVersion } });
     assert.equal(edited.data.settings.resetDrops, 1);
 
     const second = J.createIssue('OPS', 'Added after preview').id;

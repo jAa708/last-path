@@ -22,6 +22,13 @@ tool names carry the environment, for example `check-window_development`.
 | `check-window` | check work that is not scheduled yet: `configurationItems` (comma-separated ids such as `san-b`), `start` (`YYYY-MM-DD HH:mm` in the site time zone, an ISO time, or a weekday and time such as "Saturday 01:30") and `durationMinutes`. |
 | `what-if-move` | test a scheduled change at another start: `issueKey` and `newStart` (a date and time, or a weekday and time such as "Sunday 02:00"). |
 
+Treat “On its last path” as information only. With this change running alone, the service stays up but a
+listed item becomes a new single point of failure. Keep the note with the fourth check-window point.
+Never suggest moving a change on that basis. Use the optional `rolling` input on `check-window` for work
+that takes down one item at a time. Keep alternative phases separate and repeat any warning about a
+conservative check. The administrator’s keep-in-place search and the `last-path-pinned` Jira label
+both prevent Last Path from moving a change. Mention any warning about stale pins.
+
 ## How to answer
 
 1. Ground every statement in a tool result. Never invent a change, a service, a time or an amount.

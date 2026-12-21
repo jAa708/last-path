@@ -39,8 +39,9 @@ async function send(who, path, options = {}, deadline = Date.now() + 3500, expec
     const controller = new AbortController();
     const late = () => Object.assign(new Error('Jira did not confirm the request in time.'), { ambiguous: true });
     const read = async () => {
+      const { replayOn429, ...sent } = options;
       const res = await who.requestJira(path, {
-        ...options, signal: controller.signal,
+        ...sent, signal: controller.signal,
         headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(options.headers || {}) },
       });
       if (controller.signal.aborted || Date.now() >= deadline) throw late();
@@ -59,7 +60,9 @@ async function send(who, path, options = {}, deadline = Date.now() + 3500, expec
     const header = res.headers?.get?.('Retry-After');
     const seconds = String(header ?? '').trim();
     const delay = /^\d+(?:\.\d+)?$/.test(seconds) ? Math.ceil(Number(seconds) * 1000) : 1000;
-    if (Date.now() + delay + 250 >= deadline) {
+    // A delayed issue edit would reuse stale preflight fields and pins.
+    // Give the caller a definite refusal instead of replaying that PUT.
+    if ((expectedStatus === 204 && options.method === 'PUT' && !options.replayOn429) || Date.now() + delay + 250 >= deadline) {
       throw Object.assign(new Error(`Jira rate limit reached. Try again in ${Math.ceil(delay / 1000)} s.`), { status: 429, deferred: true });
     }
     await sleep(delay);
@@ -245,10 +248,9 @@ export async function findSeeded(projectKey, operationId, deadline = Date.now() 
       const marker = i.properties?.['last-path'];
       if (marker?.operationId === operationId && marker.ref) out.push({ ref: marker.ref, id: String(i.id), key: i.key, summary: i.fields?.summary });
     }
-    if (body.isLast) break;
-    if (!body.nextPageToken || pagesSeen.has(body.nextPageToken)) throw new Error('Jira could not finish looking up demo work items.');
-    pagesSeen.add(body.nextPageToken);
-    nextPageToken = body.nextPageToken;
+    nextPageToken = searchToken(body);
+    if (nextPageToken && pagesSeen.has(nextPageToken)) throw new Error('Jira could not finish looking up demo work items.');
+    pagesSeen.add(nextPageToken);
   } while (nextPageToken);
   return out;
 }
@@ -264,48 +266,204 @@ export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsO
     // eslint-disable-next-line no-await-in-loop
     const body = await send(asUserIdentity ? api.asUser() : api.asApp(), route`/rest/api/3/issue/bulkfetch`, {
       method: 'POST',
-      body: JSON.stringify({ issueIdsOrKeys: chunk, fields: idsOnly ? ['id'] : ['summary', 'project', 'security', 'labels'] }),
+      body: JSON.stringify({ issueIdsOrKeys: chunk, fields: idsOnly ? ['id'] : ['summary', 'project', 'security', 'labels', 'updated'] }),
     }, deadline);
     if (!Array.isArray(body?.issues)) throw new Error('Jira could not confirm which work items are visible.');
     for (const it of body.issues) {
       const f = it.fields || {};
       // Only an explicit null confirms that names and links can appear in a shared artifact.
       map[String(it.id)] = { id: String(it.id), key: it.key, summary: f.summary, projectKey: f.project && f.project.key,
-        restricted: f.security !== null, labels: f.labels || [], labelsKnown: Array.isArray(f.labels) };
+        restricted: f.security !== null, labels: f.labels || [], labelsKnown: Array.isArray(f.labels), updated: f.updated };
     }
   }
   return map;
 }
 
 export async function getIssueBasics(idOrKey, { asUserIdentity = false, deadline } = {}) {
-  const body = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/issue/${idOrKey}?fields=summary,labels`, {}, deadline);
+  const body = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/issue/${idOrKey}?fields=summary,labels,updated`, {}, deadline);
   return { id: String(body.id), key: body.key, summary: body.fields?.summary || body.key,
-    labels: body.fields?.labels || [], labelsKnown: Array.isArray(body.fields?.labels) };
+    labels: body.fields?.labels || [], labelsKnown: Array.isArray(body.fields?.labels), updated: body.fields?.updated };
 }
 
-// JQL is administrator-supplied and sent in a JSON body. Only the source
-// reader and discovery use the app identity. Only recorded demo items can use app edits.
+// JQL is administrator-supplied and sent in a JSON body. The source and
+// keep-in-place searches are site rules, always evaluated as the app.
+// Only recorded demo items can use app edits.
 export const allFields = () => asApp(route`/rest/api/3/field`);
 export const allIssueTypes = () => asApp(route`/rest/api/3/issuetype`);
-export async function searchIssues(jql, fields, nextPageToken, deadline) {
-  const page = await asApp(route`/rest/api/3/search/jql`, {
-    method: 'POST', body: JSON.stringify({ jql, fields, maxResults: 100, nextPageToken }),
+const assetExpand = (id) => [id + '.cmdb.label', id + '.cmdb.objectKey'];
+
+// Jira may return properties in the object, nested under cmdb, or flat.
+// Treat a missing property as unknown, even when the wrapper is present.
+export function assetAttributes(obj, field) {
+  let conflict = false;
+  const attr = (key) => {
+    const values = [obj?.[key], obj?.cmdb?.[key], obj?.['cmdb.' + key], obj?.[field + '.cmdb.' + key]]
+      .map((v) => String(v ?? '').trim()).filter(Boolean);
+    if (values.some((value) => value !== values[0])) conflict = true;
+    return values[0] || '';
+  };
+  const label = attr('label');
+  const key = attr('objectKey');
+  const number = attr('objectId');
+  const identity = number && assetIdentity(obj, number);
+  return { label, key, number, identity, conflict: conflict || !!(number && !identity) };
+}
+
+// Never replace issue membership, dates or a different object. The two
+// representations can differ (a workspace-qualified id may be omitted).
+// Conflicting workspaces, ids or duplicate matches give no evidence.
+function assetIdentity(obj, number) {
+  const id = String(obj.id ?? '');
+  const qualified = id.endsWith(':' + number) ? id.slice(0, -number.length - 1) : '';
+  if (id && !qualified && id !== number) return;
+  if (qualified && obj.workspaceId && String(obj.workspaceId) !== qualified) return;
+  return JSON.stringify([String(obj.workspaceId || qualified), number]);
+}
+
+async function expandAssets(issues, field, read, deadline) {
+  if (!field) return;
+  const incomplete = (obj) => {
+    const { number, label, key, conflict } = assetAttributes(obj, field);
+    return !conflict && number && (!label || !key);
+  };
+  const needs = issues.filter((i) => [].concat(i.fields[field] ?? []).some(incomplete));
+  if (!needs.length) return;
+  const page = await read(route`/rest/api/3/issue/bulkfetch`, { method: 'POST', body: JSON.stringify({
+    issueIdsOrKeys: needs.map((i) => String(i.id)), fields: [field], expand: assetExpand(field),
+  }) }, deadline).catch((e) => {
+    // A bulk error may quote issue fields. It is not a JQL diagnostic.
+    throw Object.assign(new Error('Jira could not read the Assets field. Try again.'), {
+      deferred: e.deferred, ambiguous: e.ambiguous,
+    });
+  });
+  for (const issue of needs) {
+    const rows = Array.isArray(page?.issues) ? page.issues.filter((i) => String(i?.id) === String(issue.id)) : [];
+    const values = rows.length === 1 ? [].concat(rows[0].fields?.[field] ?? []) : [];
+    // Index once per issue. A fleet patch can name hundreds of objects.
+    const matches = new Map();
+    for (const obj of values) {
+      const attrs = assetAttributes(obj, field);
+      if (attrs.identity) matches.set(attrs.identity, matches.has(attrs.identity) ? null : attrs);
+    }
+    issue.fields[field] = [].concat(issue.fields[field]).map((obj) => {
+      if (!incomplete(obj)) return obj;
+      const a = assetAttributes(obj, field);
+      const b = matches.get(a.identity);
+      // A partial 200 must not silently authorize a suffix match.
+      if (!b || b.conflict || (a.label && b.label && a.label !== b.label) || (a.key && b.key && a.key !== b.key)) {
+        return { ...obj, unverifiedAsset: true };
+      }
+      return { ...obj, label: a.label || b.label, objectKey: a.key || b.key };
+    });
+  }
+}
+
+// Only an explicit boolean true without a continuation proves that a
+// search is complete. In particular the string "false" is truthy in JS.
+function searchToken({ isLast, nextPageToken }) {
+  if (isLast === true && nextPageToken == null) return null;
+  if ((isLast === false || isLast === undefined) && typeof nextPageToken === 'string' &&
+      nextPageToken.trim() && nextPageToken.length <= 16000) return nextPageToken;
+  throw new Error('Jira returned an incomplete search page. Try syncing again.');
+}
+
+export async function searchIssues(jql, fields, nextPageToken, deadline, { asUserIdentity = false, asset, reconcileIssues } = {}) {
+  const page = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/search/jql`, {
+    method: 'POST', body: JSON.stringify({ jql, fields, maxResults: 100, nextPageToken, reconcileIssues,
+      ...(asset ? { expand: assetExpand(asset).join(',') } : {}) }),
   }, deadline);
-  if (!Array.isArray(page?.issues) || (page.isLast !== true && !page.nextPageToken) ||
+  if (!Array.isArray(page?.issues) ||
       page.issues.some((i) => !/^\d+$/.test(i?.id) || !i.key || !i.fields)) {
     throw new Error('Jira returned an incomplete search page. Try syncing again.');
   }
-  return { issues: page.issues, token: page.isLast ? null : page.nextPageToken };
+  const token = searchToken(page);
+  await expandAssets(page.issues, asset, asUserIdentity ? asUser : asApp, deadline);
+  return { issues: page.issues, token };
 }
 
-export async function issueFields(id, fields, deadline, demo = false) {
-  const issue = await (demo ? asApp : asUser)(route`/rest/api/3/issue/${id}?fields=${fields.join(',')}`, {}, deadline);
+// Ignore only an unquoted ORDER BY when wrapping a saved predicate.
+export function predicateOf(jql) {
+  const order = /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\border\s+by\b/gi;
+  for (const match of jql.matchAll(order)) {
+    if (/^order/i.test(match[0])) return jql.slice(0, match.index).trim();
+  }
+  return jql;
+}
+
+// Leave the administrator's editable JQL intact. Apply issue security
+// to the entire predicate, including all branches of an OR.
+export function sourceJql({ jql, excludeRestricted }) {
+  if (!excludeRestricted) return jql;
+  const query = jql.trim();
+  const predicate = predicateOf(query);
+  if (!predicate) throw new Error('Enter a change search before ORDER BY.');
+  const sort = query.slice(predicate.length).trim();
+  return '(' + predicate + ') AND level IS EMPTY' + (sort ? ' ' + sort : '');
+}
+
+export const pinWarning = 'The keep-in-place search failed. Showing the last saved pins.';
+export const pinFailure = 'Jira could not confirm the keep-in-place search. Ask a Jira administrator to check Last Path setup.';
+
+// Restrict the optional search to known ids. A partial page or transport
+// error is never evidence that the caller may move an issue. The site
+// administrator's rule cannot vary with a caller's filters or permissions.
+export async function pinMatches(jql, ids, deadline) {
+  const found = new Set();
+  if (!jql) return found;
+  const predicate = predicateOf(jql);
+  if (!predicate.trim() || ids.some((id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) throw new Error(pinFailure);
+  // The keep-in-place predicate can depend on any Jira field, including
+  // fields absent from our local rows. Ask enhanced search to reconcile
+  // these issues against recent writes on every page, including manual
+  // rows. Never fall back to an ordinary index read on rejection.
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const reconcileIssues = chunk.map(Number);
+    const selector = chunk.length === 1 ? 'id = ' + chunk[0] : 'id in (' + chunk.join(',') + ')';
+    const query = `${selector} AND (${predicate})`;
+    const seen = new Set();
+    let token;
+    do {
+      const page = await searchIssues(query, ['summary'], token, deadline, { reconcileIssues })
+        .catch((e) => { throw Object.assign(new Error(pinFailure), { deferred: e.deferred, ambiguous: e.ambiguous }); });
+      for (const issue of page.issues) {
+        if (!chunk.includes(String(issue.id))) throw new Error(pinFailure);
+        found.add(String(issue.id));
+      }
+      token = page.token;
+      if (token && (typeof token !== 'string' || seen.has(token) || seen.size >= chunk.length)) throw new Error(pinFailure);
+      seen.add(token);
+    } while (token);
+  }
+  return found;
+}
+
+export async function issueFields(id, fields, deadline, asAppIdentity = false, asset) {
+  const path = asset ? route`/rest/api/3/issue/${id}?fields=${fields.join(',')}&expand=${assetExpand(asset).join(',')}`
+    : route`/rest/api/3/issue/${id}?fields=${fields.join(',')}`;
+  const issue = await (asAppIdentity ? asApp : asUser)(path, {}, deadline);
   if (String(issue?.id) !== String(id) || !issue.key || !issue.fields) throw new Error('Jira did not return the requested work item.');
+  await expandAssets([issue], asset, asAppIdentity ? asApp : asUser, deadline);
   return issue;
+}
+
+// Query the issues themselves, not JQL. A large schedule needs up to ten
+// bulk requests rather than a separate request for every work item.
+// Only the internal Apply guard consumes these app-wide field values.
+export async function trackedIssues(ids, fields, deadline, asset) {
+  if (ids.length <= 5) return Promise.all(ids.map((id) => issueFields(id, fields, deadline, true, asset)));
+  const body = await asApp(route`/rest/api/3/issue/bulkfetch`, {
+    method: 'POST', body: JSON.stringify({ issueIdsOrKeys: ids, fields, ...(asset ? { expand: assetExpand(asset) } : {}) }),
+  }, deadline);
+  const missing = new Set(ids);
+  if (!Array.isArray(body?.issues) || body.issues.some((i) => !i?.fields || !i.key || !missing.delete(String(i.id))) ||
+      missing.size || body.issueErrors?.length) throw new Error('Jira could not confirm all tracked changes.');
+  await expandAssets(body.issues, asset, asApp, deadline);
+  return body.issues;
 }
 export const editFields = (id, deadline) => asUser(route`/rest/api/3/issue/${id}/editmeta`, {}, deadline);
 export async function updateFields(id, fields, deadline, demo = false) {
-  await send(demo ? api.asApp() : api.asUser(), route`/rest/api/3/issue/${id}`, { method: 'PUT', body: JSON.stringify({ fields }) }, deadline, 204);
+  await send(demo ? api.asApp() : api.asUser(), route`/rest/api/3/issue/${id}`, { method: 'PUT', body: JSON.stringify({ fields }), replayOn429: demo }, deadline, 204);
 }
 
 // Comments are internal in Jira Service Management (never sent to customers); the property is ignored elsewhere.

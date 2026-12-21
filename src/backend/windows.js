@@ -1,6 +1,6 @@
 // Recurrences are local calendar dates. Adding 24 hours to an instant would move
 // the window by an hour on a clock change. Freezes, by contrast, are absolute.
-import { localParts, safeZone, zonedToUtc } from './time.js';
+import { localParts, safeZone, tzOffsetMs, zonedToUtc } from './time.js';
 
 const DAY = 86400000;
 export const defaultRules = () => [
@@ -29,6 +29,7 @@ export function validateWindows({ rules, freezes }, now = Date.now()) {
       if (rule) {
         if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) errors.push(`${at} needs a day of the week.`);
         if (!clock(start) || !clock(end)) errors.push(`${at} needs local times in HH:MM format.`);
+        else if (start === end) errors.push(`${at} needs different start and end times.`);
       } else if (!validDate(start) || !validDate(end) || end <= start || end > now + 400 * DAY) {
         errors.push(`${at} must end after it starts and within 400 days.`);
       }
@@ -38,13 +39,41 @@ export function validateWindows({ rules, freezes }, now = Date.now()) {
   return { windowRules: check(rules, 14, 'rule', true), freezes: check(freezes, 20, 'freeze', false), errors };
 }
 
+// Intersect a local rule with each interval of constant UTC offset. On
+// a spring jump the skipped minutes do not exist. On a fold both copies
+// of a matching minute are allowed, but the intervening nonmatching
+// minutes are never opened. A job can cross adjacent pieces of a window.
+function offsetPeriods(from, to, zone) {
+  if (zone === 'UTC') return [{ from, to, offset: 0 }];
+  const periods = [];
+  const step = 6 * 3600000;
+  let offset = tzOffsetMs(from, zone);
+  for (let at = from; at < to; at += step) {
+    let high = Math.min(at + step, to);
+    const next = tzOffsetMs(high, zone);
+    if (next === offset) continue;
+    let low = at;
+    while (high - low > 1) {
+      const mid = low + Math.floor((high - low) / 2);
+      if (tzOffsetMs(mid, zone) === offset) low = mid;
+      else high = mid;
+    }
+    periods.push({ from, to: high, offset });
+    from = high;
+    offset = next;
+  }
+  periods.push({ from, to, offset });
+  return periods;
+}
+
 export function materialize({ windowRules = [], freezes = [], tz }, now = Date.now()) {
   const zone = safeZone(tz);
   const { y, mo, d, h, mi } = localParts(now, zone);
   const today = Date.UTC(y, mo - 1, d);
-  const local = (day, time) => {
+  const periods = offsetPeriods(today - 2 * DAY, today + 31 * DAY, zone);
+  const wall = (day, time) => {
     const [hh, mm] = time.split(':').map(Number);
-    return zonedToUtc(y, mo, d + day, hh, mm, zone);
+    return Date.UTC(y, mo - 1, d + day, hh, mm);
   };
   const horizon = zonedToUtc(y, mo, d + 28, h, mi, zone) + now % 60000;
   const upcoming = freezes.filter((f) => f.start < horizon && f.end > now).map((f) => ({ ...f, type: 'freeze' }));
@@ -53,11 +82,21 @@ export function materialize({ windowRules = [], freezes = [], tz }, now = Date.n
   for (let day = -1; day <= 28; day++) {
     const weekday = new Date(today + day * DAY).getUTCDay();
     for (const rule of windowRules) {
-      if (rule.weekday !== weekday) continue;
-      const start = local(day, rule.start);
-      const end = local(day + Number(rule.end <= rule.start), rule.end);
-      if (start >= horizon || end <= now || end <= start) continue;
-      upcoming.push({ id: `${rule.id}@${start}`, name: rule.name, type: 'maintenance', start, end });
+      if (rule.weekday !== weekday || rule.start === rule.end) continue;
+      const a = wall(day, rule.start);
+      const b = wall(day + Number(rule.end < rule.start), rule.end);
+      const runs = [];
+      for (const p of periods) {
+        const start = Math.max(a - p.offset, p.from);
+        const end = Math.min(b - p.offset, p.to);
+        if (start >= end) continue;
+        if (runs.at(-1)?.end === start) runs.at(-1).end = end;
+        else runs.push({ start, end });
+      }
+      for (const { start, end } of runs) {
+        if (start >= horizon || end <= now) continue;
+        upcoming.push({ id: `${rule.id}@${start}`, name: rule.name, type: 'maintenance', start, end });
+      }
     }
   }
   return upcoming.sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
@@ -80,7 +119,11 @@ export function projectWindows(state) {
 // horizon. A later freeze still constrains that opening, and what-if can
 // also ask about dates outside the board. Never borrow real-site freezes
 // for the demo.
-export function schedulingWindows({ settings, windows }) {
-  if (settings.seeded || !settings.freezes?.length) return windows;
+export function schedulingWindows({ settings, windows }, at) {
+  if (settings.seeded) return windows;
+  // The board displays four weeks from today. What-if can ask about any
+  // date, including the second day of a window that started overnight.
+  if (Number.isFinite(at) && settings.windowRules) windows = materialize(settings, at);
+  if (!settings.freezes?.length) return windows;
   return [...windows.filter((w) => w.type !== 'freeze'), ...settings.freezes.map((f) => ({ ...f, type: 'freeze' }))];
 }

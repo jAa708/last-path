@@ -29,7 +29,7 @@ ui.define('issueView', wrap(async ({ context }) => {
   await svc.requireBrowse(c.issueId);
   return svc.issueView(c, { persist: true });
 }));
-ui.define('saveChange', wrap(({ payload, context }) => svc.saveChange(ctxOf(context), payload || {})));
+ui.define('saveChange', wrap(({ payload, context }) => svc.saveChange(ctxOf(context), payload || {}, { editor: true })));
 ui.define('removeChange', wrap(({ context }) => svc.removeChange(ctxOf(context))));
 ui.define('propose', wrap(({ context }) => svc.propose(ctxOf(context))));
 ui.define('apply', wrap(({ payload, context }) => svc.apply(ctxOf(context), payload?.planId, payload?.moveIds)));
@@ -49,13 +49,14 @@ admin.define('sourceOptions', wrap(() => svc.sourceOptions()));
 admin.define('sourcePreview', wrap(({ payload }) => svc.sourcePreview(payload || {})));
 admin.define('sourceSave', wrap(({ payload }) => svc.sourceSave(payload || {})));
 admin.define('syncNow', wrap(() => svc.syncNow()));
+admin.define('setTimeZone', wrap(({ payload }) => svc.setTimeZone(payload || {})));
 admin.define('setBuffer', wrap(({ payload }) => svc.setBuffer(payload || {})));
 admin.define('windowsGet', wrap(() => svc.windowsGet()));
 admin.define('windowsSave', wrap(({ payload }) => svc.windowsSave(payload || {})));
 admin.define('seed', wrap(({ payload }) => svc.seed(payload || {})));
 admin.define('reset', wrap(({ payload }) => svc.resetDemo(payload || {})));
 admin.define('remove', wrap(({ payload }) => svc.removeDemo(payload || {})));
-admin.define('setGroupK', wrap(({ payload }) => svc.setGroupK(payload && payload.groupId, payload && payload.k)));
+admin.define('setGroupK', wrap(({ payload }) => svc.setGroupK(payload?.groupId, payload?.k, payload?.topologyVersion ?? null)));
 admin.define('mapHealth', wrap(() => feat.mapHealth()));
 admin.define('untrackMissing', wrap(() => svc.untrackMissing()));
 admin.define('sampleCsv', wrap(({ payload }) => feat.sampleCsv(payload && payload.kind)));
@@ -83,7 +84,11 @@ const issueKeyFrom = (raw) => {
 // Identity comes only from the invocation context Forge provides, never from the payload the model filled in.
 const accountOf = (payload, context) => (context && context.principal && context.principal.accountId) || null;
 const actionText = (fn) => async (payload, context) => {
-  try { return await fn(payload || {}, context); } catch (e) { console.error('action error', e && e.message); return `Last Path could not do that: ${(e && e.message) || 'unexpected error'}`; }
+  try { return svc.boundedText(await fn(payload || {}, context)); }
+  catch (e) {
+    console.error('action error', e && e.message);
+    return svc.boundedText(`Last Path could not do that: ${(e && e.message) || 'unexpected error'}`);
+  }
 };
 export const actListCollisions = actionText((payload) => svc.collisionsText(payload.scope));
 export const actExplainChange = actionText((payload) => {
@@ -97,7 +102,7 @@ export const actApplyReslot = actionText((payload, context) => {
   if (!/^plan-[a-z0-9]+$/.test(planId)) return 'I need the plan id from propose-reslot (it starts with "plan-"), and the user must confirm first.';
   return svc.applyText({ accountId: accountOf(payload, context) }, planId, payload.moveIds);
 });
-export const actCheckWindow = actionText((payload) => feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes }));
+export const actCheckWindow = actionText((payload) => feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes, rolling: payload.rolling }));
 export const actWhatIfMove = actionText((payload) => {
   const key = issueKeyFrom(payload.issueKey);
   if (!key) return 'Tell me which work item (for example KAN-12) to try at another time, and the new start.';

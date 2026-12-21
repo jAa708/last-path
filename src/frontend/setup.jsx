@@ -7,7 +7,7 @@ import { showFlag } from '@forge/bridge';
 import { call, appLinks, goTo, money, plural, MODULES } from './api';
 import { Failure, Loading, Rich } from './parts';
 import { BufferSetting, ChangeSource, Steps, WindowsEditor } from './connect';
-import { reloadEditors } from './forms';
+import { initialZone, reloadEditors, zoneOptions } from './forms';
 
 const card = xcss({ padding: 'space.200', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
 const hero = xcss({
@@ -26,7 +26,7 @@ const Note = ({ m }) => (m ? <SectionMessage appearance={m.tone || 'success'}><T
 
 // Bring your own service map: paste a CSV or JSON export, preview what was read, accept suggested redundancy groups,
 // then replace the map. Every verdict is recomputed.
-function MapImport({ onReplaced, demoMap, locked, onBusy }) {
+function MapImport({ onReplaced, demoMap, locked, onBusy, tz }) {
   const [text, setText] = useState('');
   const [preview, setPreview] = useState(null);
   const [previewText, setPreviewText] = useState(null);
@@ -51,7 +51,6 @@ function MapImport({ onReplaced, demoMap, locked, onBusy }) {
     setPreview(r); setPreviewText(sent); setAccept([]); setDone(null); setOrphansOk(false);
   });
   const replace = (force) => run('replace', async () => {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     let r;
     try {
       r = await call('importApply', { text: previewText, previewHash: preview.previewHash, accept, force: !!force, tz });
@@ -134,9 +133,10 @@ function MapHealth({ health }) {
     <Box xcss={card}>
       <Stack space="space.150">
         <Inline space="space.100" alignBlock="center"><Icon glyph="shield" color="color.icon.brand" label="" /><Heading size="small">Map health</Heading></Inline>
+        {health.shortened ? <SectionMessage appearance="warning"><Text>This map is large. Some health findings are omitted. Review the exported map for all dependencies.</Text></SectionMessage> : null}
         {health.singlePoints.length
           ? <SectionMessage appearance="warning" title="Single points of failure today"><Text>{health.singlePoints.map((x) => `${x.serviceName} (${x.cis.join(', ')})`).join(' · ')}</Text></SectionMessage>
-          : <Text>No business service depends on a single item.</Text>}
+          : !health.shortened ? <Text>No business service depends on a single item.</Text> : null}
         {health.sharedFate.map((f) => <Text key={f.groupId}>{`Shared fate: ${f.reason}`}</Text>)}
         {rows.length ? (
           <Stack space="space.050">
@@ -151,6 +151,7 @@ function MapHealth({ health }) {
 
 const App = () => {
   const [setup, setSetup] = useState(null);
+  const [zoneDraft, setZoneDraft] = useState(null);
   const [generation, setGeneration] = useState(0);
   const [projects, setProjects] = useState({ status: 'idle', list: [] });
   const [project, setProject] = useState(null);
@@ -186,6 +187,7 @@ const App = () => {
       }
       if (n !== request.current) return;
       setSetup(s);
+      if (!keepDrafts || !setup || setup.settings.tz !== s.settings.tz || setup.settings.tzSet !== s.settings.tzSet) setZoneDraft(null);
       if (reloadEditors(setup && setup.settings, s.settings, keepDrafts)) setGeneration(n);
       setLoadError(null);
       loadHealth();
@@ -204,7 +206,7 @@ const App = () => {
     setBusy(null);
   };
   const seed = (extra = {}) => run(extra.cancelPending ? 'cancel' : extra.recoverMissing ? 'recover' : 'seed', 'demo', async () => {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const tz = initialZone(setup.settings);
     const pend = setup && setup.settings.pendingDemo;
     setConfirmPending(null);
     const r = await call('seed', { projectKey: pend ? pend.projectKey : project, tz, confirmReplace, ...extra });
@@ -252,7 +254,7 @@ const App = () => {
     await refreshSummary();
   });
   const setK = (group, k) => run(`k:${group.id}`, 'groups', async () => {
-    await call('setGroupK', { groupId: group.id, k });
+    await call('setGroupK', { groupId: group.id, k, topologyVersion: setup.settings.topologyVersion });
     await refreshSummary();
     const text = `${group.name} now needs ${k} of ${group.n}. Every verdict on the change board is recomputed.`;
     setMsg({ where: 'groups', text });
@@ -268,6 +270,16 @@ const App = () => {
   const isDemoMap = s.mapSource === 'demo';
   const drops = s.resetDrops || 0;
   const resetLoses = !isDemoMap || drops > 0;
+  const initialTz = initialZone(s);
+  const selectedZone = zoneDraft || initialTz;
+  const zones = zoneOptions(initialTz);
+  const zoneLocked = !!busy || importing || !!s.seeded || !!s.removal || !!s.resetting || !!s.pendingDemo;
+  const saveZone = () => run('zone', 'zone', async () => {
+    if (zoneLocked) return;
+    const result = await call('setTimeZone', { tz: selectedZone, previous: s.tz, previousSet: s.tzSet });
+    await refreshSummary();
+    setMsg({ where: 'zone', text: `Times now use ${result.tz}.` });
+  });
   const tzLabel = s.zone && s.zone !== s.tz ? `${s.tz} (${s.zone})` : s.tz;
   const removal = s.removal || null;
   const resetting = !!s.resetting;
@@ -449,10 +461,11 @@ const App = () => {
         </Stack>
       ) : null}
       <MapHealth health={health} />
-      {!health && setup.spof && setup.spof.length ? (
+      {!health && setup.spof && (setup.spof.length || setup.spofOmitted) ? (
         <Stack space="space.100">
           <Heading size="small">Single points of failure</Heading>
           <Text>{setup.spof.map((x) => `${x.name}: ${x.singlePoints.join(', ')}`).join(' · ')}</Text>
+          {setup.spofOmitted ? <Text>{`Single points of failure for ${plural(setup.spofOmitted, 'more service')} omitted. Review the exported map for all dependencies.`}</Text> : null}
         </Stack>
       ) : null}
       {setup.services.length ? (
@@ -461,8 +474,33 @@ const App = () => {
           <DynamicTable head={{ cells: ['Service', 'Users', 'Cost of downtime per hour'].map((h) => ({ key: h, content: h })) }} rows={svcRows} />
         </Stack>
       ) : null}
-      <MapImport onReplaced={load} demoMap={isDemoMap} locked={!!busy || !!removal || resetting} onBusy={setImporting} />
+      {setup.mapCsv ? (
+        <Stack space="space.100">
+          <Label labelFor="lp-export">Current service map (CSV)</Label>
+          <Small>Copy this CSV to keep a backup or edit a copy for import. Last Path escapes names that spreadsheets could read as formulas.</Small>
+          {setup.mapCsv.includes('\ntype,id,name,extra-json\n') ? <Box><Small>Keep the extra-json column. It preserves nested dependencies and settings when you import the copy.</Small></Box> : null}
+          <TextArea id="lp-export" key={generation} minimumRows={6} resize="vertical" isReadOnly isMonospaced value={setup.mapCsv} />
+        </Stack>
+      ) : null}
+      <MapImport tz={initialTz} onReplaced={load} demoMap={isDemoMap} locked={!!busy || !!removal || resetting} onBusy={setImporting} />
       <ChangeSource key={`source-${generation}`} demo={s.seeded} tz={s.tz} locked={!!busy || importing || !!removal || resetting} onChanged={refreshSummary} />
+      <Box xcss={card}>
+        <Stack space="space.100">
+          <Label labelFor="lp-zone">Time zone</Label>
+          <Select id="lp-zone" isSearchable options={zones} value={zones.find((z) => z.value === selectedZone)}
+            onChange={(z) => setZoneDraft(z.value)} isDisabled={zoneLocked} />
+          {s.seeded ? <Small>Remove the demo before changing the time zone.</Small> : (
+            <Stack space="space.050">
+              {!s.tzSet ? <Box><Small>{`Until you save a time zone, the demo and first map import use your browser zone (${initialTz}).`}</Small></Box> : null}
+              <Small>Weekly windows keep their local hours. Change and freeze dates keep the same instant. Save other edits before changing the time zone.</Small>
+            </Stack>
+          )}
+          <Inline><LoadingButton isLoading={busy === 'zone'} isDisabled={zoneLocked || (!!s.tzSet && selectedZone === s.tz)}
+            onClick={saveZone}>Save time zone</LoadingButton></Inline>
+          {msgAt('zone')}
+          {errAt('zone')}
+        </Stack>
+      </Box>
       <WindowsEditor key={`windows-${generation}`} tz={s.tz} demo={s.seeded} locked={!!busy || importing || !!removal || resetting} onSaved={refreshSummary} />
       <BufferSetting key={`buffer-${generation}`} value={s.bufferMin} locked={!!busy || importing || !!removal || resetting} onSaved={refreshSummary} />
       {setup.changeCount ? (

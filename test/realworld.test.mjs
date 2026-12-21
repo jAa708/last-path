@@ -39,7 +39,7 @@ function assertCleanImport(imported, counts) {
   assert.deepEqual({ cis: imported.report.cis, groups: imported.report.groups, services: imported.report.services }, counts);
 }
 
-// Each change, run on its own, must not take the service down or leave it without a spare: "safe alone".
+// Safe alone means up. A service can still depend on one remaining item.
 function assertSafeAlone(imported, changes, keys) {
   for (const c of changes.filter((x) => keys.includes(x.key))) {
     const alone = engine.analyze({ topology: imported.topology, changes: [c], bufferMin: 30 });
@@ -70,6 +70,22 @@ describe('Pattern 1: two networks, one storage service (inspired by AWS, April 2
   test('the map names its source and imports cleanly', () => {
     assertSource(text, { incident: 'AWS, Amazon EBS event', date: '21 April 2011', url: 'https://aws.amazon.com/message/65648/' });
     assertCleanImport(imported, { cis: 7, groups: 4, services: 1 });
+  });
+
+  test('primary upgrade alone leaves storage on the secondary network through rollback', () => {
+    const r = engine.analyze({ topology: imported.topology, changes: changes.slice(0, 1) });
+    assert.equal(r.perChange['NET-101'].status, 'green');
+    assert.deepEqual(r.perChange['NET-101'].lastPaths, [{
+      services: ['Block storage volumes (one zone)'], moreServices: 0, items: ['sec-link-1', 'sec-link-2'], moreItems: 0,
+      from: changes[0].start, to: t('2027-01-16T03:30Z'),
+    }]);
+  });
+
+  test('motor-2: an isolated router or link fault still leaves a spare on the other network', () => {
+    for (const id of ['pri-rtr-1', 'pri-rtr-2', 'sec-link-1', 'sec-link-2']) {
+      const r = engine.analyze({ topology: imported.topology, changes: [{ ...changes[0], cis: [id] }] });
+      assert.deepEqual(r.perChange['NET-101'].lastPaths, [], id);
+    }
   });
 
   test('outage: the primary upgrade plus work on the secondary cut every path to storage', () => {
@@ -125,6 +141,14 @@ describe('Pattern 2: one data centre, two power feeds plus generators (inspired 
     }
   });
 
+  test('the other feed and generator job alone leaves both services on feed A', () => {
+    const solo = engine.analyze({ topology: imported.topology, changes: [changes[2]] });
+    const paths = solo.perChange['PWR-3'].lastPaths;
+    assert.equal(paths.length, 1);
+    assert.deepEqual(paths[0].services.sort(), ['Analytics', 'Control plane (dashboard and API)']);
+    for (const p of paths) assert.deepEqual(p.items, ['feed-a']);
+  });
+
   test('outage: a second change on the other sources in the same window takes both services down', () => {
     assert.deepEqual(ids(res.collisions), ['PWR-1+PWR-3']);
     const outage = res.collisions[0];
@@ -164,6 +188,14 @@ describe('Pattern 3: a network control plane in several locations (inspired by G
     assertSource(text, { incident: 'Google Cloud networking incident', date: '2 June 2019',
       url: 'https://status.cloud.google.com/incident/cloud-networking/19009' });
     assertCleanImport(imported, { cis: 8, groups: 3, services: 2 });
+  });
+
+  test('the B and C update alone leaves the required two clusters on each service', () => {
+    const solo = engine.analyze({ topology: imported.topology, changes: [changes[1]] });
+    const paths = solo.perChange['CTL-2'].lastPaths;
+    assert.equal(paths.length, 1);
+    assert.deepEqual(paths[0].services.sort(), ['Object storage in the region', 'Routing between locations']);
+    for (const p of paths) assert.deepEqual(p.items, ['ctl-a', 'ctl-d']);
   });
 
   test('outage: maintenance in A plus an update in B and C leave 1 of 4 clusters, below the 2 needed', () => {

@@ -3,7 +3,8 @@
 **Changes that are safe alone can take a service down together. Last Path sees it before Saturday.**
 
 Last Path is a Forge app for Jira and Jira Service Management. It reads your changes straight from Jira: the work items
-a JQL search returns, their planned start and end, and the items each one takes down. It checks them against each
+a JQL search returns, their planned start and end, and the items each one takes down (a text field, labels,
+components, a select list or an Assets object field). It checks them against each
 business service's redundancy (how many copies of each part must stay up, “k of n”), imported from a CMDB or Assets
 export, a monitoring tool or a spreadsheet. Then it tells the people who prepare a change advisory board (CAB) meeting
 which changes are each harmless alone but together take a service down. It explains why, shows the downtime, the
@@ -18,9 +19,10 @@ Path names the servers and storage that go down together, and proposes a short s
 
 ## Why a calendar is not enough
 
-Public post-mortems show the same shape again and again: redundancy removed in two places at once. In none of these
-was the second loss a second scheduled change (it was a mistake, a fault or a bug), but the first was planned work, and
-planned work that leaves a service on its last path is exactly what a CAB can see in advance:
+Public post-mortems often start the same way: maintenance leaves a service on its last path, then a mistake, a fault
+or a bug takes that path too. No schedule shows the second loss. When the maintenance is your own change, it is in the
+schedule days before: Last Path marks every change that on its own leaves a service with a single point of failure
+("on its last path"), and a second planned change on that last path is an outage on the board before it happens.
 - **AWS, April 2011.** During a planned network upgrade, traffic was shifted to the wrong network, which
   "disconnected both the primary and secondary network simultaneously". About 13 % of the storage volumes in the zone
   got stuck, 0.07 % could not be restored, and customers in the zone received a 10-day credit
@@ -50,30 +52,43 @@ What the benchmark proves is the exactness below. The calendar here is this refe
 1. **Service map with redundancy.** Each business service is a reliability block diagram: series dependencies plus
    redundancy groups such as "1 of 2 database paths" or "2 of 4 web servers". Groups can nest: a database path is the
    database server plus its storage array.
-2. **Exact time sweep.** A change takes its items fully down for its whole planned window plus its rollback time (a
-   rolling patch done one server at a time is best entered as one change per server). The engine walks the schedule, adding a rollback buffer after each change (time kept
+2. **Exact time sweep.** A change takes its items fully down for its whole planned window plus its rollback time. A
+   rolling change (Jira label `last-path-rolling`) takes down one of its items at a time instead, and Last Path checks
+   the worst one at every minute; the cost and users of such an outage come from one consistent scenario, never a sum
+   of alternatives that cannot happen together. The engine walks the schedule, adding a rollback buffer after each change (time kept
    free in case the change has to be undone: 30 minutes unless the site or the change sets another).
    In every time slice it evaluates each service's structure against the set of items that are down. The verdict is
-   exact: no sampling, and any number of changes can combine into a finding. (Which changes take part is listed
+   exact: no sampling, and any number of changes can combine into a finding. Rolling changes are checked exactly
+   within a computation budget; past it, Last Path checks that time span as if all of the change's items were down,
+   and says so on the finding. (Which changes take part is listed
    exactly; when more than seven changes are involved, Last Path flags every active change that touches a failed
    part, which can include one that was not needed; the outage card notes that other combinations may also be
    enough.)
 3. **Verdicts.**
    - *Outage (red):* two or more changes together take the service down, while no single one of them does.
    - *No redundancy left (amber):* two or more changes together leave the service up but with no spare, so one more
-     failure takes it down. One change using the redundancy it was built for is normal maintenance and stays green.
+     failure takes it down. One change using the redundancy it was built for is normal maintenance: it keeps its
+     verdict, with a note.
+   - *On its last path (a note, not a verdict):* on its own, while this change runs plus its rollback time, a service
+     stays up but depends on single items: one more failure of any of them takes it down (the same rule as amber,
+     for one change). The note names those items, because that is when a fault, a mistake or another change becomes
+     an outage. It appears in the sidebar, the agent's answers, the MCP tools and the CAB pack, not in the board's
+     counts.
    - *Planned outage:* one change takes a service down by itself. Approve it as downtime.
    - *Safe:* everything else, including most of what the calendar warns about.
    - *Not checked:* the change takes down an item that is not in the service map, so Last Path cannot judge that
      part. It is never shown as safe.
 4. **Why.** For each finding Last Path lists the minimal sets of changes that cause it, for each service, and the
    items that are down together. When more than seven changes are involved, the list may be partial, and the outage
-   card says other combinations may also be enough. It draws the service's redundancy groups as they stand at the first minute of the finding, with the
+   card says other combinations may also be enough. It draws the service's redundancy groups as they stand in the scenario that causes the finding, with the
    change that took each member down.
-5. **Re-slot.** A greedy search moves one change at a time into an allowed maintenance window, trying nearby slots
-   first, earlier or later. It never moves into a freeze, and never moves a change that starts within 30 minutes. It
-   removes outages first, then restores redundancy where it can do so without creating a new outage. It is a
-   heuristic, not a guaranteed minimum (see the benchmark). It has a 15-second budget: a busy schedule gets a partial
+5. **Re-slot.** Last Path first tries single moves, then pairs of moves (up to a fixed number of trials), and keeps
+   the shortest plan that
+   removes all joint outages and no-redundancy cases without making any step worse as the moves are applied one by
+   one. Otherwise a greedy search moves one change at a time into an allowed maintenance window, trying nearby slots
+   first, earlier or later. It never moves into a freeze, never moves a pinned change, and never moves a change that
+   starts within 30 minutes. It removes outages first, then restores redundancy where it can do so without creating
+   a new outage. It is a heuristic, not a guaranteed minimum (see the benchmark). It has a 15-second budget: a busy schedule gets a partial
    plan, labelled as such.
 6. **Facts to verify.** Verdicts depend on the redundancy recorded in the map. For the groups that upcoming changes
    touch, Last Path tests one step stricter and one step looser, within a time budget, and shows up to five
@@ -91,12 +106,19 @@ engine.
 |---|---|
 | Verdict per service-minute (outage, no redundancy left, planned outage, fine) agrees with brute force | **10,196,700 of 10,196,700** (0 disagreements), of which 555,705 carry a risk |
 | Every listed cause, for each service, re-checked against the brute force | 10,221 checked, 0 invalid |
-| Greedy re-slot vs an exhaustive search limited to 2 moves | clears 228 of the 233 cases that search can clear (97.9 %); 240 of all 300 cases; same number of moves in 125 of 228 |
-| Analysis time, 250 changes (95 % of runs, local) | under 0.1 s |
+| Addendum, after registration: the same companies with changes that take down 1 to 3 items, a third of the multi-item ones rolling | **10,196,700 of 10,196,700** agree; 20,763 causes, 0 invalid |
+| Second addendum: 220 hard rolling schedules (repeated items, nested groups, rolling jobs on one large farm) | **35,701 of 35,701** agree; 3,684 causes, 0 invalid; none needed the all-items-down fallback |
+| Re-slot vs an exhaustive search limited to 2 moves (outages only) | clears 231 of the 233 cases that search can clear (99.1 %); 243 of all 300 cases; same moves and displacement in 124 of 231 |
+| Analysis time, 250 changes (95 % of runs, local) | 0.02 s |
+
+The service-minutes come from 296,439 distinct checks (one per time span and service), each weighted by its minutes.
+Causes are listed exactly when up to seven changes are active on a service at once (`EXACT_LIMIT` in the engine);
+above that the list may be partial, and the outage card says so.
 
 Version 3 raised the limit to 1,000 tracked changes. `scripts/measure-v3.mjs` measures it locally with the same fake Jira
-as the tests: with 1,000 changes the board answered in 0.2 s (95 % of calls) and a re-slot took about 6.3 s (median),
-inside its 15-second budget. Real Jira and Forge add network time that this does not include.
+as the tests, which answers instantly; the 1,000 changes are 250 generated jobs repeated over four weeks. With 1,000
+changes the board answered in 0.13 s (95 % of calls) and a re-slot took about 3.6 s (median), inside its 15-second
+budget. Real Jira and Forge add network time that this does not include, so treat these as the app's own cost.
 
 This is a consistency check: an independent brute force written from the same rules agrees with the engine minute by
 minute. It shows the engine computes the model exactly; it does not show that a real map is right, which is why the
@@ -111,8 +133,8 @@ in the tests. The file hashes in `bench/results.json` tie the current results to
 ## Three patterns from real post-mortems
 
 In each incident below the second loss was a mistake, a fault or a bug, which no schedule shows. The replays show the
-scheduled form of each pattern: planned work that leaves a service with no redundancy (amber), and the outage when a
-second planned change lands on the last path.
+scheduled form of each pattern: the planned change alone is marked *on its last path* (and keeps its verdict), two
+planned changes that leave no spare are amber, and a second planned change on the last path is an outage.
 
 Each replay is a simplified pattern inspired by a public post-mortem, not the company's system; schedules are
 illustrative. `node --test test/realworld.test.mjs` runs the engine on each imported map. In each, a plain overlap
@@ -209,17 +231,24 @@ Setup (**Settings (gear) > Marketplace apps > Last Path setup**) walks you throu
    critical services takes about an hour, and **Map health** (single points of failure, blast radius) is useful the
    same day, before any change is checked. **Preview** shows what was read, the errors, the groups whose redundancy
    (k) it had to assume, and redundancy the map does not record (such as `app-1` and `app-2` that look like a pair).
-   Nothing changes until you click **Replace the service map**. See `samples/` for a tiny map and the full demo map.
+   Nothing changes until you click **Replace the service map**. **Current service map (CSV)** shows the saved map in
+   the same format, to copy or edit. See `samples/` for a tiny map and the full demo map.
 2. **Changes from Jira.** Write the JQL for your change work items (for example
    `issuetype = Change AND statusCategory != Done`) and pick the fields: **Planned start**, **Planned end**, and the
    field that names the items a change takes down (a text field such as **Affected hardware**, labels with a prefix
-   such as `ci:san-a`, components, or a select list). Last Path suggests the usual Jira Service Management fields.
+   such as `ci:san-a`, components, a select list, or an Assets object field such as **Impacted Configuration Items**,
+   matched to the map by the object's label or key). Last Path suggests the usual Jira Service Management fields.
    **Preview** shows the first matches as Last Path will read them, including names that are not in the service map.
    **Connect and sync** puts them on the schedule. Last Path keeps them in sync every hour and whenever the board, the
    agent or an MCP tool reads them, leaves out declined and cancelled changes, and writes re-slotted times back into the same fields. A work item outside the
    search can still be added by hand from its sidebar.
-   A change that must not move (vendor work, a fixed sequence) gets the label `last-path-pinned`: the re-slot never
-   moves it, and its sidebar says so.
+   A change that must not move (vendor work, a fixed sequence) gets the label `last-path-pinned`, or matches the
+   **Keep-in-place search (JQL, optional)** in setup (for example `status = "Awaiting implementation"`):
+   the re-slot never moves it, and its sidebar says so. The keep-in-place search is a site rule that Last Path runs as
+   the app; if it fails, the board keeps the last saved pins with a warning, and plans refuse to move a change whose
+   pin cannot be confirmed. A change done one item at a time gets the label `last-path-rolling`. To keep restricted
+   changes (for example embargoed security patches) out of Last Path, tick **Leave out work items that have an issue
+   security level**.
 3. **Maintenance windows and freezes.** Set the weekly windows when changes may run (a window may cross midnight)
    and the dated freezes when nothing may change. Verdicts and re-slots use them. **Rollback time** sets the minutes
    kept free after each change; one change can set its own from its sidebar.
@@ -258,7 +287,7 @@ Scopes: `read:jira-work`, `write:jira-work` and `storage:app`. The write scope i
   (always as you, with your edit permission);
 - demo work items (creating them, and deleting them on request with your own delete permission);
 - the CAB pack;
-- comments on moved changes;
+- comments on moved changes, posted by the app and naming the person who applied the plan;
 - issue links;
 - the issue property `last-path`.
 
@@ -269,7 +298,7 @@ You need Node.js 20 or later and Forge CLI 16.1.0 or later (the app uses the For
 ```
 npm install
 node --test test/            # engine, extras, generator, syntax and backend checks
-node bench/run_bench.js      # full benchmark (about 3 minutes; Node.js and Git; rewrites bench/RESULTS.md and
+node bench/run_bench.js      # full benchmark (about a minute; Node.js and Git; rewrites bench/RESULTS.md and
                              # bench/results.json, so run it in a scratch clone); --quick for a smoke run
 forge deploy
 forge install
@@ -277,19 +306,19 @@ forge install
 
 ## Limits of this version
 
-- The service map is imported (CSV or JSON). It does not sync live from Assets or a CMDB yet, and the Assets object
-  field "Impacted Configuration Items" is not read (that needs another permission); use a text field, labels,
-  components or a select list for the items a change takes down.
-- Jira and Last Path do not share a transaction. If Jira refuses a date (for example the field is not on the edit
-  screen), the move is kept in Last Path, the result and the comment say so, and the next sync takes Jira's dates
-  again.
+- The service map is imported (CSV or JSON). It does not sync live from Assets or a CMDB yet. An Assets object field
+  can name the items a change takes down; Last Path reads it through Jira's work item API (object label and key) and
+  never writes it. This was tested with recorded Jira responses, not yet on a live site with Assets data.
+- Jira and Last Path do not share a transaction. Each move is written to Jira first. If Jira refuses a date (for
+  example the field is not on the edit screen), that move is not applied, the result says why, and Last Path keeps
+  Jira's dates. If Jira's answer is lost, Last Path reads the work item once more and never repeats a write blindly.
 - Verdicts are deterministic: a service is down or it is not. Failure probabilities are not modelled.
 - Up to 1,000 tracked changes per site. A change that ended more than 14 days ago leaves the schedule at the next
   housekeeping, which runs when someone opens the board (at most once an hour).
 - A work item deleted in Jira (or hidden from the app by issue security) stays in the schedule, counted on the board,
   until a Jira administrator untracks it in setup, or until 14 days after it ends.
-- Times use one time zone per site, shown on every page: the time zone of the administrator who loaded the demo or
-  imported the first map (UTC until then).
+- Times use one time zone per site, shown on every page and chosen in setup (**Time zone**). Weekly windows keep
+  their local hours when it changes; change and freeze dates keep the same instant.
 - On very busy schedules the re-slot search stops after 15 seconds and says so. Applying the moves and planning again
   continues the search.
 - The `last-path` issue property is informational. Anyone who can edit a work item can change it. The board always

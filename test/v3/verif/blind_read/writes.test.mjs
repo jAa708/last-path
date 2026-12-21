@@ -23,7 +23,7 @@ site('F1 a refusal preserves the editor instead of replacing the view', async ()
   const view = await currentView(issue);
   issue.blocked = [to];
   const response = await handlers.uiHandler.saveChange(issueRequest(issue, {
-    ...view.defaults, time: '04:00', cis: view.change.cis, bufferMin: null,
+    ...view.defaults, tz: view.tz, changeVersion: view.changeVersion, time: '04:00', cis: view.change.cis, bufferMin: null,
   }));
   assert.equal(response.ok, true);
   assert.equal(response.data.committed, false);
@@ -74,7 +74,7 @@ site('F3 saving only rollback time preserves a newer Jira edit', async () => {
   issue.fields[to] = newerEnd;
   issue.fields[ci] = 'b';
   const result = await handlers.uiHandler.saveChange(issueRequest(issue, {
-    ...view.defaults, cis: view.change.cis, bufferMin: 60, jiraVersion: view.jiraVersion,
+    ...view.defaults, tz: view.tz, changeVersion: view.changeVersion, cis: view.change.cis, bufferMin: 60, jiraVersion: view.jiraVersion,
   }));
   assert.equal(result.ok, true);
   assert.equal(result.data.committed, false);
@@ -85,7 +85,7 @@ site('F3 saving only rollback time preserves a newer Jira edit', async () => {
     [Date.parse(newerStart), Date.parse(newerEnd), ['b'], undefined]);
   const fresh = await currentView(issue);
   const saved = await handlers.uiHandler.saveChange(issueRequest(issue, {
-    ...fresh.defaults, cis: fresh.change.cis, bufferMin: 60, jiraVersion: fresh.jiraVersion,
+    ...fresh.defaults, tz: fresh.tz, changeVersion: fresh.changeVersion, cis: fresh.change.cis, bufferMin: 60, jiraVersion: fresh.jiraVersion,
   }));
   assert.equal(saved.data.committed, true);
   assert.equal(stored(issue).bufferMin, 60);
@@ -102,7 +102,7 @@ site('F8 saving rollback time preserves precise planned Jira instants', async ()
   await enable();
   const view = await currentView(issue);
   const response = await handlers.uiHandler.saveChange(issueRequest(issue, {
-    ...view.defaults, cis: view.change.cis, bufferMin: 60,
+    ...view.defaults, tz: view.tz, changeVersion: view.changeVersion, cis: view.change.cis, bufferMin: 60,
   }));
   assert.equal(response.data.committed, true);
   assert.deepEqual([issue.fields[from], issue.fields[to]].map(Date.parse), exact);
@@ -124,7 +124,7 @@ site('F13 the editor distinguishes inheritance from an override equal to the def
   const fixed = item('b', start + 120 * minute);
   await enable();
   const view = await currentView(fixed);
-  const saved = await svc.saveChange(subject(fixed), { ...view.defaults, cis: view.change.cis, bufferMin: 60 });
+  const saved = await svc.saveChange(subject(fixed), { ...view.defaults, tz: view.tz, changeVersion: view.changeVersion, cis: view.change.cis, bufferMin: 60 });
   assert.equal(saved.committed, true);
   assert.equal((await svc.setBuffer({ minutes: 60 })).ok, true);
   const [a, b] = await Promise.all([currentView(inherited), currentView(fixed)]);
@@ -157,7 +157,8 @@ site('F16 manual saves and moves omit Jira write flags', async () => {
   assert.equal(edits().length, 0);
 });
 
-site('F19 a partial Jira apply must not introduce downtime into new minutes', async () => {
+for (const fallback of [false, true]) site('F19 a partial Jira apply must not introduce downtime into new minutes · ' +
+  (fallback ? 'greedy fallback' : 'two moves'), async () => {
   const topology = {
     cis: ['a', 'b', 'c', 'd'].map((id) => ({ id })),
     groups: [
@@ -167,6 +168,13 @@ site('F19 a partial Jira apply must not introduce downtime into new minutes', as
     ],
     services: [1, 2, 3].map((i) => ({ id: 's' + i, structure: 'grp:g' + i, costPerHour: i * 600 })),
   };
+  // The original instance now clears in two independent moves. Preserve
+  // the former three-step rejection test as well: a disjoint fourth risk
+  // forces the fallback without changing any of the original dependencies.
+  if (fallback) {
+    topology.cis.push({ id: 'e' }, { id: 'f' });
+    topology.services.push({ id: 'extra', costPerHour: 1, structure: { k: 1, of: ['ci:e', 'ci:f'] } });
+  }
   const base = start - 120 * minute;
   await store.commitMap(topology, { tz: 'UTC' }, [
     { id: 'w', name: 'Night', type: 'maintenance', start: base, end: base + 480 * minute },
@@ -175,6 +183,7 @@ site('F19 a partial Jira apply must not introduce downtime into new minutes', as
     item('a', base + 225 * minute, 45), item('d', base + 225 * minute, 75),
     item('a', base + 75 * minute, 90), item('b', base + 150 * minute, 75),
     item('d', base + 105 * minute, 90),
+    ...(fallback ? [item('e', base + 240 * minute, 30), item('f', base + 240 * minute, 30)] : []),
   ];
   const realOutages = () => engine.analyze({ topology, now, changes: work.map((issue) => ({
     key: issue.key, start: Date.parse(issue.fields[from]), end: Date.parse(issue.fields[to]), cis: [issue.fields[ci]],
@@ -184,14 +193,15 @@ site('F19 a partial Jira apply must not introduce downtime into new minutes', as
   const initial = realOutages();
   await enable();
   const plan = await svc.propose(context);
-  assert.deepEqual(plan.moves.map((move) => move.key), [work[4].key, work[0].key, work[3].key]);
+  const selected = fallback ? plan.moves.slice(0, 3) : plan.moves;
+  assert.deepEqual(selected.map((move) => move.key), fallback ? [work[4].key, work[0].key, work[3].key] : [work[2].key, work[0].key]);
   assert.equal(plan.after.collisions, 0);
   work[0].blocked = [to];
-  const result = await svc.apply(context, plan.id);
-  assert.deepEqual(result.applied.map((m) => m.key), [work[4].key]);
-  assert.equal(result.failed.length, 2);
+  const result = await svc.apply(context, plan.id, selected.map((m) => m.id));
+  assert.deepEqual(result.applied.map((m) => m.key), [work[fallback ? 4 : 2].key]);
+  assert.equal(result.failed.length, fallback ? 2 : 1);
   assert.match(result.failed[0].reason, /Planned end/);
-  assert.match(result.failed[1].reason, /downtime/);
+  if (fallback) assert.match(result.failed[1].reason, /downtime/);
   for (const i of work) assert.equal(stored(i).start, Date.parse(i.fields[from]));
   assert.equal(result.after.collisions, (await svc.board()).totals.collisions);
   const extra = realOutages().filter(([service, a, b]) =>

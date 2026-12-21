@@ -45,21 +45,23 @@ site('V4 · twelve slow moves stop on a whole move and can be planned again', as
   const r = await svc.apply(context, plan.id);
   slow.mock.restore();
   assert.ok(Date.now() - now < 25000);
-  assert.equal(r.jiraUpdated, 5);
-  assert.equal(edits().length, 5);
+  // Two reads, one PUT and one confirmation now cost four seconds
+  // per move. The final preflight read of move four reaches 14 s.
+  assert.equal(r.jiraUpdated, 3);
+  assert.equal(edits().length, 3);
   assert.equal(r.jiraFailed, 0);
-  assert.deepEqual(r.applied.map((m) => m.key), plan.moves.slice(0, 5).map((m) => m.key));
-  assert.deepEqual(r.failed.map((m) => m.key), plan.moves.slice(5).map((m) => m.key));
+  assert.deepEqual(r.applied.map((m) => m.key), plan.moves.slice(0, 3).map((m) => m.key));
+  assert.deepEqual(r.failed.map((m) => m.key), plan.moves.slice(3).map((m) => m.key));
   assert.ok(r.failed.every((m) => /time limit/i.test(m.reason) && !m.unconfirmed));
   assert.match(moveNotice(r), /plan again/i);
-  assert.equal(r.after.collisions, 7);
+  assert.equal(r.after.collisions, 9);
   assert.equal((await svc.board()).totals.collisions, r.after.collisions);
-  aligned(plan, 5);
+  aligned(plan, 3);
   await assert.rejects(svc.apply(context, plan.id), /expired/);
   const next = await svc.propose(context);
-  assert.equal(next.moves.length, 7);
+  assert.equal(next.moves.length, 9);
   const done = await svc.apply(context, next.id);
-  assert.equal(done.jiraUpdated, 7);
+  assert.equal(done.jiraUpdated, 9);
   assert.equal(done.after.collisions, 0);
   assert.equal(new Set(edits().map((e) => e.path)).size, 12);
 });
@@ -95,15 +97,19 @@ for (const step of ['search', 'permissions', 'first read']) {
 for (const stage of ['PUT', 'confirmation']) {
   site('V4 · a late ' + stage + ' uses the recovery reserve once and stops', async (t, advance) => {
     const plan = await planFor(2);
-    let calls = 0;
+    const calls = [];
     intercept(t, 'asUser', async (path, opts, next) => {
       const response = await next();
-      if (issueRequest(path) && ++calls === (stage === 'PUT' ? 2 : 3)) advance(stage === 'PUT' ? 16500 : 18500);
+      if (issueRequest(path)) {
+        calls.push(opts.method || 'GET');
+        if (stage === 'PUT' && opts.method === 'PUT') advance(16500);
+        if (stage === 'confirmation' && calls.at(-2) === 'PUT') advance(18500);
+      }
       return response;
     });
     const r = await svc.apply(context, plan.id);
     assert.equal(edits().length, 1);
-    assert.equal(calls, stage === 'PUT' ? 3 : 4);
+    assert.deepEqual(calls, stage === 'PUT' ? ['GET', 'GET', 'PUT', 'GET'] : ['GET', 'GET', 'PUT', 'GET', 'GET']);
     assert.equal(r.jiraUpdated, 1);
     assert.equal(r.after.collisions, 1);
     assert.deepEqual(r.failed.map((m) => m.key), [plan.moves[1].key]);
@@ -114,18 +120,19 @@ for (const stage of ['PUT', 'confirmation']) {
 
 site('V4 · no second PUT or false receipt if the recovery read also times out', async (t, advance) => {
   const plan = await planFor(2);
-  let calls = 0;
+  const calls = [];
   intercept(t, 'asUser', async (path, opts, next) => {
     const response = await next();
     if (issueRequest(path)) {
-      calls++;
-      if (calls === 2) advance(16500);
-      if (calls === 3) advance(3600);
+      calls.push(opts.method || 'GET');
+      if (opts.method === 'PUT') advance(16500);
+      if (calls.at(-2) === 'PUT') advance(3600);
     }
     return response;
   });
   const r = await svc.apply(context, plan.id);
   assert.equal(edits().length, 1);
+  assert.deepEqual(calls, ['GET', 'GET', 'PUT', 'GET']);
   assert.equal(r.applied.length, 0);
   assert.equal(r.failed[0].unconfirmed, true);
   assert.equal(r.failed[0].jiraUpdated, undefined);

@@ -31,10 +31,11 @@ site('legacy pair beats incomplete planned pair, fallback labels are namespaced'
   assert.equal(discover([...old, ...fields]).suggested.startField.id, from);
 });
 
-site('discovery excludes date-only, Assets, service entities and textarea fields', async () => {
-  const bad = ['date', 'com.atlassian.jira.plugins.cmdb:cmdb-object-cftype', 'service-entity', 'textarea'];
-  const d = discover(bad.map((custom, i) => ({ id: 'customfield_' + i, name: 'Affected hardware', schema: { type: 'string', custom } })));
-  assert.deepEqual([d.ciFields, d.datetimeFields, d.suggested.ciField], [[], [], null]);
+site('discovery recognizes the Assets custom type and excludes date-only, service entities and textarea fields', async () => {
+  const types = ['date', 'com.atlassian.jira.plugins.cmdb:cmdb-object-cftype', 'service-entity', 'textarea'];
+  const d = discover(types.map((custom, i) => ({ id: 'customfield_' + i, name: 'Affected hardware', schema: { type: 'string', custom } })));
+  assert.deepEqual(d.ciFields, [{ id: 'customfield_1', name: 'Affected hardware', kind: 'assets' }]);
+  assert.deepEqual([d.datetimeFields, d.suggested.ciField], [[], null]);
 });
 
 for (const [name, values] of Object.entries({
@@ -220,7 +221,7 @@ site('dropping the last JQL hit leaves unrelated manual work untouched', async (
 site('manual mode keeps the former Jira row and disables automatic searches', async (_, advance) => {
   const i = item();
   await enable();
-  const r = await svc.sourceSave({ mode: 'manual' });
+  const r = await svc.sourceSave({ mode: 'manual', sourceVersion: (await svc.sourceOptions()).sourceVersion });
   assert.equal(r.ok, true);
   assert.equal(stored(i).origin, 'manual');
   advance(121000);
@@ -232,7 +233,7 @@ site('manual mode keeps the former Jira row and disables automatic searches', as
 site('a rejected replacement query does not replace the active source or remove any row', async () => {
   const i = item();
   await enable();
-  const failed = await svc.sourceSave({ ...config, jql: 'bad query' });
+  const failed = await svc.sourceSave({ ...config, jql: 'bad query', sourceVersion: (await svc.sourceOptions()).sourceVersion });
   assert.equal(failed.ok, false);
   assert.equal((await store.getSettings()).source.jql, config.jql);
   assert.ok(stored(i));

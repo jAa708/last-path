@@ -117,7 +117,9 @@ describe('Round 3b server integration', () => {
     assert.equal(data.totals.exposures, 1);
     assert.equal(early.totals.exposures, 1);
     assert.deepEqual(early.exposures[0].services.map((s) => [s.name, s.minutes]), [['D', 45]]);
-    assert.deepEqual(early.collisions[0].runUps[0].services, [{ name: 'C', minutes: 5 }]);
+    assert.deepEqual(early.collisions[0].runUps[0].services, [
+      { name: 'C', minutes: 5, alternatives: [['OPS-1', 'OPS-2']], alternativesComplete: true },
+    ]);
     assert.deepEqual(late.exposures[0].services.map((s) => [s.name, s.minutes]), [['C', 45]]);
     assert.deepEqual(late.collisions[0].runUps, []);
   });
@@ -134,7 +136,9 @@ describe('Round 3b server integration', () => {
     assert.deepEqual([data.totals.exposures, early.totals.exposures, late.totals.exposures], [1, 1, 1]);
     assert.equal(early.exposures[0].id, late.exposures[0].id);
     assert.deepEqual(early.exposures[0].services.map((s) => [s.name, s.minutes]).sort(), [['C', 95], ['D', 95]]);
-    assert.deepEqual(late.collisions[0].runUps[0].services, [{ name: 'C', minutes: 25 }]);
+    assert.deepEqual(late.collisions[0].runUps[0].services, [
+      { name: 'C', minutes: 25, alternatives: [['OPS-1', 'OPS-2']], alternativesComplete: true },
+    ]);
   });
 
   test('W10 — two outages on one service share 125 run-up minutes without double-counting', async () => {
@@ -349,7 +353,8 @@ describe('Round 3b server integration', () => {
   test('V9 the resolver reports a committed edit even if releasing its writer fails', async (t) => {
     const it = jira.createIssue('OPS', 'Scheduled');
     const context = { ...ctx, extension: { issue: it } };
-    const payload = { date: '2027-01-06', time: '01:00', durationMin: 30, cis: ['a'] };
+    const { tz, changeVersion } = (await uiHandler.issueView({ context })).data;
+    const payload = { tz, changeVersion, date: '2027-01-06', time: '01:00', durationMin: 30, cis: ['a'] };
     const del = kvs.delete.bind(kvs);
     let dropped = false;
     t.mock.method(console, 'warn', () => {});

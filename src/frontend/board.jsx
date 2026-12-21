@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Box, Button, Checkbox, Code, DynamicTable, EmptyState, Heading, Icon, Inline, Link, LinkButton, LoadingButton, Lozenge,
   SectionMessage, SectionMessageAction, Stack, Text, xcss,
 } from '@forge/react';
-import { moveNotice, syncLine, syncTone } from './forms';
+import { moveNotice, rollingMessage, syncLine, syncTone } from './forms';
 import { call, appLinks, goTo, money, plural, verdictOf, MODULES, SETUP_PATH } from './api';
 import { Changes, Diagrams, Failure, Item, Loading, Rich, StatusIcon, Timeline, useRovo, AskCabPrep } from './parts';
 
@@ -57,7 +57,10 @@ function CardTitle({ status, title, when }) {
 }
 
 const serviceNames = (ev, sep) => ev.services.map((s) => s.name).join(sep);
-const goesDown = (ev) => `${serviceNames(ev, ' + ')} ${ev.services.length > 1 ? 'go' : 'goes'} down`;
+const goesDown = (ev) => ev.rollingAlternatives
+  ? `${serviceNames(ev, ', ')} can go down in different rolling phases`
+  : `${serviceNames(ev, ' + ')} ${ev.services.length > 1 ? 'go' : 'goes'} down`;
+const RollingNote = ({ ev }) => ev.rollingFallback ? <Box><Text color="color.text.warning">{rollingMessage(ev)}</Text></Box> : null;
 const alternativesText = (list) => list.map((a) => a.join(' + ')).join(', or ');
 const DiagramsNote = ({ n }) => (n ? <Small>{`${plural(n, 'more service diagram')} did not fit here; open the work items for the full picture.`}</Small> : null);
 
@@ -65,20 +68,22 @@ function Collision({ ev, rovo }) {
   const perService = ev.services.filter((s) => s.alternatives && s.alternatives.length > 1);
   const unproven = ev.services.filter((s) => s.alternativesComplete === false && !(s.alternatives && s.alternatives.length));
   // “Each change is safe on its own” only when every member was fully checked and none is a planned outage alone.
-  const lead = ev.someMemberAlone || ev.allMembersChecked !== true
+  const lead = ev.someMemberAlone || ev.allMembersChecked !== true || ev.rollingFallback
     ? 'Together these changes cut every working path: '
     : 'Each change is safe on its own. Together they cut every working path: ';
   return (
     <Box xcss={CARD.red}>
       <Stack space="space.150">
         <CardTitle status="red" title={ev.coveredByPlanned ? `During planned downtime: ${goesDown(ev)}` : goesDown(ev)} when={ev.when} />
-        {ev.coveredByPlanned ? <Small>A single change already takes this service down at this time (a planned outage); these changes would also take it down together. The minutes and cost are counted once, under the planned outage.</Small> : null}
+        <RollingNote ev={ev} />
+        {ev.coveredByPlanned ? <Small>A single change can take this service down at this time. These changes can also take it down together. The minutes and cost are counted once, under the planned outage.</Small> : null}
+        {ev.rollingAlternatives ? <Small>Minutes and users are shown per service. The cost reflects the worst single scenario.</Small> : null}
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <Text>{ev.services.map((s) => `${s.name}: ${s.minutes} min, ${s.users.toLocaleString('en-US')} users`).join(' · ')}</Text>
           {ev.coveredByPlanned ? <Lozenge appearance="new">counted under the planned outage</Lozenge> : <Lozenge appearance="removed">{`about ${money(ev.costAtRisk)} at risk`}</Lozenge>}
         </Inline>
         <Changes list={ev.changes} />
-        {ev.lastPath && ev.lastPath.length
+        {ev.rollingCuts ? <Box><Text>{ev.rollingCuts}</Text></Box> : ev.lastPath && ev.lastPath.length
           ? <Rich>{lead}<Text as="strong">{ev.lastPath.join(' and ')}</Text>{' are down at the same time.'}</Rich>
           : <Text>These changes are active while the service is down; Last Path did not prove which combination is enough.</Text>}
         {unproven.length ? <Small>{`For ${unproven.map((s) => s.name).join(', ')}, some of these changes may contribute; not every combination was proven in the time available.`}</Small> : null}
@@ -88,9 +93,9 @@ function Collision({ ev, rovo }) {
         {perService.map((s) => <Small key={`alt-${s.id}`}>{`For ${s.name}, any one of these is enough: ${alternativesText(s.alternatives)}.`}</Small>)}
         {!ev.services.some((s) => s.alternatives && s.alternatives.length) && ev.alternatives && ev.alternatives.length > 1 ? <Small>{`Any one of these is enough: ${alternativesText(ev.alternatives)}.`}</Small> : null}
         {ev.alternativesComplete === false ? <Small>Other combinations of these changes may also be enough.</Small> : null}
-        {ev.runUps && ev.runUps.length ? <Small>{`Just before and after the outage: ${ev.runUps.map((r) => `${r.changes.join(' + ')} leave ${r.services.map((s) => `${s.name} with no spare for ${s.minutes} min`).join(', ')}`).join('; ')}.`}</Small> : null}
+        {ev.runUps && ev.runUps.length ? <Small>{`No redundancy left around this outage · ${ev.runUps.map((r) => r.text).join('. ')}.`}</Small> : null}
         {(ev.plannedOverlap === undefined ? !ev.calendarFlags : ev.plannedOverlap === false) ? <Small>A plain overlap check misses this one: the changes do not overlap in planned time, only within the rollback buffer.</Small> : null}
-        <Inline><AskCabPrep enabled={rovo} text="Ask CAB Prep about this" prompt={`Explain why ${ev.changes.map((c) => c.key || 'a restricted change').join(' + ')} take ${serviceNames(ev, ', ')} down ${ev.when}, and what we can do about it.`} /></Inline>
+        <Inline><AskCabPrep enabled={rovo} text="Ask CAB Prep about this" prompt={`Explain the possible outages for ${serviceNames(ev, ', ')} ${ev.when} involving ${ev.changes.map((c) => c.key || 'a restricted change').join(', ')}. Which combinations are enough and what can we do about them?`} /></Inline>
       </Stack>
     </Box>
   );
@@ -101,8 +106,9 @@ function Exposure({ ev }) {
     <Box xcss={CARD.amber}>
       <Stack space="space.150">
         <CardTitle status="amber" title={`No redundancy left · ${serviceNames(ev, ', ')}`} when={ev.when} />
+        <RollingNote ev={ev} />
         <Changes list={ev.changes} />
-        <Text>{`Still up, but with no spare: everything now depends on ${ev.singlePoints.join(', ')}. One more failure in this window is an outage.`}</Text>
+        <Text>{ev.phaseText || `Still up, but with no spare: everything now depends on ${ev.singlePoints.join(', ')}. One more failure in this window is an outage.`}</Text>
         <Diagrams list={ev.diagrams} />
         <DiagramsNote n={ev.diagramsOmitted} />
         <Small>A single change that uses a group&apos;s own spare is normal maintenance and stays Safe; only combinations are flagged.</Small>
@@ -113,13 +119,15 @@ function Exposure({ ev }) {
 
 function Planned({ ev }) {
   const c = ev.changes[0] || {};
+  const effect = ev.rollingAlternatives ? `can take down ${serviceNames(ev, ', ')} in different rolling phases` : `takes ${serviceNames(ev, ', ')} down on its own`;
   return (
     <Box xcss={CARD.planned}>
       <Stack space="space.100">
         <CardTitle status="planned" title={`Planned outage · ${serviceNames(ev, ', ')}`} when={ev.when} />
+        <RollingNote ev={ev} />
         {c.key
-          ? <Rich><Item c={c} />{` ${c.summary || ''} takes ${serviceNames(ev, ', ')} down on its own. Approve it as downtime.`}</Rich>
-          : <Text>{`${c.summary || 'A change you cannot see'} takes ${serviceNames(ev, ', ')} down on its own. Approve it as downtime.`}</Text>}
+          ? <Rich><Item c={c} />{` ${c.summary || ''} ${effect}. Approve it as downtime.`}</Rich>
+          : <Text>{`${c.summary || 'A change you cannot see'} ${effect}. Approve it as downtime.`}</Text>}
       </Stack>
     </Box>
   );
@@ -140,8 +148,9 @@ function PlanNotes({ plan }) {
   const hasMoves = plan.moves && plan.moves.length > 0;
   return (
     <Stack space="space.050">
+      {plan.warning ? <Box><Text color="color.text.warning">{plan.warning}</Text></Box> : null}
       {plan.newExposures && plan.newExposures.length ? <Box><Text>{`After the moves, ${plan.newExposures.map((e) => `${e.changes.join(' + ')} leave ${e.services.join(', ')} with no spare`).join('; ')} (still up).${plan.newExposuresOmitted ? ` And ${plural(plan.newExposuresOmitted, 'more case')} with no redundancy left.` : ''}`}</Text></Box> : null}
-      {plan.truncated ? <Box><Text>{hasMoves ? 'The search stopped at its time limit on this busy schedule. Apply these moves, then plan again to continue.' : 'The search stopped at its time limit on this busy schedule. Try again later, or move some changes by hand first.'}</Text></Box> : null}
+      {plan.truncated && !plan.rollingFallback ? <Box><Text>{hasMoves ? 'The search stopped at its time limit on this busy schedule. Apply these moves, then plan again to continue.' : 'The search stopped at its time limit on this busy schedule. Try again later, or move some changes by hand first.'}</Text></Box> : null}
       {plan.searchLimited ? <Box><Text>{`${plural(plan.untried || 0, 'case')} could not be fully searched (too many candidate slots)${hasMoves ? '; plan again after applying to keep going' : ''}.`}</Text></Box> : null}
       {plan.unsolved ? <Box><Text>{`${plural(plan.unsolved, 'outage')} ${plan.unsolved === 1 ? 'has' : 'have'} no allowed move inside the maintenance windows; ${plan.unsolved === 1 ? 'it needs' : 'they need'} a decision at the CAB.`}</Text></Box> : null}
       {plan.unsolvedExposures ? <Box><Text>{`${plural(plan.unsolvedExposures, 'case')} with no redundancy left could not be fixed by a move.`}</Text></Box> : null}
@@ -152,6 +161,7 @@ function PlanNotes({ plan }) {
 }
 
 function Purpose({ m }) {
+  if (m.kind === 'free') return <Lozenge appearance="inprogress">Frees a slot</Lozenge>;
   if (m.partial) return <Lozenge appearance="moved">Partial improvement</Lozenge>;
   return m.kind === 'redundancy' ? <Lozenge appearance="inprogress">Restores redundancy</Lozenge> : <Lozenge appearance="success">Removes an outage</Lozenge>;
 }
@@ -159,7 +169,9 @@ function Purpose({ m }) {
 function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) {
   // The parent keys this card by plan id. Each new proposal starts fully selected.
   const [moveIds, setMoveIds] = useState(() => plan.moves.map((m) => m.id));
-  const toggle = (id) => setMoveIds((ids) => ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  // Re-selecting the first move keeps it first. The plan order is the
+  // sequence whose intermediate schedules were checked by Last Path.
+  const toggle = (id) => setMoveIds((ids) => plan.moves.map((m) => m.id).filter((x) => x === id ? !ids.includes(x) : ids.includes(x)));
   if (!plan.moves.length) {
     const actions = [
       <SectionMessageAction key="again" onClick={onReplan}>Plan again</SectionMessageAction>,
@@ -183,7 +195,7 @@ function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) 
     cells: [
       { key: 'k', content: <Checkbox label={m.key} isChecked={moveIds.includes(m.id)} isDisabled={applying} onChange={() => toggle(m.id)} /> },
       { key: 'why', content: <Purpose m={m} /> },
-      { key: 's', content: <Stack space="space.025"><Link href={`/browse/${m.key}`}>{m.summary}</Link>{m.reason ? <Box><Small>{m.reason}</Small></Box> : null}</Stack> },
+      { key: 's', content: <Stack space="space.025"><Link href={`/browse/${m.key}`}>{m.summary}</Link>{m.reason ? <Box><Small>{m.reason}</Small></Box> : null}{m.coverage ? <Box><Text color="color.text.warning">{m.coverage}</Text></Box> : null}</Stack> },
       { key: 'f', content: <Text as="strike" color="color.text.subtle">{m.fromLabel}</Text> },
       { key: 't', content: <Text weight="bold">{m.toLabel}</Text> },
       { key: 'w', content: <Text>{m.window}</Text> },
@@ -206,7 +218,7 @@ function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) 
           <Delta label="At risk" from={money(plan.before.costAtRisk)} to={money(plan.after.costAtRisk)} good={plan.after.costAtRisk < plan.before.costAtRisk} />
           <Delta label="No redundancy left" from={plan.before.exposures} to={plan.after.exposures} good={plan.after.exposures < plan.before.exposures} />
         </Inline>
-        <Box><Small>{`Moves stay inside maintenance windows and outside freezes. Times ${plan.zone}. To keep a change in place, add the Jira label last-path-pinned and plan again.`}</Small></Box>
+        <Box><Small>{`Moves stay inside maintenance windows and outside freezes. Times ${plan.zone}. To keep a change in place, add the Jira label last-path-pinned or match the keep-in-place search in setup, then plan again.`}</Small></Box>
         {boardExposures !== undefined && plan.before.exposures !== boardExposures ? <Box><Small>{`The plan counts a period with no spare that leads straight into an outage as part of that outage, so it starts from ${plan.before.exposures} where the board shows ${boardExposures}.`}</Small></Box> : null}
         <PlanNotes plan={plan} />
         <DynamicTable head={{ cells: head }} rows={rows} />
@@ -295,13 +307,14 @@ function SourceLine({ source, isAdmin }) {
   return <Small>{`Changes are added by hand from each work item's sidebar.${isAdmin ? ' To read them from Jira instead, connect your change fields in Setup.' : ''}`}</Small>;
 }
 
-function Breakdown({ changes: all, hidden, unverified }) {
+function Breakdown({ changes: all, hidden, unverified, searchWarning }) {
   const changes = all.filter((c) => c.status !== 'done'); // finished work is listed in the table, not counted here
   const finished = all.length - changes.length;
   const count = (s) => changes.filter((c) => c.status === s).length;
   const parts = [
     [count('red'), 'is part of an outage', 'are part of an outage'], [count('amber'), 'leaves a service with no redundancy left', 'leave a service with no redundancy left'],
-    [count('planned'), 'is a planned outage', 'are planned outages'], [count('unchecked'), 'is not checked', 'are not checked'], [count('green'), 'is safe', 'are safe'],
+    [count('planned'), 'is a planned outage', 'are planned outages'], [count('unchecked'), 'is not checked', 'are not checked'],
+    searchWarning ? [count('green'), 'is safe in the available schedule', 'are safe in the available schedule'] : [count('green'), 'is safe', 'are safe'],
   ].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
   if (hidden) parts.push(`${hidden} you cannot see`);
   if (unverified) parts.push(`${unverified} not named`);
@@ -309,7 +322,7 @@ function Breakdown({ changes: all, hidden, unverified }) {
   return <Small>{`Of ${plural(total, 'upcoming change')}${parts.length ? `, ${parts.join(' · ')}` : ''}.${finished ? ` ${finished} finished ${finished === 1 ? 'change is' : 'changes are'} hidden under the table.` : ''}`}</Small>;
 }
 
-function WindowSection({ w, names, moved, rovo }) {
+function WindowSection({ w, names, moved, rovo, searchWarning }) {
   const tot = w.totals || { changes: w.changes, naive: w.naive };
   const covered = w.coveredCollisions || [];
   const cards = w.collisions.length + w.exposures.length + w.alone.length + covered.length;
@@ -328,8 +341,8 @@ function WindowSection({ w, names, moved, rovo }) {
         {tot.unchecked ? <Lozenge appearance="default">{`${tot.unchecked} not checked`}</Lozenge> : null}
         {tot.coveredCollisions ? <Lozenge appearance="new">{`${tot.coveredCollisions} during planned downtime`}</Lozenge> : null}
       </Inline>
-      {!tot.changes && !cards ? <Small>No upcoming changes in this window.</Small> : null}
-      {allSafe ? (
+      {!tot.changes && !cards && !searchWarning ? <Small>No upcoming changes in this window.</Small> : null}
+      {allSafe && !searchWarning ? (
         <Inline space="space.100" alignBlock="center"><Icon glyph="status-success" color="color.icon.success" label="Safe" /><Text>{tot.changes === 1 ? 'The change in this window is safe as scheduled.' : 'Every change in this window is safe as scheduled.'}</Text></Inline>
       ) : null}
       {partlyUnchecked ? <Small>{`${plural(partlyUnchecked, 'change')} in this window ${partlyUnchecked === 1 ? 'takes' : 'take'} down items outside the service map; those items are not checked.`}</Small> : null}
@@ -416,7 +429,8 @@ const App = () => {
       if (m.revision !== revision) { setMaint({ failed: false, stale: true }); return; }
       setData((d) => (d && d.revision === revision ? {
         ...d,
-        ...(m.sourceSync ? { source: { ...d.source, lastSync: m.sourceSync } } : {}),
+        ...(m.sourceSync ? { source: { ...d.source, lastSync: m.sourceSync }, searchWarning: m.searchWarning,
+          warning: [m.searchWarning, d.warning?.replace(d.source?.lastSync?.pinWarning || '', '').replace(d.searchWarning || '', '').trim()].filter(Boolean).join(' ') } : {}),
         ...(m.facts ? { facts: m.facts } : {}),
         factsPending: !!m.factsPending,
         factsTruncated: !!m.factsTruncated,
@@ -473,7 +487,7 @@ const App = () => {
     try {
       const r = await call('apply', { planId: plan.id, moveIds });
       const text = moveNotice(r, data.source && data.source.fields);
-      setPlan(null);
+      if (!r.planRetained) setPlan(null);
       const fresh = await load();
       setMoved(r.applied.map((a) => a.key).filter(Boolean));
       setNotice({ text, partial: !!(r.warning || (r.failed && r.failed.length)) });
@@ -512,6 +526,9 @@ const App = () => {
   if (!data && loadError) return <Failure title="Last Path could not load the change board" error={loadError} onRetry={refresh} />;
   if (!data) return <Loading text="Reading the change schedule and every service's redundancy…" />;
   const isAdmin = data.isAdmin === true;
+  // SourceLine shows the most recent sync's pin warning. Keep the other
+  // warnings visible even when background maintenance updates that sync.
+  const warning = data.warning?.replace(data.source?.lastSync?.pinWarning || '', '').trim();
   if (data.empty) {
     return (
       <Stack space="space.200">
@@ -519,6 +536,7 @@ const App = () => {
         {error ? <Failure error={error} /> : null}
         {notice ? <SectionMessage appearance={notice.partial ? 'warning' : 'success'}><Text>{notice.text}</Text></SectionMessage> : null}
         <SyncNote data={data} maint={maint} syncing={syncing} onContinue={continueSync} />
+        {warning ? <SectionMessage appearance="warning"><Text>{warning}</Text></SectionMessage> : null}
         {data.source && data.source.mode === 'jira' ? <SourceLine source={data.source} isAdmin={isAdmin} /> : null}
         <EmptyState
           header="No changes are tracked yet"
@@ -536,6 +554,7 @@ const App = () => {
   const t = data.totals;
   const canPlan = !data.editCheckFailed;
   const partial = t.notFullyChecked !== undefined ? t.notFullyChecked : t.unchecked;
+  const incomplete = partial || t.rollingUnchecked || data.searchWarning;
   const covered = t.coveredCollisions || 0;
   const names = {};
   for (const c of data.changes) if (c.key) names[c.key] = c.summary;
@@ -551,7 +570,7 @@ const App = () => {
         { key: `k-${c.id}`, content: <Rich><Item c={c} /></Rich> },
         { key: `s-${c.id}`, content: <Text>{c.summary}</Text> },
         { key: Number(c.start) || 0, content: <Text>{c.pinned ? `${c.when} · Pinned` : c.when}</Text> },
-        { key: `c-${c.id}`, content: <Rich>{`${c.cis.join(', ')}${more(c.cisOmitted)}`}{c.unknownCis && c.unknownCis.length ? <Text size="small" color="color.text.warning">{` · not in the map: ${c.unknownCis.join(', ')}${more(c.unknownCisOmitted)}`}</Text> : null}</Rich> },
+        { key: `c-${c.id}`, content: <Rich>{c.rolling ? 'Rolling (one item at a time) · ' : ''}{`${c.cis.join(', ')}${more(c.cisOmitted)}`}{c.unknownCis && c.unknownCis.length ? <Text size="small" color="color.text.warning">{` · not in the map: ${c.unknownCis.join(', ')}${more(c.unknownCisOmitted)}`}</Text> : null}</Rich> },
         { key: RANK[c.status] === undefined ? 9 : RANK[c.status], content: <Lozenge appearance={v.appearance}>{v.text}</Lozenge> },
         { key: `p-${c.id}`, content: <Text>{`${c.partners.join(', ')}${more(c.partnersOmitted)}`}</Text> },
       ],
@@ -569,10 +588,11 @@ const App = () => {
         <Box xcss={prose}>
           <Text size="large">
             {`A plain overlap check (two changes on the same service at the same time) raises ${plural(t.naive, 'warning')}. `}
-            <Text as="strong">{t.collisions ? `By your service map, ${plural(t.collisions, 'combination')} of changes ${t.collisions === 1 ? 'takes' : 'take'} a service down${covered ? ` (and ${covered} more inside planned downtime)` : ''}.` : covered ? (partial ? 'None of the checked combinations takes a service down outside planned downtime.' : 'None takes a service down outside planned downtime.') : partial ? 'None of the checked combinations takes a service down.' : 'None of them takes a service down.'}</Text>
+            <Text as="strong">{t.collisions ? `By your service map, ${plural(t.collisions, 'combination')} of changes ${t.collisions === 1 ? 'takes' : 'take'} a service down${covered ? ` (and ${covered} more inside planned downtime)` : ''}.` : covered ? (incomplete ? 'None of the checked combinations takes a service down outside planned downtime.' : 'None takes a service down outside planned downtime.') : incomplete ? 'None of the checked combinations takes a service down.' : 'None of them takes a service down.'}</Text>
           </Text>
         </Box>
         <SourceLine source={data.source} isAdmin={data.isAdmin} />
+        {warning ? <SectionMessage appearance="warning"><Text>{warning}</Text></SectionMessage> : null}
         {data.demoWaiting ? <Text color="color.text.warning">The demo week will advance when a Jira administrator opens the board.</Text> : null}
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <Small>{[`Times ${data.zone}`, `${data.bufferMin}-minute rollback time after each change unless it sets its own`, ...data.freezes.map(freezeText), 'Search with JQL'].join('  ·  ')}</Small>
@@ -586,10 +606,10 @@ const App = () => {
           <Stat tone="red" value={money(t.costAtRisk)} label="estimated cost at risk" />
           <Stat tone="amber" value={t.exposures} label={t.exposures === 1 ? 'case with no redundancy left' : 'cases with no redundancy left'} />
           <Stat tone="planned" value={t.alone} label={t.alone === 1 ? 'planned outage' : 'planned outages'} />
-          <Stat tone="green" value={t.safe} label="safe changes" />
+          <Stat tone={data.searchWarning ? 'unchecked' : 'green'} value={t.safe} label={data.searchWarning ? 'safe in the available schedule' : 'safe changes'} />
           {t.unchecked ? <Stat tone="unchecked" value={t.unchecked} label="not checked" /> : null}
         </Inline>
-        <Breakdown changes={data.changes} hidden={data.hiddenCount} unverified={data.unverifiedCount} />
+        <Breakdown changes={data.changes} hidden={data.hiddenCount} unverified={data.unverifiedCount} searchWarning={data.searchWarning} />
       </Stack>
 
       {/* Actions: one primary, the rest secondary; housekeeping on the right. */}
@@ -615,7 +635,7 @@ const App = () => {
       {data.visibilityFailed ? <SectionMessage appearance="warning" title="Work items are not named"><Text>{`Jira could not confirm which work items you can see, so Last Path shows the findings without naming ${data.unverifiedCount ? plural(data.unverifiedCount, 'work item') : 'any work item'}. Try Refresh in a moment.`}</Text></SectionMessage> : null}
       {data.editCheckFailed ? <SectionMessage appearance="warning"><Text>Jira could not check edit permissions, so moves are not offered until a successful Refresh.</Text></SectionMessage> : null}
       {notice ? <SectionMessage appearance={notice.partial ? 'warning' : 'success'} title={notice.partial ? 'Check the re-slot results' : 'Re-slot applied'}><Text>{notice.text}</Text></SectionMessage> : null}
-      {t.collisions === 0 && !notice ? (
+      {t.collisions === 0 && !notice && !t.rollingUnchecked && !data.searchWarning ? (
         <SectionMessage appearance={partial || covered ? 'warning' : 'success'} title={partial ? (covered ? 'No checked combination takes a service down outside planned downtime' : 'No checked combination takes a service down') : covered ? 'No combination takes a service down outside planned downtime' : 'No combination of upcoming changes takes a service down'}>
           <Text>{`${plural(t.changes, 'upcoming change')} compared with every service's redundancy.${covered ? ` ${covered === 1 ? 'One combination would' : `${covered} combinations would`} also take a service down during a planned outage (shown in the windows below).` : ''}${t.exposures ? ` ${t.exposures === 1 ? 'One combination still leaves' : `${t.exposures} combinations still leave`} a service with no spare (amber below).` : ''}${partial ? ` ${plural(partial, 'change')} also ${partial === 1 ? 'takes' : 'take'} down items outside the service map; those items are not checked.` : ''}`}</Text>
         </SectionMessage>
@@ -623,7 +643,7 @@ const App = () => {
       {plan ? <Plan key={plan.id} plan={plan} onApply={apply} onDiscard={() => setPlan(null)} onReplan={propose} applying={busy} boardExposures={t.exposures} /> : null}
 
       {/* Each window: the picture first, then the findings. */}
-      {data.windows.map((w) => <WindowSection key={w.id} w={w} names={names} moved={moved} rovo={rovo} />)}
+      {data.windows.map((w) => <WindowSection key={w.id} w={w} names={names} moved={moved} rovo={rovo} searchWarning={data.searchWarning} />)}
 
       <Facts
         facts={data.facts || []}

@@ -72,12 +72,14 @@ async function writeDemoRows(settings, rows, deadline, { datesOnly = false, veri
         const parsed = parseIssue(issue, source, matcher, settings);
         if (!matchesRow(parsed, row)) throw new Error('Jira did not confirm demo creation fields.');
         row.pinned = parsed.pinned;
+        row.rolling = parsed.rolling;
         row.jiraVersion = parsed.version;
       } else {
         await requireEdit(row.id, deadline);
         const edit = await writeIssue(source, row, map, { deadline, datesOnly, demo: true });
         if (datesOnly && edit.row.pinned) Object.assign(row, edit.row);
         row.pinned = edit.row.pinned;
+        row.rolling = edit.row.rolling;
         row.jiraVersion = edit.row.jiraVersion;
       }
       row.origin = 'jira';

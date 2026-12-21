@@ -8,10 +8,10 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { analyze, proposeReslot } = require('../src/engine');
+const { analyze, proposeReslot, EXACT_LIMIT } = require('../src/engine');
 const demo = require('../src/engine/demo');
 const { generateCompany, mulberry32 } = require('../src/engine/generator');
-const { compileReference, bruteForce, hasJointOutage } = require('./bruteforce');
+const { canFail, minimalJoint, compileReference, bruteForce, hasJointOutage } = require('./bruteforce');
 
 const ROOT = path.dirname(__dirname);
 const SATURDAY = Date.parse('2027-01-02T00:00:00-05:00');
@@ -24,6 +24,9 @@ const BUFFER = 30;
 const LABELS = {
   collisions: 'outage-joint', alone: 'outage-alone', exposures: 'no-redundancy-joint', runUps: 'no-redundancy-joint',
 };
+// A covered cause is additional attribution on an outage-alone minute,
+// never a fifth primary state or a second charge for that minute.
+const CAUSES = { ...LABELS, coveredCollisions: 'covered' };
 const STATES = [...new Set(Object.values(LABELS)), 'fine'];
 const THRESHOLDS = { mismatches: 0, invalidAlternatives: 0, analyzeP95Ms: 2000, warnings: 28, outages: 3 };
 const counts = (quick) => quick
@@ -134,25 +137,26 @@ function compareMinutes(seed, reference, result, services, mismatches) {
 // service's intervals. Touching endpoints have no common time.
 function causeError(state, finding, service, slices, jobs, bufferMin) {
   const start = Math.max(...jobs.map((job) => job.start));
-  const end = Math.min(...jobs.map((job) => job.end + bufferMin * MINUTE));
-  const witnesses = slices.filter((row) => row.serviceId === finding.id && row.state === state &&
+  const end = Math.min(...jobs.map((job) => job.end + (job.bufferMin ?? bufferMin) * MINUTE));
+  const witnesses = slices.filter((row) => row.serviceId === finding.id && (state === 'covered' ? row.covered : row.state === state) &&
     finding.intervals.some(([a, b]) => Math.max(a, row.start, start) < Math.min(b, row.end, end)));
   if (!witnesses.length) return 'no common service interval in the reference';
 
   // Evaluate just these jobs against the independent tree. Rebuild the
   // failure set on each removal since two jobs may touch the same CI.
   // Outages are monotone, so checking each one-job removal proves minimality.
-  const failures = (subset) => new Set(subset.flatMap((job) => job.cis));
-  const down = failures(jobs);
-  const reduced = jobs.map((removed) => failures(jobs.filter((job) => job !== removed)));
+  const reduced = jobs.map((removed) => jobs.filter((job) => job !== removed));
   if (state === 'no-redundancy-joint') {
-    if (!service.up(down)) return 'service down under an exposure alternative';
+    if (canFail(service, jobs)) return 'service down under an exposure alternative';
     const matches = witnesses.some((row) => row.singlePoints.some((ci) =>
-      finding.singlePoints.includes(ci) && !service.up(down, ci) && reduced.every((set) => service.up(set, ci))));
+      finding.singlePoints.includes(ci) && minimalJoint(service, jobs, ci)));
     return matches ? null : 'no matching joint single point with this minimal cause';
   }
-  if (service.up(down)) return 'alternative leaves the service up';
-  if (reduced.some((set) => !service.up(set))) return 'outage cause has a redundant member';
+  if (jobs.some((j) => j.rolling) && state !== 'outage-alone') {
+    return minimalJoint(service, jobs) ? null : 'no single rolling assignment proves this minimal cause';
+  }
+  if (!canFail(service, jobs)) return 'alternative leaves the service up';
+  if (reduced.some((set) => canFail(service, set))) return 'outage cause has a redundant member';
   return null;
 }
 
@@ -161,7 +165,7 @@ function checkAlternatives({ seed, result, services, changes, bufferMin, referen
   const signature = (keys) => JSON.stringify([...keys].sort());
   const checksByType = {};
   let singles = 0;
-  for (const [field, state] of Object.entries(LABELS)) {
+  for (const [field, state] of Object.entries(CAUSES)) {
     checksByType[field] = 0;
     for (const event of result[field] || []) {
       const union = new Set();
@@ -187,7 +191,7 @@ function checkAlternatives({ seed, result, services, changes, bufferMin, referen
           const jobs = keys.map((key) => index.get(key));
           if (field === 'collisions') {
             singles += jobs.length;
-            const failedAlone = jobs.filter((job) => !service.up(new Set(job.cis))).map((job) => job.key);
+            const failedAlone = jobs.filter((job) => canFail(service, [job])).map((job) => job.key);
             if (failedAlone.length) {
               invalid.push({ ...context, keys, failedAlone, reason: 'member causes outage alone' });
               continue;
@@ -197,6 +201,10 @@ function checkAlternatives({ seed, result, services, changes, bufferMin, referen
           if (reason) invalid.push({ ...context, keys, reason });
         }
       }
+      if (field === 'coveredCollisions' && event.alternativesComplete !== false &&
+          signature(event.changes) !== signature(new Set(event.alternatives.flat()))) {
+        invalid.push({ seed, event: event.id, reason: 'covered participants differ from proven causes' });
+      }
       // An event may span services with different sufficient subsets.
       // The shared list must contain exactly the union, each subset once.
       const listed = Array.isArray(event.alternatives) ? event.alternatives : [];
@@ -204,6 +212,48 @@ function checkAlternatives({ seed, result, services, changes, bufferMin, referen
       if (!published.size || published.size !== listed.length || published.size !== union.size ||
           [...union].some((keys) => !published.has(keys))) {
         invalid.push({ seed, event: event.id, reason: 'event alternatives differ from the service union' });
+      }
+    }
+  }
+  const covered = (result.coveredCollisions || []).flatMap((event) => event.services);
+  for (const service of services) {
+    const expected = reference.filter((r) => r.serviceId === service.id && r.covered);
+    const reports = covered.filter((s) => s.id === service.id);
+    const spans = reports.flatMap((s) => s.intervals);
+    const edges = [...new Set([...expected.flatMap((r) => [r.start, r.end]), ...spans.flat()])].sort((a, b) => a - b);
+    for (let i = 1; i < edges.length; i++) {
+      const start = edges[i - 1], end = edges[i];
+      const want = expected.some((r) => r.start <= start && r.end >= end);
+      const got = spans.some(([a, b]) => a <= start && b >= end);
+      if (want !== got) invalid.push({ seed, service: service.id, start, end, reason: 'covered interval mismatch' });
+    }
+    // The public summary must say exactly what its witnesses prove. A
+    // dropped alternative can leave the participant set unchanged.
+    for (const finding of reports) {
+      const slices = finding.slices || [];
+      const causes = new Set(slices.flatMap((part) => part.alternatives.map(signature)));
+      const points = [...new Set([...finding.intervals.flat(), ...slices.flatMap((p) => [p.start, p.end])])].sort((a,b) => a-b);
+      if (!slices.length || causes.size !== finding.alternatives.length ||
+          finding.alternatives.some((keys) => !causes.has(signature(keys))) ||
+          points.slice(1).some((end, i) => slices.some((p) => p.start <= points[i] && p.end >= end) !==
+            finding.intervals.some(([a, b]) => a <= points[i] && b >= end))) {
+        invalid.push({ seed, service: service.id, reason: 'covered service differs from its slices' });
+      }
+    }
+    for (const finding of reports) for (const p of finding.slices || []) {
+      const active = changes.filter((c) => c.start <= p.start && c.end + (c.bufferMin ?? bufferMin) * MINUTE >= p.end &&
+        c.cis.some((ci) => service.cis.has(ci)));
+      const published = new Set(p.alternatives.map(signature));
+      if (active.length <= 7) {
+        const actual = new Set();
+        for (let mask = 1; mask < (1 << active.length); mask++) {
+          const jobs = active.filter((_, i) => mask & (1 << i));
+          if (minimalJoint(service, jobs)) actual.add(signature(jobs.map((c) => c.key)));
+        }
+        if (!p.complete || published.size !== actual.size || [...actual].some((a) => !published.has(a)) ||
+            signature(p.members) !== signature(new Set(p.alternatives.flat()))) {
+          invalid.push({ seed, service: service.id, start: p.start, reason: 'covered slice causes or participants differ' });
+        }
       }
     }
   }
@@ -271,16 +321,32 @@ function checkCoverage(input, slices) {
   }
 }
 
-function companies(n) {
+// Post-registration addendum. Preserve all A seeds, timestamps and first
+// items. A separate PRNG stream cannot affect any registered draw.
+function multiItemInput(seed) {
+  const input = inputs(seed);
+  const draw = mulberry32(30000 + seed);
+  const items = input.topology.cis.map((ci) => ci.id);
+  for (const job of input.changes) {
+    const count = 1 + Math.floor(draw() * 3);
+    const pool = items.filter((ci) => !job.cis.includes(ci));
+    while (job.cis.length < count) job.cis.push(pool.splice(Math.floor(draw() * pool.length), 1)[0]);
+    job.rolling = count > 1 && draw() < 1 / 3;
+  }
+  return input;
+}
+
+function companies(n, extended = false) {
   const rows = [];
   const mismatches = [];
   const invalid = [];
   for (let seed = 1; seed <= n; seed++) {
-    const input = inputs(seed);
+    const input = extended ? multiItemInput(seed) : inputs(seed);
     const services = compileReference(input.topology);
     const reference = bruteForce({ ...input, services });
     checkCoverage(input, reference);
-    const result = analyze(input);
+    const result = analyze({ ...input, includeSlices: true });
+    if (result.rollingFallback) invalid.push({ seed, reason: 'rolling fallback in exact comparison' });
     const minutes = compareMinutes(seed, reference, result, services, mismatches);
     const alternatives = checkAlternatives({ seed, result, services, ...input, reference, invalid });
     const plain = calendarPairs(input.changes, services, 0);
@@ -289,10 +355,13 @@ function companies(n) {
     const buffered = calendar(result.collisions, calendarPairs(input.changes, services, input.bufferMin));
     rows.push({
       seed, cis: input.topology.cis.length, services: services.length, groups: input.topology.groups.length,
+      spans: reference.length / services.length, spanServiceChecks: reference.length,
+      rolling: input.changes.filter((job) => job.rolling).length,
+      itemCounts: [1, 2, 3].map((n) => input.changes.filter((job) => job.cis.length === n).length),
       changes: input.changes.length, ...minutes, ...alternatives, ...noise, ...rates(noise),
       buffered: { ...buffered, ...rates(buffered) },
     });
-    if (seed % 250 === 0) console.log(`A/B: ${seed}/${n}`);
+    if (seed % 250 === 0) console.log(`${extended ? 'Addendum' : 'A/B'}: ${seed}/${n}`);
   }
 
   const total = sum(rows, 'total');
@@ -314,8 +383,11 @@ function companies(n) {
     classes[name] = { tp, fp, fn, agreement: ratio(total - fp - fn, total), recall: ratio(tp, tp + fn) };
   }
   const countsByCompany = rows.map((row) => row.checksByType);
-  const checksByType = Object.fromEntries(Object.keys(LABELS).map((field) => [field, sum(countsByCompany, field)]));
+  const checksByType = Object.fromEntries(Object.keys(CAUSES).map((field) => [field, sum(countsByCompany, field)]));
   const exactness = {
+    spans: sum(rows, 'spans'), spanServiceChecks: sum(rows, 'spanServiceChecks'),
+    changes: sum(rows, 'changes'), rolling: sum(rows, 'rolling'), exactLimit: EXACT_LIMIT,
+    itemCounts: [0, 1, 2].map((i) => rows.reduce((n, row) => n + row.itemCounts[i], 0)),
     total, different, agreement: ratio(total - different, total), classes,
     checks: sum(rows, 'checks'), singles: sum(rows, 'singles'), invalid, mismatches,
     checksByType, serviceChecks: Object.values(checksByType).reduce((total, n) => total + n, 0),
@@ -323,6 +395,69 @@ function companies(n) {
     pass: different === THRESHOLDS.mismatches && invalid.length === THRESHOLDS.invalidAlternatives,
   };
   return { rows, exactness, noise: calendarSummary(rows), bufferedNoise: calendarSummary(rows.map((r) => r.buffered)) };
+}
+
+// A second, explicitly post-registration sample. Each stratum has its
+// own shape and all seeds are retained. The brute-force interpreter can
+// still enumerate every phase of the largest job product (16 ** 3).
+function hardInput(seed, shape) {
+  const draw = mulberry32(60000 + seed);
+  const ids = Array.from({ length: shape === 'pool' ? 16 : 8 }, (_, i) => 'n' + i);
+  const pick = () => ids[Math.floor(draw() * ids.length)];
+  const refs = ids.map((id) => 'ci:' + id);
+  const groups = [
+    { id: 'left', k: 3, of: refs.slice(0, 4) },
+    { id: 'right', k: 3, of: refs.slice(4, 8) },
+  ];
+  const services = shape === 'pool'
+    ? [{ id: 'farm', name: 'Farm', structure: { k: 14 + seed % 2, of: refs } }]
+    : [
+      { id: 'store', name: 'Store', structure: { all: ['ci:power', { k: 1, of: ['grp:left', 'grp:right'] }] } },
+      { id: 'api', name: 'API', structure: { k: 2, of: ['grp:left', { all: ['ci:n0', 'grp:right'] }, 'ci:n7'] } },
+    ];
+  const topology = { services, groups: shape === 'pool' ? [] : groups, cis: [...ids, 'power'].map((id) => ({ id })) };
+  const jobs = shape === 'pool' ? 3 : 5;
+  const changes = Array.from({ length: jobs }, (_, i) => {
+    const first = pick();
+    let cis = shape === 'pool' ? [...ids] : [first, pick(), pick()];
+    if (shape === 'repeat') cis = [first, first, pick()];
+    if (shape === 'nested' && i === 0) cis = ['power', first, pick()];
+    const start = SATURDAY + i * 5 * MINUTE;
+    const duration = shape === 'pool' ? 30 + Math.floor(draw() * 31) : 45;
+    return { key: 'R' + i, start, end: start + duration * MINUTE, bufferMin: (i % 3) * 15,
+      rolling: shape === 'pool' || i !== 4, cis };
+  });
+  return { topology, changes, bufferMin: BUFFER };
+}
+
+function rollingAddendum(quick = false) {
+  const rows = [];
+  const invalid = [];
+  const mismatches = [];
+  for (const shape of ['repeat', 'nested', 'pool']) {
+    for (let seed = 1; seed <= (quick ? 2 : shape === 'pool' ? 20 : 100); seed++) {
+      const input = hardInput(seed, shape);
+      const services = compileReference(input.topology);
+      const reference = bruteForce({ ...input, services });
+      const t0 = performance.now();
+      const result = analyze({ ...input, includeSlices: true, rollingBudgetMs: 1200 });
+      const analyzeMs = performance.now() - t0;
+      const label = `${shape}-${seed}`;
+      const minutes = compareMinutes(label, reference, result, services, mismatches);
+      const { checksByType } = checkAlternatives({ seed: label, result, services, ...input, reference, invalid });
+      if (result.rollingFallback) invalid.push({ seed: label, reason: 'conservative fallback' });
+      rows.push({ shape, seed, analyzeMs, changes: input.changes.length, rolling: input.changes.filter((c) => c.rolling).length,
+        spanServiceChecks: reference.length, total: minutes.total, different: minutes.different,
+        serviceChecks: Object.values(checksByType).reduce((a, b) => a + b, 0), covered: checksByType.coveredCollisions });
+    }
+  }
+  return { rows, mismatches, invalid, pass: !mismatches.length && !invalid.length,
+    ...Object.fromEntries(['changes', 'rolling', 'spanServiceChecks', 'total', 'different', 'serviceChecks', 'covered']
+      .map((k) => [k, sum(rows, k)])),
+    sizes: ['repeat', 'nested', 'pool'].map((shape) => {
+      const cases = rows.filter((r) => r.shape === shape);
+      return { shape, cases: cases.length, checks: sum(cases, 'spanServiceChecks'), analyzeMs: stats(cases.map((r) => r.analyzeMs)) };
+    }) };
 }
 
 // Experiment C. Only the proposed plan comes from the engine. Evaluate both
@@ -381,14 +516,44 @@ function smallInstance(seed, saturdayMs, bufferMin) {
   return { topology, windows, changes, slots };
 }
 
-function search(changes, slots, clear) {
+// Enumerate the registered set of final placements once. Keep its original
+// simultaneous optimum for comparison and compute a second optimum that
+// requires a safe order of writes. A legal first step need not improve
+// anything. It may simply vacate the second job's destination.
+function search(changes, slots, services, bufferMin) {
   const trial = changes.slice();
+  const evaluate = (jobs) => bruteForce({ services, changes: jobs, bufferMin });
+  const baseline = evaluate(changes);
+  const prefixes = new Map();
+  function prefix(i) {
+    const id = i + ':' + trial[i].start;
+    if (!prefixes.has(id)) {
+      const jobs = changes.slice();
+      jobs[i] = trial[i];
+      prefixes.set(id, evaluate(jobs));
+    }
+    return prefixes.get(id);
+  }
   let schedules = 0;
+  let unsafePairs = 0;
   let best = null;
-  function visit(first, moves, delay) {
+  let simultaneous = null;
+  function visit(first, indices, delay) {
+    const moves = indices.length;
     schedules++;
-    if (clear(trial) && (!best || moves < best.moves || (moves === best.moves && delay < best.delay))) {
-      best = { moves, delay };
+    if (!hasJointOutage(services, trial, bufferMin)) {
+      const better = (prior) => !prior || moves < prior.moves || (moves === prior.moves && delay < prior.delay);
+      if (better(simultaneous)) simultaneous = { moves, delay };
+      const final = evaluate(trial);
+      const orders = moves < 2 ? [indices] : [indices, [...indices].reverse()];
+      const safe = orders.find((order) => {
+        const intermediate = moves === 2 ? prefix(order[0]) : baseline;
+        return !unsafeStep(baseline, intermediate) && !unsafeStep(intermediate, final);
+      });
+      if (!safe && moves === 2) unsafePairs++;
+      if (safe && better(best)) {
+        best = { moves, delay, order: safe.map((i) => ({ key: trial[i].key, start: trial[i].start })) };
+      }
     }
     // Visit pairs even when the first move fails or already clears the
     // outage. Increasing key indices visit each simultaneous pair once.
@@ -399,13 +564,35 @@ function search(changes, slots, clear) {
         if (start === job.start) continue;
         const delta = start - job.start;
         trial[i] = { ...job, start, end: job.end + delta };
-        visit(i + 1, moves + 1, delay + Math.abs(delta) / MINUTE);
+        visit(i + 1, [...indices, i], delay + Math.abs(delta) / MINUTE);
       }
       trial[i] = job;
     }
   }
-  visit(0, 0, 0);
-  return { schedules, best };
+  visit(0, [], 0);
+  return { schedules, best, simultaneous, unsafePairs };
+}
+
+// Replay the actual write order. Each new outage minute must have had
+// the same service and class before this step. A better final total
+// cannot hide an unsafe prefix left by a refused second Jira write.
+function unsafeStep(before, after) {
+  for (const row of after) {
+    if (!row.state.startsWith('outage-')) continue;
+    let at = row.start;
+    for (const prior of before) {
+      if (row.serviceId !== prior.serviceId || row.state !== prior.state || prior.start > at) continue;
+      at = Math.max(at, prior.end);
+      if (at >= row.end) break;
+    }
+    if (at < row.end) return row;
+  }
+  return null;
+}
+
+function assertSafeStep(before, after, seed) {
+  const unsafe = unsafeStep(before, after);
+  assert.ok(!unsafe, `Unsafe intermediate downtime for ${unsafe?.serviceId}, seed ${seed}`);
 }
 
 function runReslotCase(seed, saturdayMs, bufferMin = 30) {
@@ -413,12 +600,14 @@ function runReslotCase(seed, saturdayMs, bufferMin = 30) {
   const services = compileReference(topology);
   const clear = (jobs) => !hasJointOutage(services, jobs, bufferMin);
   assert.ok(!clear(changes), `Missing planted outage, seed ${seed}`);
-  const { schedules, best } = search(changes, slots, clear);
+  const { schedules, best, simultaneous, unsafePairs } = search(changes, slots, services, bufferMin);
   const plan = proposeReslot({ topology, changes, windows, bufferMin, now: saturdayMs - DAY });
 
   // The engine coalesces repeated edits of one key. Score the final
   // displacement of each job, including moves to restore redundancy.
   const replay = changes.slice();
+  const evaluate = () => bruteForce({ services, changes: replay, bufferMin });
+  let verified = evaluate();
   const seen = new Set();
   for (const { key, from, to } of plan.moves) {
     const i = changes.findIndex((job) => job.key === key);
@@ -429,19 +618,30 @@ function runReslotCase(seed, saturdayMs, bufferMin = 30) {
       `Invalid destination for ${key}, seed ${seed}`);
     seen.add(key);
     replay[i] = { ...job, start: to.start, end: to.end };
+    const next = evaluate();
+    assertSafeStep(verified, next, seed);
+    verified = next;
   }
+  // Keep the historical JSON column names so older reports can still be
+  // compared. These rows always measure the shipped proposeReslot.
   const greedyClears = clear(replay);
   const greedyMoves = replay.filter((job, i) => job.start !== changes[i].start).length;
   const greedyDelayMin = replay.reduce((sum, job, i) => sum + Math.abs(job.start - changes[i].start) / MINUTE, 0);
   assert.equal(greedyClears, plan.after.collisions === 0, `Replay differs, seed ${seed}`);
   if (greedyClears && greedyMoves <= 2) {
+    // Sanity check on the oracle. Only equality on BOTH objectives
+    // counts as matching the bounded optimum in the comparison below.
     assert.ok(best && (best.moves < greedyMoves || (best.moves === greedyMoves && best.delay <= greedyDelayMin)),
       `Bounded search missed a feasible plan, seed ${seed}`);
   }
+  const matches = (optimum) => !!optimum && greedyClears && optimum.moves === greedyMoves && optimum.delay === greedyDelayMin;
   return {
     seed, changes: changes.length, windows: windows.length, schedules,
+    simultaneous, unsafePairs, matchesSimultaneous: matches(simultaneous),
     feasible: best !== null, optimalMoves: best?.moves ?? null, optimalDelayMin: best?.delay ?? null,
-    greedyClears, greedyMoves, greedyDelayMin,
+    optimalOrder: best?.order ?? null, matchesOptimum: matches(best),
+    greedyClears, greedyMoves, greedyDelayMin, verifiedSteps: seen.size,
+    clearsBoth: greedyClears && !verified.some((s) => s.state === 'no-redundancy-joint'),
   };
 }
 
@@ -457,10 +657,19 @@ function reslot(n) {
   }
   const feasible = rows.filter((r) => r.feasible);
   const both = feasible.filter((r) => r.greedyClears);
-  const ties = both.filter((r) => r.extraMoves === 0 && r.extraDelayMin === 0).length;
+  const ties = both.filter((r) => r.matchesOptimum).length;
+  const registered = rows.filter((r) => r.simultaneous);
   return {
-    rows, schedules: sum(rows, 'schedules'), feasible: feasible.length, both: both.length, ties,
+    simultaneous: {
+      feasible: registered.length, both: registered.filter((r) => r.greedyClears).length,
+      ties: registered.filter((r) => r.matchesSimultaneous).length, unsafePairs: sum(rows, 'unsafePairs'),
+      differentOptima: registered.filter((r) => r.optimalMoves !== r.simultaneous.moves || r.optimalDelayMin !== r.simultaneous.delay).length,
+    },
+    rows, verifiedSteps: sum(rows, 'verifiedSteps'), schedules: sum(rows, 'schedules'), feasible: feasible.length, both: both.length, ties,
     cleared: ratio(both.length, feasible.length), tied: ratio(ties, both.length),
+    clearedTotal: rows.filter((r) => r.greedyClears).length,
+    clearsBoth: rows.filter((r) => r.clearsBoth).length,
+    extraMoves: both.filter((r) => r.extraMoves > 0).length,
     greedyOnly: rows.filter((r) => !r.feasible && r.greedyClears).length,
     moves: stats(both.map((r) => r.extraMoves)), delayMin: stats(both.map((r) => r.extraDelayMin)),
   };
@@ -530,6 +739,7 @@ const pass = (ok) => ok ? 'Pass' : 'Fail';
 
 function report(data) {
   const { meta, exactness: a, noise: b, bufferedNoise, reslot: c, speed: d, demo: e } = data;
+  const x = data.addendum.exactness;
   const limit = meta.thresholds;
   const sizes = d.sizes;
   const largest = sizes.at(-1);
@@ -540,7 +750,7 @@ function report(data) {
     `# Last Path benchmark · ${meta.mode} run`, '',
     ...(meta.mode === 'quick' ? ['**Provisional smoke check.** Run the full protocol before interpreting any threshold.', ''] : []),
     `Ran \`${meta.command}\` on ${meta.startedUtc} with Node ${meta.node} (${meta.platform} ${meta.arch}).`,
-    'Measured from an internal commit; the public history is squashed, so match the measured files by the SHA-256',
+    `Source commit \`${meta.gitHead}\`. Match the measured files by the SHA-256`,
     'hashes in `results.json` (computed with LF line endings, as the repository serves them).',
     `Measurement time was ${number(meta.elapsedMs / 1000, 2)} s. The rollback buffer was ${meta.bufferMin} min.`, '',
     '| Question | Result | Criterion | Verdict |',
@@ -548,11 +758,14 @@ function report(data) {
     `| A. Exactness across ${number(meta.counts.companies)} companies | ${number(a.different)} of ${number(a.total)} service-minutes disagree, ${number(a.invalid.length)} invalid explanations | ${limit.mismatches} disagreements and ${limit.invalidAlternatives} invalid explanations | ${pass(a.pass)} |`,
     `| B. Planned calendar warnings per joint outage | ${range(ratioStats)} median (p10–p90) | Descriptive | — |`,
     `| B. Calendar warnings per joint outage with ${meta.bufferMin} min rollback | ${range(bufferedNoise.metrics.warningsPerOutage)} median (p10–p90) | Descriptive | — |`,
-    `| C. Greedy clearance where bounded search succeeds | ${percent(c.cleared)} (${number(c.both)}/${number(c.feasible)}) | Descriptive | — |`,
+    `| C. Planner clearance where bounded search succeeds | ${percent(c.cleared)} (${number(c.both)}/${number(c.feasible)}) | Descriptive | — |`,
     `| D. analyze p95 with ${largest.changes} changes | ${number(largest.analyzeMs.p95 / 1000, 5)} s | < ${limit.analyzeP95Ms / 1000} s | ${pass(d.pass)} |`,
     `| E. Demo | ${e.warnings} warnings, ${e.outages} joint outages | ${limit.warnings} and ${limit.outages} respectively | ${pass(e.pass)} |`, '',
     '## A. Agreement by service-minute', '',
     `Overall agreement was **${percent(a.agreement, 4)}**. Differences occurred in ${number(a.affectedSeeds)} companies.`,
+    `The ${number(a.changes)} single-item jobs create ${number(a.spans)} active spans. Summing spans × services within each company gives **${number(a.spanServiceChecks)} distinct checks**. Weighting each check by elapsed minutes gives ${number(a.total)} service-minutes.`,
+    `The engine enumerates minimal causes exactly through \`EXACT_LIMIT = ${a.exactLimit}\` active changes touching a service. Above that cap, cause lists may be partial and participants conservative. The verdict comparison is by service and time. It does not test completeness of the lists or single-change informational findings.`,
+    'Both implementations use the same model and synthetic inputs. Agreement measures consistency within that model.',
     'Each row compares membership in that state across all scored minutes. Recall uses only minutes in that reference state.', '',
     '| State | Reference min | Reported min | Missed min | Extra min | Agreement | Recall |',
     '|:--|--:|--:|--:|--:|--:|--:|',
@@ -562,8 +775,8 @@ function report(data) {
   }
   lines.push('',
     `Checked **${number(a.serviceChecks)} alternatives by service** against actual time slices. Invalid explanations totaled ${number(a.invalid.length)}.`,
-    `These comprise ${number(a.checks)} collision causes, ${number(a.checksByType.alone)} planned outage causes, ${number(a.checksByType.exposures)} exposure causes and ${number(a.checksByType.runUps)} run-up causes.`,
-    `The collision checks also tested ${number(a.singles)} individual members alone. The benchmark verifies listed causes and their event unions. Other possible causes may be absent.`,
+    `These comprise ${number(a.checks)} collision causes, ${number(a.checksByType.alone)} planned outage causes, ${number(a.checksByType.exposures)} exposure causes, ${number(a.checksByType.runUps)} run-up causes and ${number(a.checksByType.coveredCollisions)} covered causes.`,
+    `The collision checks also tested ${number(a.singles)} individual members alone. The benchmark verifies listed causes and their event unions. For covered downtime it also verifies slice unions and enumerates every subset through seven active changes touching the service. Other lists may be incomplete.`,
   );
   if (a.classes['no-redundancy-joint'].fn) {
     lines.push('',
@@ -571,6 +784,19 @@ function report(data) {
       'See [the reproduction](repro_exposure.js) and the complete discrepancy log below.');
   }
 
+  lines.push('', '## Post-registration addendum · multi-item and rolling changes', '',
+    'This extra run keeps the same maps, first items and times as A. Mulberry32 with seed 30000 + company seed draws a uniform size from 1 to 3, then extra distinct items uniformly without replacement. Each multi-item job rolls with probability 1/3. At most one of its items is down at once through rollback. The separate interpreter enumerates choices for each service and fault probe.',
+    `Of ${number(x.changes)} jobs, ${number(x.itemCounts[0])} have one item, ${number(x.itemCounts[1])} two and ${number(x.itemCounts[2])} three. ${number(x.rolling)} are rolling.`,
+    `The same comparison covers ${number(x.spans)} active spans and **${number(x.spanServiceChecks)} distinct span × service checks**. Agreement was **${number(x.total - x.different)}/${number(x.total)} service-minutes** (${number(x.different)} disagreements). Of ${number(x.serviceChecks)} listed service causes, ${number(x.invalid.length)} were invalid. ${pass(x.pass)} under the A thresholds.`,
+    'All addendum rows, class counts, mismatches and invalid causes are separate under \`addendum\` in results.json.');
+  const h = data.hardRolling;
+  lines.push('', '## Second post-registration addendum · overlapping rolling phases', '',
+    'A separate stream uses Mulberry32 with 60000 + seed. Cases start at seed 1 per row. The first two rows use five overlapping jobs, four rolling, with shared nested groups. The repeat row duplicates an item within each job. The nested row includes an individually fatal phase. The pool row uses three rolling jobs on the same 16 servers for 30 to 60 minutes per job. Buffers cycle through 0, 15 and 30 minutes.',
+    `The ${h.rows.length} schedules contain ${h.changes} changes, ${h.rolling} rolling. The independent interpreter checked ${number(h.spanServiceChecks)} span × service pairs and ${number(h.total)} service-minutes. Disagreements totaled ${h.different} minutes. Of ${number(h.serviceChecks)} causes (${h.covered} covered), ${h.invalid.length} checks failed. ${pass(h.pass)}. Raw cases are under ` + '`hardRolling` in results.json.',
+    'A covered cause is checked during planned downtime without adding minutes. Each rolling alternative must be minimal with the same phase assignments. Conservative fallback fails this exact comparison.', '',
+    '| Shape | Cases | Span × service checks | analyze p50 (ms) | analyze p95 (ms) |',
+    '|:--|--:|--:|--:|--:|');
+  for (const r of h.sizes) lines.push(`| ${r.shape} | ${r.cases} | ${number(r.checks)} | ${number(r.analyzeMs.p50, 3)} | ${number(r.analyzeMs.p95, 3)} |`);
   lines.push('', '## B. What the calendar flags', '',
     '**These shares describe the generated schedules.** The generator sets the mix by planting two- and three-change outages,',
     'including pairs with zero planned overlap ([generator.js, lines 142–153](../src/engine/generator.js#L142-L153)),',
@@ -599,12 +825,16 @@ function report(data) {
   }
 
   lines.push('', '## C. Moving work within allowed windows', '',
+    'The shipped planner first looks for one move, then two that clear both joint outages and no-redundancy findings. It tries a deterministic number of candidates before the greedy fallback and checks intermediate safety. Historical JSON fields beginning with “greedy” measure the shipped planner.',
+    `The registered simultaneous reference found ${c.simultaneous.feasible} feasible cases. The planner cleared ${c.simultaneous.both} and tied both objectives in ${c.simultaneous.ties}. The following post-registration comparison requires a safe write order for the reference too. It rejects ${c.simultaneous.unsafePairs} otherwise clear pairs that would add downtime in either order. This changes feasibility or the optimum in ${c.simultaneous.differentOptima} instances.`,
+    `The independent interpreter replayed all ${number(c.verifiedSteps)} proposed steps in order, checking each prefix for new service downtime and both final risk classes. This measures schedule safety. It cannot establish live Jira permissions, write success or network timing.`,
     `The exhaustive search evaluated ${number(c.schedules)} schedules in ${number(c.rows.length)} instances.`,
-    `It could clear ${number(c.feasible)} instances with at most two moves. The greedy plan cleared ${number(c.both)} of them (${percent(c.cleared)}).`,
-    `It also cleared ${number(c.greedyOnly)} outside that set with a larger move budget.`, '',
+    `It could clear ${number(c.feasible)} instances with at most two moves. The shipped plan cleared ${number(c.both)} of them (${percent(c.cleared)}).`,
+    `It also cleared ${number(c.greedyOnly)} outside that set with a larger move budget. Overall, it cleared outages in **${number(c.clearedTotal)}/${number(c.rows.length)}** cases and both types of risk in ${number(c.clearsBoth)}.`, '',
+    `The planner used more moves than the outage-only optimum in ${number(c.extraMoves)} of ${number(c.both)} common successes.`,
     `On the ${number(c.both)} common successes, both move count and displacement matched the optimum in ${number(c.ties)} cases (${percent(c.tied)}).`,
-    'Differences include optional redundancy work. Negative minutes mean less displacement, which can come at the price of more moves.', '',
-    '| Greedy minus bounded optimum | Mean | p10 | Median | p90 |',
+    'This measures ties against an outage-only search of up to two moves. It does not establish general planner optimality. Differences include optional redundancy work. Negative minutes mean less displacement, which can come at the price of more moves.', '',
+    '| Planner minus bounded optimum | Mean | p10 | Median | p90 |',
     '|:--|--:|--:|--:|--:|');
   for (const [name, s] of [['Changed jobs', c.moves], ['Total absolute displacement (min)', c.delayMin]]) {
     lines.push(`| ${name} | ${number(s.mean, 2)} | ${number(s.p10, 2)} | ${number(s.p50, 2)} | ${number(s.p90, 2)} |`);
@@ -653,6 +883,8 @@ function main() {
   const start = performance.now();
   const meta = metadata(args.includes('--quick'));
   const data = { meta, ...companies(meta.counts.companies) };
+  data.addendum = companies(meta.counts.companies, true);
+  data.hardRolling = rollingAddendum(args.includes('--quick'));
   data.reslot = reslot(meta.counts.instances);
   console.log(`C: ${data.reslot.rows.length} instances`);
   data.speed = speed(meta.counts.calls);
@@ -667,4 +899,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { checkAlternatives, calendarPairs, calendar, calendarSummary, rates };
+module.exports = { rollingAddendum, hardInput, assertSafeStep, search, runReslotCase, companies, multiItemInput, checkAlternatives, calendarPairs, calendar, calendarSummary, rates };

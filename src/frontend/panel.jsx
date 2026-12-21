@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Box, Button, Checkbox, DatePicker, Inline, Label, LinkButton, LoadingButton, Lozenge, SectionMessage, SectionMessageAction, Select, Stack, Text,
   Textfield, TimePicker, xcss,
 } from '@forge/react';
-import { acceptSave, replacementEnd } from './forms';
+import { acceptSave, replacementEnd, rollingMessage } from './forms';
 import { call, appLinks, goTo, verdictOf, MODULES, SETUP_PATH } from './api';
 import { Changes, Diagrams, Failure, Loading, Rich, useRovo, AskCabPrep } from './parts';
 
@@ -18,7 +18,10 @@ const durLabel = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h
 const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-function Editor({ view, onSaved, onCancel }) {
+function Editor({ view: opened, onSaved, onCancel }) {
+  // A late refresh must not attach a newer Jira or schedule revision (or
+  // another time zone) to values typed into the original draft.
+  const view = useRef(opened).current;
   const d = view.defaults || { date: '', time: '01:00', durationMin: 60 };
   const [date, setDate] = useState(d.date);
   const [time, setTime] = useState(d.time);
@@ -35,10 +38,12 @@ function Editor({ view, onSaved, onCancel }) {
   const known = new Set(view.cis.map((c) => c.id));
   const initial = (view.change && view.change.cis) || view.initialCis || [];
   const [cis, setCis] = useState(jira ? initial.filter((id) => known.has(id)) : initial);
+  const [rolling, setRolling] = useState(!!view.rolling);
   const [buffer, setBuffer] = useState(view.bufferOverride == null ? DEFAULT_BUFFER : view.bufferOverride);
   const [err, setErr] = useState(null);
   const [offsets, setOffsets] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const unknown = (jira ? initial : cis).filter((id) => !known.has(id));
   const options = [
     ...view.cis.map((c) => ({ label: c.label, value: c.id })),
@@ -49,6 +54,7 @@ function Editor({ view, onSaved, onCancel }) {
   const buffers = [{ label: `Site default (${siteBuffer} min)`, value: DEFAULT_BUFFER }, ...[...new Set([...BUFFERS, siteBuffer, view.bufferOverride])].filter(Number.isInteger).sort((a, b) => a - b).map((m) => ({ label: m ? durLabel(m) : 'None', value: m }))];
 
   const save = async (chosenOffset) => {
+    if (saving || unconfirmed) return;
     setErr(null); setOffsets([]);
     if (!date || !time) { setErr('Pick a date and a start time.'); return; }
     const minutes = useCustom ? Number(custom.current) : dur;
@@ -61,9 +67,11 @@ function Editor({ view, onSaved, onCancel }) {
     const offset = chosenOffset || keep;
     try {
       const result = await call('saveChange', {
-        date, time, durationMin: minutes, replaceEnd, cis, jiraVersion: view.jiraVersion,
+        date, time, durationMin: minutes, replaceEnd, cis, rolling, jiraVersion: view.jiraVersion,
+        tz: view.tz, changeVersion: view.changeVersion,
         bufferMin: buffer === DEFAULT_BUFFER ? null : buffer, ...(offset ? { offset } : {}),
       });
+      if (result.unconfirmed) setUnconfirmed(true);
       acceptSave(result, onSaved, setErr);
     } catch (e) {
       setErr(e.message);
@@ -81,8 +89,8 @@ function Editor({ view, onSaved, onCancel }) {
         {unknown.length ? <SectionMessage appearance="warning"><Text>{jira ? `Outside the map · ${unknown.join(', ')}. These stay in Jira.` : `Not in the current service map: ${unknown.join(', ')}. Remove ${unknown.length === 1 ? 'it' : 'them'} below and pick the right items before saving.`}</Text></SectionMessage> : null}
         {fixedWindow ? <Box><Text>{view.change.when}</Text></Box> : (
           <Stack space="space.150">
-            <Stack space="space.050"><Label labelFor="lp-date">{`Date (${view.tz || view.zone})`}</Label><DatePicker placeholder="Choose a date" id="lp-date" value={date} onChange={setDate} /></Stack>
-            <Stack space="space.050"><Label labelFor="lp-time">Start</Label><TimePicker timeFormat="HH:mm" placeholder="HH:MM" id="lp-time" value={time} onChange={setTime} times={TIMES} timeIsEditable /></Stack>
+            <Stack space="space.050"><Label labelFor="lp-date">{`Date (${view.tz || view.zone})`}</Label><DatePicker placeholder="Choose a date" id="lp-date" value={date} onChange={(v) => { setOffsets([]); setDate(v); }} /></Stack>
+            <Stack space="space.050"><Label labelFor="lp-time">Start</Label><TimePicker timeFormat="HH:mm" placeholder="HH:MM" id="lp-time" value={time} onChange={(v) => { setOffsets([]); setTime(v); }} times={TIMES} timeIsEditable /></Stack>
           </Stack>
         )}
         {view.fixedEnd ? (
@@ -116,8 +124,16 @@ function Editor({ view, onSaved, onCancel }) {
         ) : null}
         {newEnd ? <Text>{`New planned end · ${newEnd}`}</Text> : null}
         <Stack space="space.050">
-          <Label labelFor="lp-cis">Configuration items this change takes down</Label>
-          <Select id="lp-cis" isMulti options={options} value={options.filter((o) => cis.includes(o.value))} onChange={(v) => setCis((v || []).map((o) => o.value))} placeholder="For example san-b" />
+          {!jira ? <Checkbox label="Rolling: one item at a time" isChecked={rolling} onChange={() => setRolling(!rolling)} />
+            : <Box><Text>{rolling ? 'Rolling (one item at a time)' : 'To mark it rolling, add the Jira label last-path-rolling.'}</Text></Box>}
+          {view.assets ? (
+            <Box><Text>{`Items come from the Assets field. Edit them in Jira.${initial.length ? ' · ' + initial.join(', ') : ''}`}</Text></Box>
+          ) : (
+            <Stack space="space.050">
+              <Label labelFor="lp-cis">Configuration items this change takes down</Label>
+              <Select id="lp-cis" isMulti options={options} value={options.filter((o) => cis.includes(o.value))} onChange={(v) => setCis((v || []).map((o) => o.value))} placeholder="For example san-b" />
+            </Stack>
+          )}
         </Stack>
         <Stack space="space.050">
           <Label labelFor="lp-buffer">Rollback time after the work</Label>
@@ -132,7 +148,7 @@ function Editor({ view, onSaved, onCancel }) {
           </Inline>
         ) : null}
         <Inline space="space.100">
-          <LoadingButton appearance="primary" isLoading={saving} onClick={() => save()}>Save and check</LoadingButton>
+          <LoadingButton appearance="primary" isLoading={saving} isDisabled={saving || unconfirmed} onClick={() => save()}>Save and check</LoadingButton>
           {onCancel ? <Button appearance="subtle" isDisabled={saving} onClick={onCancel}>Cancel</Button> : null}
         </Inline>
       </Stack>
@@ -153,7 +169,9 @@ const partnersTitle = (c, key) => {
   if (sets.length > 1 || alternativeCount(c) > 1) return 'with one of several other changes';
   return `with ${names(others(c, key))}`;
 };
-const goesDown = (c) => `${c.services.map((s) => s.name).join(' + ')} ${c.services.length > 1 ? 'go' : 'goes'} down`;
+const goesDown = (c) => c.rollingAlternatives
+  ? `${c.services.map((s) => s.name).join(', ')} can go down in different rolling phases`
+  : `${c.services.map((s) => s.name).join(' + ')} ${c.services.length > 1 ? 'go' : 'goes'} down`;
 // Per service, the combinations that are enough (anonymous participants stay anonymous).
 const AltLines = ({ c }) => withCause(c).filter((s) => s.alternatives.length > 1 || perServiceDiffers(c)).map((s) => (
   <Text key={`alt-${s.id || s.name}`} size="small" color="color.text.subtle">{s.alternatives.length > 1
@@ -179,7 +197,8 @@ function Verdict({ view, rovo, links }) {
         <Text>{`${ch.when}${ch.past ? ' · already happened' : ''}`}</Text>
       </Inline>
       {fromJira(view) ? <Text size="small" color="color.text.subtle">{`From Jira: ${view.fromFields.start} and ${view.fromFields.end}${view.fromFields.ci ? ` · ${view.fromFields.ci}` : ''}${view.bufferOverride != null ? ` · ${view.bufferMin}-minute rollback time` : ''}.`}</Text> : null}
-      <Rich>Takes down <Text as="strong">{ch.cis.join(', ')}</Text>{` · services depending on it: ${view.servicesTouched.join(', ') || 'none'}`}</Rich>
+      {view.assets ? <Box><Text>Items come from the Assets field. Edit them in Jira.</Text></Box> : null}
+      <Rich>{view.rolling ? 'Rolling (one item at a time) · ' : ''}{ch.cis.length ? 'Takes down ' : ''}<Text as="strong">{ch.cis.join(', ') || 'No items listed'}</Text>{` · services depending on it: ${view.servicesTouched.join(', ') || 'none'}`}</Rich>
       {ch.unknownCis && ch.unknownCis.length ? (
         <SectionMessage appearance="warning" title="Not checked">
           <Text>{`Not in the current service map, so Last Path cannot check ${ch.unknownCis.length === 1 ? 'it' : 'them'}: ${ch.unknownCis.join(', ')}.`}</Text>
@@ -188,14 +207,19 @@ function Verdict({ view, rovo, links }) {
       {view.visibilityFailed ? <Text size="small" color="color.text.subtle">Jira could not confirm which other work items you can see, so they are not named.</Text> : null}
       {alone.completed ? <Text>On its own: this change has already happened (its rollback time has passed).</Text> : null}
       {!alone.completed && alone.safe ? <Rich>On its own: <Text as="strong">safe</Text>. Every affected service keeps a working path.</Rich> : null}
-      {!alone.completed && alone.services && alone.services.length ? <Rich>On its own: <Text as="strong">{`takes ${alone.services.join(', ')} down`}</Text> (a planned outage).</Rich> : null}
+      {!alone.completed && alone.services && alone.services.length ? <Rich>On its own: <Text as="strong">{view.rolling && alone.services.length > 1
+        ? `can take down ${alone.services.join(', ')} depending on which item is down`
+        : `takes ${alone.services.join(', ')} down`}</Text> (a planned outage).</Rich> : null}
       {!alone.completed && !alone.safe && alone.unchecked && !(alone.services && alone.services.length) ? <Rich>On its own: <Text as="strong">not checked</Text>, because part of it is outside the service map.</Rich> : null}
+      {(view.lastPaths || []).map((p, i) => <Box key={i}><Text>{p.text}</Text></Box>)}
+      {view.lastPathsOmitted ? <Box><Text size="small">{`${view.lastPathsOmitted} more last-path ${view.lastPathsOmitted === 1 ? 'note' : 'notes'} omitted due to length.`}</Text></Box> : null}
       {view.collisions.map((c) => (
         <SectionMessage key={c.id} appearance={c.coveredByPlanned ? 'warning' : 'error'} title={`${c.coveredByPlanned ? 'During planned downtime, together' : 'Together'} ${partnersTitle(c, view.key)}: ${goesDown(c)}`}>
           <Stack space="space.100">
             <Changes list={others(c, view.key)} />
             <AltLines c={c} />
-            <Text>{c.lastPath && c.lastPath.length
+            {c.rollingFallback ? <Box><Text color="color.text.warning">{rollingMessage(c)}</Text></Box> : null}
+            <Text>{c.rollingCuts ? `${c.when}. ${c.rollingCuts}` : c.lastPath && c.lastPath.length
               ? `${c.when}. Every working path is cut: ${c.lastPath.join(' and ')} are down at the same time.`
               : `${c.when}. This change is active while the service is down and may contribute; Last Path did not prove which combination is enough.`}</Text>
             <Diagrams list={c.diagrams} compact />
@@ -205,7 +229,8 @@ function Verdict({ view, rovo, links }) {
       {view.exposures.map((e) => (
         <SectionMessage key={e.id} appearance="warning" title={`Together ${partnersTitle(e, view.key)}: ${e.services.map((s) => s.name).join(', ')} left with no spare`}>
           <Stack space="space.100">
-            <Text>{`${e.when}. Still up, but everything depends on ${e.singlePoints.join(', ')}.`}</Text>
+            {e.rollingFallback ? <Box><Text color="color.text.warning">{rollingMessage(e)}</Text></Box> : null}
+            <Text>{`${e.when}. ${e.phaseText || 'Still up, but everything depends on ' + e.singlePoints.join(', ') + '.'}`}</Text>
             <Diagrams list={e.diagrams} compact />
           </Stack>
         </SectionMessage>
@@ -269,10 +294,12 @@ const App = () => {
   const saved = (r) => {
     request.current += 1; afterWrite(r, 'Saved.'); setEditing(false);
   };
+  const cancelEdit = () => { setEditing(false); load(true); };
 
   if (!view && error) return <Failure error={error} onRetry={() => { setError(null); load(true); }} />;
   if (!view) return <Loading text="Checking this change…" />;
-  const pin = view.pinned ? <Box><Text weight="bold">Pinned: Last Path will not move it</Text></Box> : null;
+  const pin = view.pinned ? <Box><Text weight="bold">{view.searchPinned ? 'Pinned: Last Path will not move it (matches the keep-in-place search)' : 'Pinned: Last Path will not move it'}</Text></Box> : null;
+  const warning = view.warning ? <SectionMessage appearance="warning"><Text>{view.warning}</Text></SectionMessage> : null;
 
   if (view.isCabPack) {
     return (
@@ -288,6 +315,7 @@ const App = () => {
     return (
       <Stack space="space.150">
         {pin}
+        {warning}
         {view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null}
         {view.sourceHint === 'missing-dates' ? <SectionMessage appearance="information"><Text>{view.pinned
           ? 'Complete the missing planned dates in Jira to include this change.'
@@ -303,8 +331,8 @@ const App = () => {
         {error ? <Failure error={error} /> : null}
         {notice ? <SectionMessage appearance="information" actions={[<SectionMessageAction key="recheck" onClick={() => load(true)}>Re-check</SectionMessageAction>]}><Text>{notice}</Text></SectionMessage> : null}
         {view.canEdit === false ? <Text size="small" color="color.text.subtle">You cannot edit this work item, so you cannot add it to the schedule.</Text> : null}
-        {editing ? <Editor view={view} onSaved={saved} onCancel={() => setEditing(false)} />
-          : view.canEdit === false || stale || (view.pinned && view.sourceHint === 'missing-dates') || (view.sourceHint && !['not-in-jql', 'missing-dates'].includes(view.sourceHint)) ? null : <Inline><Button appearance="primary" onClick={() => setEditing(true)}>Add to change schedule</Button></Inline>}
+        {editing ? <Editor view={view} onSaved={saved} onCancel={cancelEdit} />
+          : view.canEdit === false || stale || (view.pinned && view.sourceHint === 'missing-dates') || (view.sourceHint && !['not-in-jql', 'missing-dates'].includes(view.sourceHint)) ? null : <Inline><Button appearance="primary" isDisabled={!!busy} onClick={() => setEditing(true)}>Add to change schedule</Button></Inline>}
         {!editing ? <Inline><LoadingButton isLoading={busy === 'check'} onClick={() => load(true)}>Re-check</LoadingButton></Inline> : null}
       </Stack>
     );
@@ -315,10 +343,11 @@ const App = () => {
   return (
     <Stack space="space.200">
       {pin}
+      {warning}
       {error ? <Failure error={error} /> : null}
       {notice ? <SectionMessage appearance="information" actions={[<SectionMessageAction key="recheck" onClick={() => load(true)}>Re-check</SectionMessageAction>]}><Text>{notice}</Text></SectionMessage> : null}
       {view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null}
-      {editing ? <Editor view={view} onSaved={saved} onCancel={() => setEditing(false)} /> : <Verdict view={view} rovo={rovo} links={links} />}
+      {editing ? <Editor view={view} onSaved={saved} onCancel={cancelEdit} /> : <Verdict view={view} rovo={rovo} links={links} />}
       {!editing && confirmRemove ? (
         <SectionMessage appearance="warning" title="Take this change off the schedule?">
           <Stack space="space.100">
@@ -332,7 +361,7 @@ const App = () => {
       ) : null}
       {!editing && !confirmRemove ? (
         <Inline space="space.100" alignBlock="center" shouldWrap>
-          {canEdit ? <Button isDisabled={!!busy} onClick={() => setEditing(true)}>{view.pinned ? 'Edit items and rollback time' : 'Edit window'}</Button> : null}
+          {canEdit ? <Button isDisabled={!!busy} onClick={() => setEditing(true)}>{view.pinned && view.assets ? 'Edit rollback time' : view.pinned ? 'Edit items and rollback time' : 'Edit window'}</Button> : null}
           {canEdit && !fromJira(view) ? <Button appearance="subtle" isDisabled={!!busy} onClick={() => setConfirmRemove(true)}>Remove from schedule</Button> : null}
           <LoadingButton appearance="subtle" isLoading={busy === 'check'} onClick={() => load(true)}>Re-check</LoadingButton>
           {checkedAt ? <Text size="small" color="color.text.subtle">{`Checked at ${checkedAt}`}</Text> : null}

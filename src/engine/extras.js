@@ -144,7 +144,9 @@ function factSentence(fact, outages, exposures, changeInAlone, covered, flips) {
     else if (changeInAlone > 0) parts.push(`a single change on its own takes down ${on}`);
     else if (changeInAlone < 0) parts.push(`${on} goes down only when changes overlap`);
     else if (cost) parts.push(`${cost > 0 ? 'more' : 'less'} downtime on ${on}`);
-    else parts.push(`other changes become the cause of the outages on ${on}`);
+    // At a hand-off, a change in membership alone can alter the event id.
+    // Prefer the precise verdict count below when that is the only effect.
+    else if (!flips || exposures.length || covered.length) parts.push(`other changes become the cause of the outages on ${on}`);
   }
   if (exposures.length) {
     const on = listNames(exposures);
@@ -160,10 +162,11 @@ function factSentence(fact, outages, exposures, changeInAlone, covered, flips) {
   return `If the group "${groupName}" ${requirement} (not ${k}): ${parts.join('; ')}${tail}.`;
 }
 
-function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budgetMs = 3000 }) {
+function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budgetMs = 3000, rollingBudgetMs = budgetMs }) {
   const deadline = Date.now() + budgetMs;
+  const monotonicDeadline = performance.now() + budgetMs;
   const exhausted = Symbol('sensitivity budget exhausted');
-  const checkBudget = () => { if (Date.now() >= deadline) throw exhausted; };
+  const checkBudget = () => { if (Date.now() >= deadline || performance.now() >= monotonicDeadline) throw exhausted; };
   let remaining = 60; // Include the baseline and count even variants that produce no fact.
   const facts = [];
   let truncated = false;
@@ -171,18 +174,21 @@ function sensitivity({ topology, changes = [], bufferMin = 30, now = null, budge
     checkBudget();
     if (!remaining) throw exhausted;
     remaining -= 1;
-    const res = E.analyze({ topology: map, changes, bufferMin, now, checkBudget, includeSlices: true });
+    const res = E.analyze({ rollingBudgetMs, topology: map, changes, bufferMin, now, checkBudget, includeSlices: true });
+    // Never attribute a change caused by the budget to a topology edit.
+    if (res.rollingFallback) throw exhausted;
     checkBudget();
     return liveSummary(res, now, checkBudget);
   };
   try {
     const touched = new Set();
-    for (const c of changes || []) {
+    changes = (changes || []).filter((c) => {
       checkBudget();
-      if (!c || !Array.isArray(c.cis) || !Number.isFinite(c.start) || !Number.isFinite(c.end) || c.end <= c.start) continue;
-      if (now != null && E.changeEnd(c, bufferMin) <= now) continue;
+      if (!c || !Array.isArray(c.cis) || !Number.isFinite(c.start) || !Number.isFinite(c.end) || c.end <= c.start) return false;
+      if (now != null && E.changeEnd(c, bufferMin) <= now) return false;
       for (const ci of c.cis) touched.add(ci);
-    }
+      return true;
+    });
     if (!touched.size) return { facts, truncated };
     const groups = topology.groups || [];
     const byId = indexBy(groups);
@@ -309,10 +315,38 @@ function parseNumber(value, where, warnings) {
   return n;
 }
 
+// The original extra column is text. Keep literal quotes (type="Rack"
+// includes the quotes) and do not split a quoted value at a semicolon.
+// New exports with complex metadata use the explicit extra-json header.
+function settingsPairs(text) {
+  const pairs = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '=') {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j++;
+      if (text[j] === '"') {
+        j++;
+        while (j < text.length) {
+          if (text[j] === '"' && text[j + 1] !== '"') break;
+          j += text[j] === '\\' || text[j] === '"' ? 2 : 1;
+        }
+        if (j >= text.length) return text.split(';'); // unmatched quote is ordinary legacy text
+        i = j;
+      }
+    } else if (text[i] === ';') {
+      pairs.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  pairs.push(text.slice(start));
+  return pairs;
+}
+
 function parseExtra(text, kind, at, warnings) {
   const out = {};
   const allowed = EXTRA_KEYS[kind] || {};
-  for (const pair of String(text || '').split(';')) {
+  for (const pair of settingsPairs(String(text || ''))) {
     if (!pair.trim()) continue;
     const eq = pair.indexOf('=');
     const key = (eq < 0 ? pair : pair.slice(0, eq)).trim();
@@ -372,6 +406,24 @@ function* csvRows(text, errors) {
   }
 }
 
+// In the extended format, each row is one entity. The JSON column
+// preserves the original tree, including unnamed inline nodes. Dangerous
+// spreadsheet prefixes get an apostrophe, including an actual leading
+// apostrophe, so decoding never changes a name in a legacy CSV.
+const objectHeader = 'type,id,name,extra-json';
+const escapeCell = (s) => /^[\s\u0000-\u001f]*[=+@'＝＋－＠-]|^[\t\r\n]/u.test(s) ? "'" + s : s;
+const readCell = (s) => s.startsWith("'") && escapeCell(s.slice(1)) === s ? s.slice(1) : s;
+
+function entityDetails(extra) {
+  if (!extra.startsWith('base64:')) return JSON.parse(extra);
+  // A heavily quoted or multiline map can exceed the resolver's request
+  // limit after CSV and transport quoting. Only such exports use this form.
+  const encoded = extra.slice(7);
+  const json = Buffer.from(encoded, 'base64url').toString('utf8');
+  if (Buffer.from(json).toString('base64url') !== encoded) throw new Error('Invalid encoded row');
+  return JSON.parse(json);
+}
+
 function fromCsv(text, report) {
   const { errors, warnings } = report;
   let cols = null;
@@ -379,6 +431,10 @@ function fromCsv(text, report) {
   for (const { line, fields, quoted } of csvRows(text, errors)) {
     if (!cols) {
       const lower = fields.map((f) => f.toLowerCase());
+      if (lower.length === 4 && lower.join(',') === objectHeader) {
+        cols = { type: 0, id: 1, name: 2, extra: 3, objects: true };
+        continue;
+      }
       if (lower.includes('type') && lower.includes('id')) {
         cols = { type: lower.indexOf('type'), id: lower.indexOf('id'), name: lower.indexOf('name'), extra: lower.indexOf('extra') };
         cols.standard = cols.type === 0 && cols.id === 1 && cols.name === 2 && (cols.extra === 3 || cols.extra === -1);
@@ -386,6 +442,10 @@ function fromCsv(text, report) {
       }
       errors.push(`Line ${line}: the first line must be the header type,id,name,extra.`);
       cols = { type: 0, id: 1, name: 2, extra: 3, standard: true };
+    }
+    if (cols.objects && fields.length !== 4) {
+      errors.push(`Line ${line}: expected four columns including extra-json.`);
+      continue;
     }
     if (fields.length > 4 && cols.standard && !quoted) {
       // An unquoted name with commas: keep the last column as the settings if it looks like them.
@@ -410,12 +470,31 @@ function fromCsv(text, report) {
     const at = `Line ${r.line}`;
     const typeRaw = r.fields[cols.type] || '';
     const type = typeRaw.toLowerCase();
-    const id = r.fields[cols.id] || '';
+    const id = cols.objects ? readCell(r.fields[cols.id]) : r.fields[cols.id] || '';
     const name = cols.name >= 0 ? (r.fields[cols.name] || '') : '';
     const extra = cols.extra >= 0 ? (r.fields[cols.extra] || '') : '';
     if (!ROW_TYPES.includes(type)) { errors.push(`${at}: unknown row type '${typeRaw}' (use service, ci, group, member or depends).`); continue; }
     if (!id) { errors.push(`${at}: the id column is empty.`); continue; }
     if (!validId(id)) { errors.push(idError(at, id)); continue; }
+    if (type !== 'member' && type !== 'depends') {
+      if (kinds.has(id)) { errors.push(`${at}: duplicate id '${id}' (already used on ${kinds.get(id).at.toLowerCase()}).`); continue; }
+      kinds.set(id, { kind: type, at });
+    }
+    if (cols.objects) {
+      if (type === 'member' || type === 'depends') {
+        errors.push(`${at}: put members and dependencies in the group's of or the service's structure in extra-json.`);
+        continue;
+      }
+      let details;
+      try { details = entityDetails(extra); } catch { /* same message for invalid encoded rows and JSON */ }
+      if (!details || typeof details !== 'object' || Array.isArray(details) || Object.hasOwn(details, 'id')) {
+        errors.push(`${at}: extra-json must contain a valid settings object. Keep the id in its own column.`);
+        continue;
+      }
+      const list = type === 'ci' ? cis : type === 'group' ? groups : services;
+      list.push({ ...details, id, name: name ? readCell(name) : details.name });
+      continue;
+    }
     if (type === 'member' || type === 'depends') {
       if (!name) { errors.push(`${at}: the third column must name ${type === 'member' ? 'the member' : `what ${id} depends on`}.`); continue; }
       const refs = name.split('+').map((s) => s.trim());
@@ -424,8 +503,6 @@ function fromCsv(text, report) {
       (type === 'member' ? memberRows : dependRows).push({ owner: id, refs, at });
       continue;
     }
-    if (kinds.has(id)) { errors.push(`${at}: duplicate id '${id}' (already used on ${kinds.get(id).at.toLowerCase()}).`); continue; }
-    kinds.set(id, { kind: type, at });
     const kv = parseExtra(extra, type, at, warnings);
     if (type === 'service') {
       services.push({ id, name: name || id, users: parseNumber(kv.users, at, warnings), costPerHour: parseNumber(kv.costPerHour, at, warnings), structure: null });
@@ -437,6 +514,10 @@ function fromCsv(text, report) {
       groups.push({ id, name: name || id, k: hasK ? Number(kv.k) : 1, ...(!hasK && { kAssumed: true }), of: [] });
     }
   }
+
+  // Use the same normalisation, k handling, reference checks and limits
+  // as a JSON import. Ids and duplicates were checked above on each row.
+  if (cols.objects) return fromJson({ cis, groups, services }, report);
 
   const ref = (id, at, what) => {
     const k = kinds.get(id);
@@ -797,54 +878,82 @@ function importMap(text) {
   return { ok, format, topology: ok ? topology : null, report, suggestions };
 }
 
-// The CSV the importer reads. Inline k-of-n nodes inside a structure become extra groups named after their owner.
+// Preserve the published four-column sample byte for byte. Select a
+// structured CSV only when classic member/depends rows would change the
+// topology, require escaping, or grow too large to paste into Setup.
 function exportCsv(topology) {
-  const topo = topology || {};
-  const used = new Set([...(topo.cis || []), ...(topo.groups || []), ...(topo.services || [])].map((x) => x.id));
-  const field = (v) => { const s = v == null ? '' : String(v); return /[",\r\n]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const row = (...cells) => cells.map(field).join(',');
-  const settings = (pairs) => pairs.filter(([, v]) => v != null && v !== '').map(([k, v]) => `${k}=${String(v).replace(/;/g, ',')}`).join(';');
-  const groupLines = [];
-  let synthetic = 0;
-  const refOf = (node, owner) => {
-    if (isCiRef(node)) return node.slice(3);
-    if (isGrpRef(node)) return node.slice(4);
-    if (isSeries(node)) return node.all.map((ch) => refOf(ch, owner)).join('+');
-    if (isKofN(node)) {
-      let id;
-      do { synthetic += 1; id = `${owner}-k${synthetic}`; } while (used.has(id));
-      used.add(id);
-      emitGroup({ id, name: node.name || `${owner} (${node.k} of ${node.of.length})`, k: node.k, of: node.of });
-      return id;
-    }
-    return '';
+  const { services = [], cis = [], groups = [] } = topology || {};
+  const field = (value) => {
+    const s = String(value ?? '');
+    return /[",\r\n]|^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
-  function emitGroup(g) {
-    // Omitting the threshold encodes the importer's original "assume 1" convention.
-    const lines = [row('group', g.id, g.name || g.id, g.kAssumed ? '' : settings([['k', g.k]]))];
-    for (const m of g.of || []) lines.push(row('member', g.id, refOf(m, g.id)));
-    groupLines.push(...lines);
+  const row = (...cells) => cells.map(field).join(',');
+  const fits = (csv) => Buffer.byteLength(JSON.stringify(csv)) <= 400 * 1024
+    && (csv.match(/\r\n?|\n/g) || []).length < LIMITS.lines;
+  const plainSeries = (node) => isSeries(node) && Object.keys(node).length === 1
+    && node.all.every((n) => isCiRef(n) || isGrpRef(n));
+  const simple = () => {
+    for (const { id, name } of [...services, ...cis, ...groups]) {
+      if (escapeCell(id) !== id || escapeCell(name) !== name || /[\r\n]/.test(name)) return false;
+    }
+    if (cis.some((c) => [c.type, c.dc].some((v) => /[;"\r\n]|^\s|\s$/.test(v)))) return false;
+    // Avoid allocating a copy of a long owner id for every member or
+    // dependency before the final serialized length check.
+    let repeated = 0;
+    for (const s of services) {
+      if (!plainSeries(s.structure) || new Set(s.structure.all).size !== s.structure.all.length) return false;
+      repeated += s.id.length * s.structure.all.length;
+    }
+    for (const g of groups) {
+      if (!g.of.every((m) => isCiRef(m) || isGrpRef(m) || (plainSeries(m) && m.all.length > 1))) return false;
+      repeated += g.id.length * g.of.length;
+    }
+    return repeated <= LIMITS.bytes;
+  };
+
+  if (simple()) {
+    const ref = (node) => node.slice(node.indexOf(':') + 1);
+    const settings = (pairs) => pairs.filter(([, v]) => v != null && v !== '').map(([k, v]) => k + '=' + v).join(';');
+    const csv = [
+      '# Last Path service map. Lines that start with # are comments. In a member row, a+b is one path (both needed).',
+      'type,id,name,extra',
+      '# Services (users, cost per hour of downtime)',
+      ...services.map((s) => row('service', s.id, s.name, settings([['users', s.users || 0], ['costPerHour', s.costPerHour || 0]]))),
+      '# Configuration items (type, data centre)',
+      ...cis.map((c) => row('ci', c.id, c.name, settings([['type', c.type], ['dc', c.dc]]))),
+      '# Redundancy groups (k = how many members must stay up) and their members',
+      ...groups.flatMap((g) => [
+        row('group', g.id, g.name || g.id, g.kAssumed ? '' : settings([['k', g.k]])),
+        ...g.of.map((m) => row('member', g.id, isSeries(m) ? m.all.map(ref).join('+') : ref(m))),
+      ]),
+      '# What each service needs, in series',
+      ...services.flatMap((s) => s.structure.all.map((n) => row('depends', s.id, ref(n)))),
+    ].join('\n') + '\n';
+    if (fits(csv)) return csv;
   }
-  for (const g of topo.groups || []) emitGroup(g);
-  const depLines = [];
-  for (const s of topo.services || []) {
-    const top = [];
-    const flat = (n) => { if (isSeries(n)) n.all.forEach(flat); else top.push(n); };
-    if (s.structure != null) flat(s.structure);
-    for (const n of top) depLines.push(row('depends', s.id, refOf(n, s.id)));
-  }
-  return [
-    '# Last Path service map. Lines that start with # are comments. In a member row, a+b is one path (both needed).',
-    'type,id,name,extra',
-    '# Services (users, cost per hour of downtime)',
-    ...(topo.services || []).map((s) => row('service', s.id, s.name, settings([['users', s.users || 0], ['costPerHour', s.costPerHour || 0]]))),
-    '# Configuration items (type, data centre)',
-    ...(topo.cis || []).map((c) => row('ci', c.id, c.name, settings([['type', c.type], ['dc', c.dc]]))),
-    '# Redundancy groups (k = how many members must stay up) and their members',
-    ...groupLines,
-    '# What each service needs, in series',
-    ...depLines,
-  ].join('\n') + '\n';
+
+  const structured = (packed) => {
+    const lines = [
+      packed ? '# Last Path service map. Names and settings are encoded in extra-json to fit the import limit.'
+        : '# Last Path service map. Each extra-json cell holds the settings and dependencies of its row.',
+      objectHeader,
+    ];
+    for (const [type, items] of [['service', services], ['ci', cis], ['group', groups]]) {
+      for (const { id, name, ...details } of items) {
+        // Keep CR/LF inside JSON strings so a clipboard conversion of the
+        // file's line endings cannot change a multi-line name.
+        const embedded = packed || /[\r\n]/.test(name);
+        const json = JSON.stringify(embedded ? { name, ...details } : details);
+        const extra = packed ? 'base64:' + Buffer.from(json).toString('base64url') : json;
+        lines.push(row(type, escapeCell(id), embedded ? '' : escapeCell(name), extra));
+      }
+    }
+    return lines.join('\n') + '\n';
+  };
+  const csv = structured(false);
+  // At most 2,600 rows; packing only name + settings expands the 200 KB
+  // stored map by at most 4/3 plus fixed per-row overhead.
+  return fits(csv) ? csv : structured(true);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -913,7 +1022,7 @@ function timeline({ window: win, changes = [], events = [], bufferMin = 30, free
 // whatIf: check one candidate change against the plan without saving anything. A candidate whose key matches a
 // planned change replaces it (so "what if D05 moved to 03:00" works too).
 
-function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null, includeExisting = false }) {
+function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null, includeExisting = false, rollingBudgetMs = 1200 }) {
   const result = { aloneSafe: true, aloneServices: [], collisions: [], exposures: [], servicesTouched: [] };
   if (!candidate || !Array.isArray(candidate.cis) || !candidate.cis.length || !Number.isFinite(candidate.start)
     || !Number.isFinite(candidate.end) || candidate.end <= candidate.start) {
@@ -923,16 +1032,23 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
     return { ...result, aloneSafe: false, error: 'That work and its rollback buffer have already ended. Choose a later time.' };
   }
   const key = candidate.key || 'WHAT-IF';
-  const cand = { key, summary: candidate.summary || 'What-if change', cis: [...candidate.cis], start: candidate.start, end: candidate.end, bufferMin: candidate.bufferMin };
+  const cand = { key, rolling: candidate.rolling === true, summary: candidate.summary || 'What-if change', cis: [...candidate.cis], start: candidate.start, end: candidate.end, bufferMin: candidate.bufferMin };
   const others = (changes || []).filter((c) => c && c.key !== key);
   const list = [...others, cand];
   const services = E.compileServices(topology);
   const order = new Map(services.map((s, i) => [s.name, i]));
-  const analyzePlan = (jobs) => E.analyze({ topology, changes: jobs, bufferMin, now, services, includeSlices: true });
+  const analyzePlan = (jobs) => {
+    const analysis = E.analyze({ rollingBudgetMs, topology, changes: jobs, bufferMin, now, services, includeSlices: true });
+    if (analysis.rollingFallback) result.rollingFallback = true;
+    if (analysis.rollingTimedOut) result.rollingTimedOut = true;
+    return analysis;
+  };
   const res = analyzePlan(list);
+  if (res.perChange[key]?.rollingFallback) result.rollingUnchecked = true;
   const mine = (arr) => arr.filter((e) => !e.past && e.changes.includes(key));
   const svcNames = (ev) => ev.services.map((s) => s.name);
   result.aloneServices = [...new Set(mine(res.alone).flatMap(svcNames))].sort((a, b) => order.get(a) - order.get(b));
+  result.lastPaths = res.perChange[key]?.lastPaths || [];
   const unknown = res.perChange[key]?.unknownCis;
   if (unknown) result.unknownCis = unknown;
   result.aloneSafe = result.aloneServices.length ? false : unknown ? null : true;
@@ -977,33 +1093,43 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
             && slice.singlePoints.every((ci) => old.singlePoints.includes(ci)));
           // Several CIs can become indispensable together. Separate new points from ones already exposed.
           const conservative = !causes.length;
-          const id = JSON.stringify([start, end, already, conservative]);
-          if (!parts.has(id)) parts.set(id, { start, end, already, conservative, complete: true, causes: new Map() });
-          const part = parts.get(id);
-          if (!slice.complete) part.complete = false;
-          for (const alt of causes) {
+          // Even identical partners may expose two different points in
+          // mutually exclusive rolling phases. Keep each witness attached
+          // to its own row, including through subsequent service grouping.
+          for (const alt of causes.length ? causes : [null]) {
+            const index = slice.alternatives.indexOf(alt);
+            const witness = slice.singlePoints.length && slice.witnesses?.[index];
+            const choices = witness && Object.keys(witness).length ? witness : undefined;
+            const id = JSON.stringify([start, end, already, conservative, !!slice.rollingFallback, !!slice.rollingTimedOut, choices]);
+            if (!parts.has(id)) parts.set(id, { start, end, already, conservative, choices,
+              fallback: slice.rollingFallback, timedOut: slice.rollingTimedOut, complete: true, causes: new Map() });
+            const part = parts.get(id);
+            if (!slice.complete) part.complete = false;
+            if (!alt) continue;
             const partners = alt.filter((k) => k !== key);
             const signature = JSON.stringify(partners);
-            if (!part.causes.has(signature)) part.causes.set(signature, { partners, points: new Set() });
+            if (!part.causes.has(signature)) part.causes.set(signature, { partners, cut: slice.cuts?.[index], points: new Set() });
             for (const ci of slice.singlePoints) part.causes.get(signature).points.add(ci);
           }
         }
         // Coalesce adjacent slices split only by unrelated activity, then group services with the same explanation.
         const spans = [];
         const latest = new Map();
-        for (const { start, end, already, conservative, complete, causes } of parts.values()) {
+        for (const { start, end, already, conservative, choices, fallback, timedOut, complete, causes } of parts.values()) {
           const alternatives = [...causes.values()].map((cause) => cause.partners);
           const info = { with: alternatives[0] || [], already };
+          if (choices) info.choices = choices;
+          if (fallback) info.rollingFallback = true;
+          if (timedOut) info.rollingTimedOut = true;
           if (!complete) info.alternativesComplete = false;
           // An unproven participant gets a warning without an invented list of partners.
           if (conservative) info.conservative = true;
           if (alternatives.length > 1) info.alternatives = alternatives;
           if (ev.type === 'collision') {
             const svc = byId.get(s.id);
-            const cuts = alternatives.map((partners) => {
-              const down = [key, ...partners].flatMap((k) => byKey.get(k).cis).filter((ci) => svc.cis.has(ci));
-              return E.minimalCut(svc.structure, new Set(down));
-            });
+            const cuts = [...causes.values()].map(({ partners, cut }) => cut ??
+              E.serviceCut(svc, [key, ...partners].map((k) => byKey.get(k)), undefined,
+                { rollingFallback: fallback, covered: ev.coveredByPlanned }));
             info.lastPath = cuts[0] || [];
             if (cuts.length > 1) info.alternativeCuts = cuts;
           } else {

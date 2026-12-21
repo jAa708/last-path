@@ -1,24 +1,25 @@
 # Last Path benchmark · full run
 
-Ran `node bench\run_bench.js` on 2026-12-21T05:28:46.219Z with Node v26.15.1 (win32 x64).
-Measured from an internal commit; the public history is squashed, so match the measured files by the SHA-256
+Ran `node bench\run_bench.js` on 2026-12-21T13:52:58.767Z with Node v26.15.1 (win32 x64).
+Source commit `63cd0a7028b25e79f925f573d7faed0b1a2998ca`. Match the measured files by the SHA-256
 hashes in `results.json` (computed with LF line endings, as the repository serves them).
-The protocol was later renamed from `PREREGISTRO.md` to `PREREGISTRATION.md` (an English file name); its content
-and hash are unchanged, so `results.json` still lists it under the old name.
-Measurement time was 122.38 s. The rollback buffer was 30 min.
+Measurement time was 43.28 s. The rollback buffer was 30 min.
 
 | Question | Result | Criterion | Verdict |
 |:--|:--|:--|:--|
 | A. Exactness across 1,000 companies | 0 of 10,196,700 service-minutes disagree, 0 invalid explanations | 0 disagreements and 0 invalid explanations | Pass |
 | B. Planned calendar warnings per joint outage | 4.50 (2.20–9.00) median (p10–p90) | Descriptive | — |
 | B. Calendar warnings per joint outage with 30 min rollback | 5.75 (3.00–11.25) median (p10–p90) | Descriptive | — |
-| C. Greedy clearance where bounded search succeeds | 97.85% (228/233) | Descriptive | — |
-| D. analyze p95 with 250 changes | 0.05532 s | < 2 s | Pass |
+| C. Planner clearance where bounded search succeeds | 99.14% (231/233) | Descriptive | — |
+| D. analyze p95 with 250 changes | 0.02353 s | < 2 s | Pass |
 | E. Demo | 28 warnings, 3 joint outages | 28 and 3 respectively | Pass |
 
 ## A. Agreement by service-minute
 
 Overall agreement was **100.0000%**. Differences occurred in 0 companies.
+The 29,978 single-item jobs create 37,041 active spans. Summing spans × services within each company gives **296,439 distinct checks**. Weighting each check by elapsed minutes gives 10,196,700 service-minutes.
+The engine enumerates minimal causes exactly through `EXACT_LIMIT = 7` active changes touching a service. Above that cap, cause lists may be partial and participants conservative. The verdict comparison is by service and time. It does not test completeness of the lists or single-change informational findings.
+Both implementations use the same model and synthetic inputs. Agreement measures consistency within that model.
 Each row compares membership in that state across all scored minutes. Recall uses only minutes in that reference state.
 
 | State | Reference min | Reported min | Missed min | Extra min | Agreement | Recall |
@@ -29,8 +30,27 @@ Each row compares membership in that state across all scored minutes. Recall use
 | fine | 9,640,995 | 9,640,995 | 0 | 0 | 100.0000% | 100.00% |
 
 Checked **10,221 alternatives by service** against actual time slices. Invalid explanations totaled 0.
-These comprise 5,547 collision causes, 1,000 planned outage causes, 1,876 exposure causes and 1,798 run-up causes.
-The collision checks also tested 12,113 individual members alone. The benchmark verifies listed causes and their event unions. Other possible causes may be absent.
+These comprise 5,547 collision causes, 1,000 planned outage causes, 1,876 exposure causes, 1,798 run-up causes and 0 covered causes.
+The collision checks also tested 12,113 individual members alone. The benchmark verifies listed causes and their event unions. For covered downtime it also verifies slice unions and enumerates every subset through seven active changes touching the service. Other lists may be incomplete.
+
+## Post-registration addendum · multi-item and rolling changes
+
+This extra run keeps the same maps, first items and times as A. Mulberry32 with seed 30000 + company seed draws a uniform size from 1 to 3, then extra distinct items uniformly without replacement. Each multi-item job rolls with probability 1/3. At most one of its items is down at once through rollback. The separate interpreter enumerates choices for each service and fault probe.
+Of 29,978 jobs, 10,028 have one item, 9,986 two and 9,964 three. 6,703 are rolling.
+The same comparison covers 37,041 active spans and **296,439 distinct span × service checks**. Agreement was **10,196,700/10,196,700 service-minutes** (0 disagreements). Of 20,763 listed service causes, 0 were invalid. Pass under the A thresholds.
+All addendum rows, class counts, mismatches and invalid causes are separate under `addendum` in results.json.
+
+## Second post-registration addendum · overlapping rolling phases
+
+A separate stream uses Mulberry32 with 60000 + seed. Cases start at seed 1 per row. The first two rows use five overlapping jobs, four rolling, with shared nested groups. The repeat row duplicates an item within each job. The nested row includes an individually fatal phase. The pool row uses three rolling jobs on the same 16 servers for 30 to 60 minutes per job. Buffers cycle through 0, 15 and 30 minutes.
+The 220 schedules contain 1060 changes, 860 rolling. The independent interpreter checked 3,700 span × service pairs and 35,701 service-minutes. Disagreements totaled 0 minutes. Of 3,684 causes (772 covered), 0 checks failed. Pass. Raw cases are under `hardRolling` in results.json.
+A covered cause is checked during planned downtime without adding minutes. Each rolling alternative must be minimal with the same phase assignments. Conservative fallback fails this exact comparison.
+
+| Shape | Cases | Span × service checks | analyze p50 (ms) | analyze p95 (ms) |
+|:--|--:|--:|--:|--:|
+| repeat | 100 | 1,800 | 2.062 | 3.397 |
+| nested | 100 | 1,800 | 1.657 | 2.330 |
+| pool | 20 | 100 | 0.342 | 0.531 |
 
 ## B. What the calendar flags
 
@@ -65,17 +85,21 @@ Percentiles give companies equal weight. The last column divides pooled counts, 
 
 ## C. Moving work within allowed windows
 
+The shipped planner first looks for one move, then two that clear both joint outages and no-redundancy findings. It tries a deterministic number of candidates before the greedy fallback and checks intermediate safety. Historical JSON fields beginning with “greedy” measure the shipped planner.
+The registered simultaneous reference found 233 feasible cases. The planner cleared 231 and tied both objectives in 124. The following post-registration comparison requires a safe write order for the reference too. It rejects 27 otherwise clear pairs that would add downtime in either order. This changes feasibility or the optimum in 0 instances.
+The independent interpreter replayed all 529 proposed steps in order, checking each prefix for new service downtime and both final risk classes. This measures schedule safety. It cannot establish live Jira permissions, write success or network timing.
 The exhaustive search evaluated 244,466 schedules in 300 instances.
-It could clear 233 instances with at most two moves. The greedy plan cleared 228 of them (97.85%).
-It also cleared 12 outside that set with a larger move budget.
+It could clear 233 instances with at most two moves. The shipped plan cleared 231 of them (99.14%).
+It also cleared 12 outside that set with a larger move budget. Overall, it cleared outages in **243/300** cases and both types of risk in 198.
 
-On the 228 common successes, both move count and displacement matched the optimum in 120 cases (52.63%).
-Differences include optional redundancy work. Negative minutes mean less displacement, which can come at the price of more moves.
+The planner used more moves than the outage-only optimum in 103 of 231 common successes.
+On the 231 common successes, both move count and displacement matched the optimum in 124 cases (53.68%).
+This measures ties against an outage-only search of up to two moves. It does not establish general planner optimality. Differences include optional redundancy work. Negative minutes mean less displacement, which can come at the price of more moves.
 
-| Greedy minus bounded optimum | Mean | p10 | Median | p90 |
+| Planner minus bounded optimum | Mean | p10 | Median | p90 |
 |:--|--:|--:|--:|--:|
-| Changed jobs | 0.46 | 0.00 | 0.00 | 1.00 |
-| Total absolute displacement (min) | 426.71 | 0.00 | 0.00 | 1,440.00 |
+| Changed jobs | 0.45 | 0.00 | 0.00 | 1.00 |
+| Total absolute displacement (min) | 432.47 | 0.00 | 0.00 | 1,440.00 |
 
 ## D. Local wall time
 
@@ -84,9 +108,9 @@ Times include compilation. Machine load and the available slots affect these num
 
 | Changes | Median CIs | analyze p50 (ms) | analyze p95 (ms) | proposeReslot p50 (ms) | proposeReslot p95 (ms) |
 |--:|--:|--:|--:|--:|--:|
-| 25 | 208.0 | 3.716 | 7.358 | 67.243 | 155.242 |
-| 100 | 208.0 | 17.299 | 23.761 | 647.953 | 1,496.483 |
-| 250 | 208.0 | 41.694 | 55.322 | 2,571.715 | 4,905.899 |
+| 25 | 208.0 | 0.862 | 1.634 | 9.372 | 79.517 |
+| 100 | 208.0 | 4.393 | 6.257 | 102.095 | 174.803 |
+| 250 | 208.0 | 19.535 | 23.529 | 662.388 | 1,064.527 |
 
 ## E. Demo service impact
 

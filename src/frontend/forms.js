@@ -1,9 +1,46 @@
 // Plain UI helpers shared by the board, setup and offline screen tests.
-import { fmt, parseTime, zoneLabel } from '../backend/time.js';
+import { fmt, parseTime, safeZone, zoneLabel } from '../backend/time.js';
+
+// The storage default is UTC even before an administrator has chosen a
+// site zone. Browser time is for the initial seed/import only. In particular
+// a later admin's browser must never override an explicitly saved UTC.
+export function initialZone(settings) {
+  if (settings.tzSet) return settings.tz;
+  const local = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return local && !/^[+-]/.test(local) ? safeZone(local) : settings.tz;
+}
+
+export function zoneOptions(saved) {
+  // Keep UTC and saved aliases even on browsers with a different IANA list.
+  const zones = Intl.supportedValuesOf?.('timeZone') || [];
+  return [...new Set(['UTC', saved, ...zones])].filter(Boolean).map((value) => ({ label: value, value }));
+}
 
 export function reloadEditors(previous, next, keepDrafts) {
-  return !keepDrafts || !previous || previous.seeded !== next.seeded || previous.tz !== next.tz;
+  return !keepDrafts || !previous || previous.seeded !== next.seeded || previous.tz !== next.tz || previous.tzSet !== next.tzSet;
 }
+
+// Keep oversized text visible for correction. Silently truncating a pasted
+// condition could turn a restrictive Jira search into a much broader one.
+export function sourceProblem(form, fields) {
+  if (form.jql.length > 16000) return 'Use up to 16,000 characters for the change search.';
+  if (form.pinJql.length > 16000) return 'Use up to 16,000 characters for the keep-in-place search.';
+  if (/^order\s+by\b/i.test(form.pinJql.trim())) return 'Enter a condition before ORDER BY in the keep-in-place search.';
+  const ids = [fields.startField, fields.endField, fields.ciField].filter(Boolean).map((f) => f.id);
+  if (new Set(ids).size !== ids.length) return 'Choose three different Jira fields.';
+  if (fields.ciField?.kind === 'labels') {
+    if (form.ciPrefix.length > 100) return 'Use up to 100 characters for the label prefix.';
+    if (!/^\S{1,99}[:._/-]$/.test(form.ciPrefix)) return 'Enter a label prefix without spaces ending in a separator, such as ci:';
+    if (['last-path-pinned', 'last-path-rolling'].some((label) => label.startsWith(form.ciPrefix.toLowerCase()))) {
+      return 'Choose another prefix. Last Path reserves last-path-pinned and last-path-rolling.';
+    }
+  }
+  return null;
+}
+
+export const rollingWarning = 'Rolling work checked as all items down: too many rolling combinations.';
+export const rollingMessage = (event) => event.rollingTimedOut
+  ? 'Rolling work checked as all items down because the time limit was reached.' : rollingWarning;
 
 // Use the same wall clock and elapsed minutes as the server. On a
 // repeated hour show both possible ends before the offset choice.
@@ -31,13 +68,13 @@ export function ago(ms) {
 export function syncTone(report) {
   if (report?.errors?.length) return 'error';
   if (!report) return 'pending';
-  return report.partial || report.countsUnavailable ? 'warning' : 'success';
+  return report.partial || report.countsUnavailable || report.pinWarning ? 'warning' : 'success';
 }
 
 export function syncLine(r) {
   if (!r) return 'First sync in a moment: Jira is still indexing.';
-  if (r.errors?.length) return `Last sync failed. ${r.errors[0]} The schedule may be out of date.`;
-  if (r.countsUnavailable) return 'Jira could not verify the sync counts. Sync again.';
+  if (r.errors?.length) return [`Last sync failed. ${r.errors[0]} The schedule may be out of date.`, r.pinWarning].filter(Boolean).join(' ');
+  if (r.countsUnavailable) return ['Jira could not verify the sync counts. Sync again.', r.pinWarning].filter(Boolean).join(' ');
   const sk = r.skipped || {};
   const skipped = [
     sk.noDates && `${plural(sk.noDates, 'work item')} without planned dates`,
@@ -52,6 +89,7 @@ export function syncLine(r) {
     skipped.length && `Left out · ${skipped.join(', ')}.`,
     r.unknownCount && `${plural(r.unknownCount, 'work item')} with items outside the map.`,
     sk.overCap ? 'Narrow the Jira search.' : r.continuing && 'The next refresh will continue the search.',
+    r.pinWarning,
   ].filter(Boolean).join(' ');
 }
 
@@ -61,6 +99,7 @@ export function previewLine(preview) {
     `${partial ? 'At least ' : ''}${plural(count, 'visible match', 'visible matches')}.`,
     hiddenCount && `${plural(hiddenCount, 'match', 'matches')} hidden from you. Only scheduled hidden matches appear on the board, with times and risks but no names.`,
     (partial || overCap) && 'Narrow the search to check the full schedule.',
+    preview.pinWarning,
   ].filter(Boolean).join(' ');
 }
 

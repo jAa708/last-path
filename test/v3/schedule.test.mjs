@@ -114,10 +114,13 @@ for (const [label, date, hours] of [['spring gap', '2027-03-13', 5], ['autumn fo
   });
 }
 
-test('the previous overnight occurrence is active, and equal endpoints mean one local day', () => {
-  const w = materialize({ tz: 'UTC', windowRules: [{ ...rule, weekday: 1, end: '23:00' }] }, start);
+test('the previous overnight occurrence is active, and equal endpoints never open a day', () => {
+  const empty = { ...rule, weekday: 1, end: '23:00' };
+  assert.match(validateWindows({ rules: [empty], freezes: [] }).errors[0], /different/);
+  assert.deepEqual(materialize({ tz: 'UTC', windowRules: [empty] }, start), []);
+  const w = materialize({ tz: 'UTC', windowRules: [{ ...rule, weekday: 1, end: '03:00' }] }, start);
   assert.ok(w[0].start < start && w[0].end > start);
-  assert.equal(w[0].end - w[0].start, day);
+  assert.equal(w[0].end - w[0].start, 240 * minute);
 });
 
 site('an overlapping freeze appears on the board and prevents re-slot including rollback', async () => {

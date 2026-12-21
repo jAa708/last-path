@@ -20,6 +20,11 @@ export function discover(fields, issueTypes = []) {
     const name = f.name || id;
     const schema = f.schema || {};
     const custom = schema.custom;
+    // Assets is read-only in Last Path. Do not require a Jira set operation.
+    if (/^customfield_\d+$/.test(id) && custom === 'com.atlassian.jira.plugins.cmdb:cmdb-object-cftype') {
+      ciFields.push({ id, name, kind: 'assets' });
+      continue;
+    }
     if (f.operations && !f.operations.includes('set')) continue;
     if (id === 'labels' || id === 'components') ciFields.push({ id, name, kind: id });
     if (!/^customfield_\d+$/.test(id)) continue;
@@ -44,13 +49,25 @@ export function discover(fields, issueTypes = []) {
 // an empty or unsafe prefix use the same safe default as the editor.
 const validPrefix = (value) => typeof value === 'string' && /^[^\s]{1,99}[:._/-]$/.test(value);
 const prefixOf = (source) => validPrefix(source.ciPrefix) ? source.ciPrefix : 'ci:';
+const PIN = 'last-path-pinned';
+const ROLLING = 'last-path-rolling';
+export function prefixWarning(source) {
+  if (source?.ciField?.kind === 'labels' && [PIN, ROLLING].some((label) => label.startsWith(lower(prefixOf(source))))) {
+    return 'The item prefix matches reserved labels. Last Path ignores last-path-pinned and last-path-rolling as items. Choose another prefix in setup.';
+  }
+}
+
 export function mapping(input, catalogue) {
-  const { startField, endField, ciField, ciPrefix = '', jql } = input;
+  const { startField, endField, ciField, ciPrefix = '', jql, pinJql = '', excludeRestricted = false } = input;
+  if (typeof pinJql !== 'string' || pinJql.length > 16000) throw new Error('Enter a keep-in-place search of up to 16,000 characters.');
   if (typeof jql !== 'string' || !jql.trim() || jql.length > 16000) throw new Error('Enter a JQL query of up to 16,000 characters.');
+  if (!jira.predicateOf(jql)) throw new Error('Enter a change search before ORDER BY.');
+  if (pinJql.trim() && !jira.predicateOf(pinJql)) throw new Error('Enter a keep-in-place search before ORDER BY.');
+  if (typeof excludeRestricted !== 'boolean') throw new Error('Choose whether to leave out work items with an issue security level.');
   const bind = (field, candidates, ci = false) => {
     const hit = catalogue ? candidates.find((f) => f.id === field?.id) : field;
-    if (!hit || !/^(?:customfield_\d+|labels|components)$/.test(hit.id) ||
-        (!ci && !/^customfield_\d+$/.test(hit.id)) || (ci && !['text', 'labels', 'options', 'components'].includes(hit.kind))) {
+    if (!hit || (ci && field?.kind != null && field.kind !== hit.kind) || !/^(?:customfield_\d+|labels|components)$/.test(hit.id) ||
+        (!ci && !/^customfield_\d+$/.test(hit.id)) || (ci && !['text', 'labels', 'options', 'components', 'assets'].includes(hit.kind))) {
       throw new Error('Choose two date and time fields and a supported configuration item field.');
     }
     return { id: hit.id, name: hit.name || hit.id, ...(ci ? { kind: hit.kind } : {}) };
@@ -61,7 +78,9 @@ export function mapping(input, catalogue) {
   if (new Set([start.id, end.id, field.id]).size !== 3) throw new Error('Choose three different Jira fields.');
   if (typeof ciPrefix !== 'string' || ciPrefix.length > 100 || /\s/.test(ciPrefix)) throw new Error('Choose a label prefix without spaces.');
   if (field.kind === 'labels' && !validPrefix(ciPrefix)) throw new Error('Enter a label prefix ending in a separator, such as ci:');
-  return { mode: 'jira', jql: jql.trim(), startField: start, endField: end, ciField: field,
+  const warning = prefixWarning({ ciField: field, ciPrefix });
+  if (warning) throw new Error(warning);
+  return { mode: 'jira', jql: jql.trim(), excludeRestricted, ...(pinJql.trim() ? { pinJql: pinJql.trim() } : {}), startField: start, endField: end, ciField: field,
     ciPrefix: field.kind === 'labels' ? ciPrefix : '', lastSync: null };
 }
 
@@ -69,9 +88,11 @@ export const fieldNames = (source) => ({
   start: source.startField?.name ?? null, end: source.endField?.name ?? null, ci: source.ciField?.name ?? null,
 });
 // The pin always lives in Jira's system labels, even with a custom CI field.
-const PIN = 'last-path-pinned';
+export const isRolling = (labels) => Array.isArray(labels) && labels.some((label) => lower(label) === ROLLING);
 export const isPinned = (labels) => Array.isArray(labels) && labels.some((label) => lower(label) === PIN);
+export const searchPinnedMessage = 'Pinned: Last Path will not move it (matches the keep-in-place search)';
 export const pinnedMessage = 'Pinned: Last Path will not move it';
+export const assetField = (s) => s.ciField.kind === 'assets' ? s.ciField.id : undefined;
 export const fieldIds = (s) => [...new Set(['summary', 'status', 'resolution', s.startField.id, s.endField.id, s.ciField.id, 'labels'])];
 const declined = /\b(declined|cancelled|canceled|rejected|withdrawn|abandoned)\b/i;
 const rejected = (f) => [f.status, f.resolution].some((v) => declined.test(v?.name || v || ''));
@@ -83,13 +104,22 @@ export function ciMatcher(topology) {
   const exact = new Map(topology.cis.map((c) => [c.id, c]));
   const ids = new Map();
   const names = new Map();
+  const assetNumbers = new Map();
+  const assetIndex = new Map();
   function add(map, key, id) {
     const k = lower(key).replace(/\s+/g, ' ');
     if (k) map.set(k, map.has(k) && map.get(k) !== id ? null : id);
   }
-  for (const c of topology.cis) {
+  for (const [index, c] of topology.cis.entries()) {
     add(ids, c.id, c.id);
     add(names, c.name, c.id);
+    // Ordinary map ids such as web-1 are not Assets keys. A second
+    // schema with the same object number makes the reference ambiguous.
+    const number = /^[A-Z][A-Z0-9_]*-(\d+)$/.exec(c.id)?.[1];
+    if (number) {
+      add(assetNumbers, number, c.id);
+      assetIndex.set(c.id, index);
+    }
   }
   const resolve = (v) => {
     const k = lower(v).replace(/\s+/g, ' ');
@@ -97,7 +127,7 @@ export function ciMatcher(topology) {
     return ids.has(k) ? ids.get(k) : names.get(k);
   };
   const width = Math.max(1, ...[...ids.keys(), ...names.keys()].map((k) => k.split(' ').length));
-  function parse(value, source, visit) {
+  function parse(value, source, visit, assetRefs) {
     const cis = new Set();
     const unknown = new Set();
     const accept = (v, original = v, gap) => {
@@ -120,10 +150,38 @@ export function ciMatcher(topology) {
         }
       }
     } else {
-      for (const entry of [].concat(value ?? [])) {
-        if (source.ciField.kind === 'labels') {
+      const entries = [].concat(value ?? []);
+      const assets = source.ciField.kind === 'assets' && entries.map((entry) => jira.assetAttributes(entry, source.ciField.id));
+      // A number alone is useful only if it denotes one qualified object
+      // here and one map key. Check the entire field before admitting any
+      // bare suffix, even if one of its namesakes has been expanded.
+      const owners = new Map();
+      const inferred = new Set();
+      const explicit = new Set();
+      if (assets) for (const { number, identity } of assets) {
+        if (number) owners.set(number, owners.has(number) && owners.get(number) !== identity ? null : identity);
+      }
+      for (const [index, entry] of entries.entries()) {
+        if (assets) {
+          const { label, key, number, conflict } = assets[index];
+          const byLabel = label && resolve(label);
+          const byKey = key && resolve(key);
+          const unidentified = number ? `(Assets object ${number})` : '(unidentified Assets object)';
+          if (entry?.unverifiedAsset || conflict) unknown.add(unidentified);
+          else if (byLabel && byKey && byLabel !== byKey) {
+            // Never put either recognized id into the unknown list. That
+            // list travels with the CIs into the engine's unchecked verdict.
+            unknown.add(number ? `(Assets object ${number}: label and key disagree)` : '(Assets label and key disagree)');
+          } else {
+            const id = byLabel || byKey || (!label && !key && owners.get(number) && assetNumbers.get(number));
+            if (id) {
+              cis.add(id);
+              (byLabel || byKey ? explicit : inferred).add(id);
+            } else unknown.add(label || key || unidentified);
+          }
+        } else if (source.ciField.kind === 'labels') {
           const prefix = prefixOf(source);
-          if (source.ciField.id === 'labels' && lower(entry) === PIN) visit?.(null, entry);
+          if ([PIN, ROLLING].includes(lower(entry))) visit?.(null, entry);
           else if (typeof entry === 'string' && entry.toLowerCase().startsWith(lower(prefix)) && entry.length > prefix.length) {
             accept(entry.slice(prefix.length), entry);
           } else visit?.(null, entry);
@@ -132,14 +190,54 @@ export function ciMatcher(topology) {
           accept(resolve(text) ? text : resolve(entry?.id) ? entry.id : text, entry);
         }
       }
+      // Keep only the CI's position in this map, an opaque identity
+      // tag and an optional inference flag. This avoids storing a
+      // workspace id or duplicating arbitrarily long keys. Map imports
+      // rebind the positions before publishing the new map.
+      if (assetRefs) for (const [number, owner] of owners) {
+        const id = assetNumbers.get(number);
+        if (!id) continue;
+        const ref = [assetIndex.get(id), owner ? createHash('sha256').update(owner).digest('base64url').slice(0, 16) : null];
+        if (inferred.has(id) && !explicit.has(id)) ref.push(1);
+        assetRefs.push(ref);
+      }
     }
     return { cis: [...cis], unknown: [...unknown] };
   }
   return { resolve, parse, name: (id) => exact.get(id)?.name || id };
 }
 
+// A second workspace can appear on another issue or a later search
+// page. Treat the number as ambiguous throughout this schedule. A fresh
+// complete search can restore a unique match after the conflict leaves.
+export function ambiguousAssets(rows) {
+  const owners = new Map();
+  const ambiguous = new Set();
+  for (const row of rows) for (const [index, owner] of row.assetRefs || []) {
+    if (!owner || (owners.has(index) && owners.get(index) !== owner)) ambiguous.add(index);
+    owners.set(index, owner);
+  }
+  return ambiguous;
+}
+
+export function checkAssets(row, ambiguous, topology) {
+  if (!row.assetRefs || !ambiguous.size) return row;
+  const known = new Set(row.cis);
+  const ids = new Set();
+  for (const [index, , inferred] of row.assetRefs) {
+    if (!inferred || !ambiguous.has(index)) continue;
+    const id = topology.cis[index]?.id;
+    if (known.has(id)) ids.add(id);
+  }
+  if (!ids.size) return row;
+  const cis = row.cis.filter((id) => !ids.has(id));
+  const missing = [...ids].map((id) => `(Assets object ${id.split('-').at(-1)})`);
+  if (row.unknown) return { ...row, cis, unknown: [...new Set([...row.unknown, ...missing])] };
+  return { ...row, cis: [...new Set([...cis, ...missing])] };
+}
+
 export const retentionCutoff = () => Date.now() - 14 * 86400000;
-export function parseIssue(issue, source, matcher, settings) {
+export function parseIssue(issue, source, matcher, settings, prior) {
   const f = issue.fields;
   const a = f[source.startField.id];
   const b = f[source.endField.id];
@@ -150,13 +248,22 @@ export function parseIssue(issue, source, matcher, settings) {
     !Number.isFinite(start) || !Number.isFinite(end) || end <= start ? 'badDates' : end < retentionCutoff() ? 'past' : null;
   // Compare raw item values too. A rename can resolve to the same map id.
   const pinned = isPinned(f.labels);
+  // Keep the actual label in the version check. Once rollback ends, a
+  // later label edit cannot change this occurrence's recorded mode. A
+  // rescheduled occurrence takes the new label on the read after the PUT.
+  const labelRolling = isRolling(f.labels);
+  const historical = prior?.origin === 'jira' && prior.start === start && prior.end === end &&
+    end + (prior.bufferMin ?? settings.bufferMin ?? 30) * 60000 <= Date.now();
+  const rolling = historical ? !!prior.rolling : labelRolling;
   const version = createHash('sha256').update(JSON.stringify([
-    source.jql, source.ciPrefix, ...fieldIds(source).slice(1),
+    jira.sourceJql(source), source.ciPrefix, ...fieldIds(source).slice(1),
     Number.isFinite(start) ? start : a, Number.isFinite(end) ? end : b,
-    f[source.ciField.id], f.status?.name ?? f.status, f.resolution?.name ?? f.resolution, pinned,
+    f[source.ciField.id], f.status?.name ?? f.status, f.resolution?.name ?? f.resolution, pinned, ...(labelRolling ? [true] : []),
   ])).digest('hex');
-  return { version, pinned, key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
-    end: Number.isFinite(end) ? end : null, ...matcher.parse(f[source.ciField.id], source), ...(problem ? { problem } : {}) };
+  const assetRefs = [];
+  const items = matcher.parse(f[source.ciField.id], source, undefined, assetRefs);
+  return { version, pinned, rolling, key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
+    end: Number.isFinite(end) ? end : null, ...items, ...(assetRefs.length ? { assetRefs } : {}), ...(problem ? { problem } : {}) };
 }
 
 export function rowFrom(id, parsed, prior) {
@@ -164,7 +271,12 @@ export function rowFrom(id, parsed, prior) {
   // A blank CI field supplies no evidence that the work is safe either.
   const { key, summary, start, end, cis, unknown, pinned } = parsed;
   const items = [...cis, ...unknown];
-  return { ...prior, id, key, summary, start, end, pinned, origin: 'jira', jiraVersion: parsed.version, cis: items.length ? items : ['(no configuration items)'] };
+  const searchPinned = parsed.searchPinned ?? prior?.searchPinned ?? false;
+  const row = { ...prior, id, key, summary, start, end, pinned: pinned || searchPinned,
+    ...(searchPinned || prior?.searchPinned != null ? { searchPinned, labelPinned: pinned } : {}), rolling: parsed.rolling, origin: 'jira', jiraVersion: parsed.version, cis: items.length ? items : ['(no configuration items)'] };
+  if (parsed.assetRefs) row.assetRefs = parsed.assetRefs;
+  else delete row.assetRefs;
+  return row;
 }
 
 const timestamp = (ms) => new Date(ms).toISOString().replace(/Z$/, '+0000');
@@ -183,7 +295,7 @@ function ciValue(source, row, current, metadata, matcher) {
   const keep = [];
   const add = new Set(row.cis);
   const aliases = [ciField.id, lower(ciField.name), ciField.id.replace(/^customfield_(\d+)$/, 'cf[$1]')];
-  const required = new Set(ciField.kind === 'labels' ? literals(source.jql)
+  const required = new Set(ciField.kind === 'labels' ? [...literals(source.jql), ...literals(source.pinJql || '')]
     .filter(({ field }) => aliases.includes(field)).map(({ value }) => lower(value)) : []);
   let previousUnknown = false;
   matcher.parse(current, source, (id, raw, gap) => {
@@ -217,7 +329,8 @@ function ciValue(source, row, current, metadata, matcher) {
   }
   if (ciField.kind === 'labels') {
     const added = [...add].map((id) => prefixOf(source) + id);
-    if (ciField.id === 'labels' && isPinned(added)) throw new Error('The label last-path-pinned is reserved. Choose another item prefix.');
+    if (isRolling(added)) throw new Error('The label last-path-rolling is reserved. Choose another item prefix.');
+    if (isPinned(added)) throw new Error('The label last-path-pinned is reserved. Choose another item prefix.');
     return [...keep, ...added];
   }
   const option = (v) => v?.id != null ? { id: String(v.id) } : v;
@@ -235,6 +348,7 @@ function ciValue(source, row, current, metadata, matcher) {
 }
 
 export function demoFields(source, row) {
+  if (assetField(source)) return dateFields(source, row);
   return { ...dateFields(source, row),
     [source.ciField.id]: source.ciField.kind === 'labels'
       ? ['last-path-demo', ...row.cis.map((id) => prefixOf(source) + id)] : row.cis.join(', ') };
@@ -242,18 +356,28 @@ export function demoFields(source, row) {
 
 export const changedMessage = 'This work item changed in Jira, so please check it again.';
 export function matchesRow(before, previous) {
-  return !before.problem && before.start === previous.start && before.end === previous.end &&
+  return !before.problem && !!before.rolling === !!previous.rolling && before.start === previous.start && before.end === previous.end &&
     (!previous.jiraVersion || before.version === previous.jiraVersion) && sameItems(rowFrom(previous.id, before).cis, previous.cis);
 }
 
 export async function writeIssue(source, row, topology, {
-  deadline, readBy = deadline, confirmBy = deadline, previous, missing, demo = false, datesOnly = false, guard,
+  deadline, readBy = deadline, confirmBy = deadline, previous, missing, settings = {}, demo = false, datesOnly = false, guard,
 } = {}) {
-  const ids = fieldIds(source);
+  // Include Jira's update time for the two direct reads only. A site
+  // rule can inspect fields outside the mapped set. Keep this out of
+  // the stored version so a comment cannot invalidate an older plan.
+  const ids = source.pinJql ? [...fieldIds(source), 'updated'] : fieldIds(source);
   const restoreLabel = demo && !datesOnly;
   const matcher = ciMatcher(topology);
-  const current = await jira.issueFields(row.id, ids, readBy, demo);
-  const before = parseIssue(current, source, matcher, {});
+  // A single-issue read cannot disprove an ambiguity found elsewhere.
+  const reviewed = previous || missing;
+  const blocked = new Set();
+  for (const [index, , inferred] of reviewed?.assetRefs || []) {
+    if (inferred && !reviewed.cis.includes(topology.cis[index]?.id)) blocked.add(index);
+  }
+  const parse = (issue) => checkAssets(parseIssue(issue, source, matcher, settings, previous), blocked, topology);
+  const current = await jira.issueFields(row.id, ids, readBy, demo, assetField(source));
+  const before = parse(current);
   // A demo rollover can discover a new pin after its initial bulk read.
   // Keep the actual Jira occurrence instead of falling back to shifted dates.
   if (demo && datesOnly && before.pinned && !before.problem) {
@@ -262,7 +386,7 @@ export async function writeIssue(source, row, topology, {
   // JQL indexing may lag. Check the direct read again immediately before a
   // date edit, including plans created before a pin was added.
   if (before.start !== row.start || before.end !== row.end) {
-    // No Labels field on this work item (hidden for its type) means it cannot be pinned.
+    if (!Array.isArray(current.fields.labels)) throw new Error('Jira could not confirm the pin label. Check the work item again.');
     if (before.pinned) throw Object.assign(new Error(pinnedMessage), { conflict: before });
   }
   if (!demo && !(previous ? matchesRow(before, previous) : missing && missing.version === before.version)) {
@@ -273,7 +397,7 @@ export async function writeIssue(source, row, topology, {
     if ((demo && !before.pinned) || before[name] !== row[name]) fields[source[name + 'Field'].id] = timestamp(row[name]);
   }
   const ci = source.ciField;
-  const editItems = !datesOnly && (demo || !sameItems(before.cis, row.cis));
+  const editItems = !assetField(source) && !datesOnly && (demo || !sameItems(before.cis, row.cis));
   if (editItems) {
     if (current.fields[ci.id] === undefined) throw new Error(`Jira did not return ${ci.name}. Check access before replacing items.`);
     const meta = ['options', 'components'].includes(ci.kind) ? (await jira.editFields(row.id, deadline))?.fields?.[ci.id] : null;
@@ -285,10 +409,41 @@ export async function writeIssue(source, row, topology, {
   }
   if (!Object.keys(fields).length) return { row: rowFrom(row.id, before, row), written: false };
   const chosen = [source.startField, source.endField, ci];
+  if (!demo && source.pinJql && (before.start !== row.start || before.end !== row.end)) {
+    const hits = await jira.pinMatches(source.pinJql, [row.id], readBy);
+    if (hits.has(row.id)) throw Object.assign(new Error(searchPinnedMessage), { conflict: { ...before, searchPinned: true } });
+  }
   if (guard) await guard();
+  if (!demo) {
+    // Metadata, app-side pin lookup and revision checks can take seconds.
+    // Re-read *all* protected inputs as the caller after those waits.
+    // Keep the local revision guard too. These reads cannot make a Jira
+    // edit atomic with an external update inside the final request.
+    const live = await jira.issueFields(row.id, ids, readBy, false, assetField(source));
+    const latest = parse(live);
+    if (before.start !== row.start || before.end !== row.end) {
+      if (!Array.isArray(live.fields.labels)) throw new Error('Jira could not confirm the pin label. Check the work item again.');
+      if (latest.pinned) throw Object.assign(new Error(pinnedMessage), { conflict: latest });
+    }
+    if (latest.key !== before.key || latest.version !== before.version || live.fields.updated !== current.fields.updated ||
+        (Array.isArray(current.fields.labels) && (!Array.isArray(live.fields.labels) || !sameItems(live.fields.labels, current.fields.labels)))) {
+      throw Object.assign(new Error(changedMessage), { conflict: latest });
+    }
+    if (guard) await guard();
+  }
+  // Use the same confirmation for a normal sidebar edit and for a
+  // recovery read after a lost receipt. Dates alone cannot confirm a CI
+  // edit. The caller must also preserve previously unmapped values.
+  const confirm = (parsed) => {
+    if (!parsed || parsed.problem || parsed.start !== row.start || parsed.end !== row.end ||
+        !sameItems(parsed.cis, assetField(source) || (datesOnly && !demo) ? before.cis : row.cis) ||
+        (!demo && before.unknown.some((v) => !parsed.unknown.includes(v)))) return;
+    return rowFrom(row.id, parsed, row);
+  };
+  const pending = (e) => Object.assign(e, { ambiguous: true, writePending: true, confirm });
   try { await jira.updateFields(row.id, fields, deadline, demo); }
   catch (e) {
-    if (jira.uncertainWrite(e)) throw Object.assign(e, { ambiguous: true, writePending: true });
+    if (jira.uncertainWrite(e)) throw pending(e);
     const field = chosen.find((d) => e.body?.errors?.[d.id]);
     if (field) {
       const message = String(e.body.errors[field.id]);
@@ -299,20 +454,18 @@ export async function writeIssue(source, row, topology, {
   }
   // A refused field, an ambiguous transport result, or a read-back that
   // differs from the requested values must never yield a success receipt.
-  const fresh = await jira.issueFields(row.id, ids, confirmBy, demo)
-    .catch((e) => { throw Object.assign(e, { ambiguous: true, writePending: true }); });
-  const parsed = parseIssue(fresh, source, matcher, {});
+  const fresh = await jira.issueFields(row.id, ids, confirmBy, demo, assetField(source))
+    .catch((e) => { throw pending(e); });
+  const parsed = parse(fresh);
   // Only the dates belong to Apply. A simultaneous item change cannot
   // undo their confirmation, but the next move needs a new analysis.
   if (datesOnly && !demo && parsed.start === row.start && parsed.end === row.end) {
-    const changed = !!parsed.problem || parsed.pinned || !sameItems(parsed.cis, before.cis) || !sameItems(parsed.unknown, before.unknown);
+    const changed = !!parsed.problem || parsed.pinned || parsed.rolling !== before.rolling || !sameItems(parsed.cis, before.cis) || !sameItems(parsed.unknown, before.unknown);
     return { row: rowFrom(row.id, parsed, row), written: true, changed, parsed };
   }
-  if (parsed.problem || parsed.start !== row.start || parsed.end !== row.end ||
-      (restoreLabel && !fresh.fields.labels?.includes('last-path-demo')) ||
-      !sameItems(parsed.cis, datesOnly && !demo ? before.cis : row.cis) ||
-      (!demo && before.unknown.some((v) => !parsed.unknown.includes(v)))) {
+  const confirmed = confirm(parsed);
+  if (!confirmed || (restoreLabel && !fresh.fields.labels?.includes('last-path-demo'))) {
     throw Object.assign(new Error('Jira did not confirm the requested field values. Re-check the work item.'), { conflict: parsed });
   }
-  return { row: rowFrom(row.id, parsed, row), written: true };
+  return { row: confirmed, written: true };
 }

@@ -95,7 +95,8 @@ site('N2, R4, N6 · unverified keys and numeric ids stay hidden in searches and 
   await enable();
   jira.searchError = `Invalid work item '${b.key}' (${b.id}).`;
   const safe = "Invalid work item '[restricted]' ([restricted]).";
-  for (const response of [await svc.sourcePreview(config), await svc.sourceSave(config), await svc.syncNow()]) {
+  const sourceVersion = (await svc.sourceOptions()).sourceVersion;
+  for (const response of [await svc.sourcePreview(config), await svc.sourceSave({ ...config, sourceVersion }), await svc.syncNow()]) {
     assert.equal(response.error, safe);
     assert.ok(!JSON.stringify(response).includes(b.key));
   }
@@ -109,7 +110,7 @@ site('R5 · conversions count visible work only, without inventing search matche
   hidden.security = true;
   hidden.securityUsers = [];
   await enable();
-  const { sync } = await svc.sourceSave({ mode: 'manual' });
+  const { sync } = await svc.sourceSave({ mode: 'manual', sourceVersion: (await svc.sourceOptions()).sourceVersion });
   assert.deepEqual([sync.updated, sync.matched], [1, 0]);
   assert.equal(stored(a).origin, 'manual');
   assert.equal(stored(hidden).origin, 'manual');

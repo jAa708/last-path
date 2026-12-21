@@ -1,14 +1,19 @@
 // Reconcile the administrator's JQL with KVS by stable issue id. A search
 // page is never negative evidence. Only a completed traversal can retire
 // missing issues. Page tokens and the bounded membership set stay private.
+import { randomUUID } from 'node:crypto';
 import * as store from './store.js';
 import * as jira from './jira.js';
 import { literals } from './jql.js';
-import { ciMatcher, discover, fieldIds, fieldNames, mapping, parseIssue, rowFrom, matchesRow } from './fields.js';
+import { ambiguousAssets, assetField, checkAssets, ciMatcher, discover, fieldIds, fieldNames, mapping, parseIssue,
+  rowFrom, matchesRow, prefixWarning, sameItems } from './fields.js';
 
 const STALE_MS = 120000;
 const MAX = store.MAX_CHANGES;
 const AUTO_BATCH = 100;
+// Preserve the previous 50 full pages of work for explicit saves and
+// complete reads even when Jira chooses a smaller page size.
+const SEARCH_LIMIT = 50 * 100;
 const blank = () => ({
   at: Date.now(), matched: 0, tracked: 0, added: 0, updated: 0, removed: 0,
   skipped: { noDates: 0, badDates: 0, declined: 0, overCap: 0 },
@@ -26,6 +31,16 @@ function stale(s, scheduled = false) {
   return eligible(s) && ((scheduled && !s.demoSource) || s.sourceCursor || at == null || Date.now() - at > STALE_MS);
 }
 const counted = (rows) => rows.filter(jiraRow).length;
+// Change the token only on an explicit mapping replacement. An hourly
+// sync should not invalidate an editor. An opaque token also avoids
+// sending a fingerprint of hidden JQL operands to another administrator.
+const versionOf = (settings) => settings.sourceVersion ?? 'initial';
+const staleForm = 'The change source changed. Reload Last Path setup before saving.';
+function checkSourceVersion(settings, version) {
+  // Older callers can still connect a site which has never been set up.
+  if (version === undefined && settings.source.mode === 'manual' && !settings.sourceVersion) return;
+  if (version !== versionOf(settings)) throw new Error(staleForm);
+}
 
 // The private report associates each outcome with a stable id. Re-check
 // Browse on every read, including a different administrator opening Setup.
@@ -43,6 +58,7 @@ function counts(report, visible, rows, admin) {
   delete out.evidence;
   const tracked = new Set(rows.filter((c) => jiraRow(c) && visible[c.id]).map((c) => c.id));
   const { at, partial, lastSuccessAt, continuing } = report;
+  if (report.pinWarning) out.pinWarning = jira.pinWarning;
   Object.assign(out, { at, lastSuccessAt, partial, continuing, tracked: tracked.size,
     errors: (report.errors || []).map((error) => error === storageError ? storageError :
       admin ? searchError : 'Jira sync could not finish. Contact a Jira administrator.'),
@@ -62,26 +78,29 @@ function counts(report, visible, rows, admin) {
     if (problem) out.skipped[problem] = (out.skipped[problem] || 0) + 1;
     if (code.includes('a')) out.added++;
     if (code.includes('x')) out.unknownCount++;
-    if (code.includes('o')) out.skipped.overCap++;
+    if (code.includes('o') && !continuing) out.skipped.overCap++;
   }
   return out;
+}
+
+function unavailable(report, admin) {
+  // A failed permission lookup can hide the entire receipt, but cannot
+  // undo a successful commit or turn it into a failed Jira search.
+  return { ...counts(report, {}, [], admin), countsUnavailable: true, partial: true };
 }
 
 export async function safeReport(report, rows, admin = true, known = {}) {
   if (!report) return null;
   const ids = new Set([...Object.keys(report.evidence || {}), ...rows.filter(jiraRow).map((c) => c.id)]);
   try {
-    const visible = await jira.visibleIssues([...ids].filter((id) => !known[id]), { idsOnly: true });
+    const visible = await jira.visibleIssues([...ids].filter((id) => !known[id]), { idsOnly: true, deadline: Date.now() + 3500 });
     const map = { ...known, ...visible };
     const result = counts(report, map, rows, admin);
     if (admin && report.jqlError && result.errors.length) {
       result.errors = [await redactReferences(report.jqlError, map, true)];
     }
     return result;
-  } catch {
-    return { ...counts(report, {}, [], admin), countsUnavailable: true, partial: true,
-      errors: ['Jira could not check which work items you can see. Try again.'] };
-  }
+  } catch { return unavailable(report, admin); }
 }
 
 // Issue keys in the predicate can refer to parents, undated work or
@@ -128,7 +147,7 @@ async function redactReferences(text = '', map = {}, message = false) {
 
 export async function boardSource(s, vis, admin, rows = []) {
   return { mode: s.mode, jql: admin ? await redactReferences(s.jql, vis.map) : '', fields: fieldNames(s),
-    lastSync: await safeReport(s.lastSync, rows, admin, vis.map) };
+    prefixWarning: prefixWarning(s), lastSync: await safeReport(s.lastSync, rows, admin, vis.map) };
 }
 
 export async function options() {
@@ -141,8 +160,10 @@ export async function options() {
     const visible = await jira.visibleIssues(rows.map((c) => c.id), { idsOnly: true }).catch(() => ({}));
     current.lastSync = await safeReport(current.lastSync, rows, true, visible);
     current.jql = await redactReferences(current.jql, visible);
+    if (current.pinJql) current.pinJql = await redactReferences(current.pinJql, visible);
   }
-  return { ...discover(fields, types), current, projects: projects.map(({ key, name }) => ({ key, name })) };
+  return { ...discover(fields, types), current, sourceVersion: versionOf(settings), prefixWarning: prefixWarning(current),
+    projects: projects.map(({ key, name }) => ({ key, name })) };
 }
 
 function noteUnknown(report, id, parsed) {
@@ -155,10 +176,116 @@ function noteUnknown(report, id, parsed) {
   if (Buffer.byteLength(JSON.stringify([...report.unknownCis, entry])) <= 48000) report.unknownCis.push(entry);
 }
 
-async function scan(state, source, { preview = false, automatic = false, cursor, deadline }) {
+// Revoke numeric guesses on *both* sides of an ambiguity in the same
+// publication. Do not mark a row seen in JQL just because a peer on
+// another page invalidated its guess.
+function reconcileAssets(snapshot, writes, report, topology, sample) {
+  const ambiguous = ambiguousAssets(snapshot);
+  if (!ambiguous.size) return writes;
+  const updated = new Map(writes.map((c) => [c.id, c]));
+  for (const row of snapshot) {
+    const next = checkAssets(row, ambiguous, topology);
+    if (next === row) continue;
+    updated.set(row.id, next);
+    const flags = report?.evidence?.[row.id];
+    if (flags?.includes('m') && !flags.includes('x')) {
+      report.evidence[row.id] += 'x';
+      noteUnknown(report, row.id, { key: row.key, unknown: next.cis.filter((v) => !row.cis.includes(v)) });
+    }
+  }
+  if (sample) for (const [id, item] of sample) sample.set(id, checkAssets(item, ambiguous, topology));
+  return [...updated.values()];
+}
+
+// Mapping a Jira name to a CI loses the original spelling. Re-read the
+// mapped field directly before previewing or publishing a different map.
+// No search membership, dates, overrides, pins or manual rows change here.
+// The caller checks revision and syncGeneration under the writer before
+// publishing these rows together with the topology in one transaction.
+export async function prepareMapRefresh(topology, deadline = Date.now() + 10000) {
+  const { changes, settings, revision } = await store.readState();
+  const { syncGeneration, source } = settings;
+  const rows = [];
+  const team = new Set(settings.teamIds);
+  const jiraRows = changes.filter(jiraRow);
+  const matcher = ciMatcher(topology);
+  const report = source.lastSync;
+  if (report) {
+    report.unknownCis = [];
+    report.unknownCount = 0;
+  }
+  async function rebind(tracked, mapping, current) {
+    const field = mapping.ciField.id;
+    for (let offset = 0; offset < tracked.length; offset += 100) {
+      const chunk = tracked.slice(offset, offset + 100);
+      const byId = new Map(chunk.map((row) => [row.id, row]));
+      const issues = await jira.trackedIssues([...byId.keys()], [field], deadline, assetField(mapping));
+      for (const issue of issues) {
+        if (issue.fields[field] === undefined) throw new Error('Missing Jira field');
+        const row = byId.get(String(issue.id));
+        const assetRefs = [];
+        const parsed = matcher.parse(issue.fields[field], mapping, undefined, assetRefs);
+        const items = [...parsed.cis, ...parsed.unknown];
+        if (!items.length) items.push('(no configuration items)');
+        if (!sameItems(row.cis, items) || JSON.stringify(row.assetRefs || []) !== JSON.stringify(assetRefs)) {
+          row.cis = items;
+          if (assetRefs.length) row.assetRefs = assetRefs;
+          else delete row.assetRefs;
+          rows.push(row);
+        }
+        if (!current || !report) continue;
+        if (report.evidence?.[row.id]) {
+          report.evidence[row.id] = report.evidence[row.id].replace(/x/g, '') + (parsed.unknown.length ? 'x' : '');
+        }
+        noteUnknown(report, row.id, { key: issue.key, unknown: parsed.unknown });
+      }
+    }
+  }
+  try {
+    // A live demo and the preserved installation can use different
+    // mappings. Never interpret one side with the other's Jira field.
+    const live = jiraRows.filter((row) => !team.has(row.id));
+    const saved = jiraRows.filter((row) => team.has(row.id));
+    if (live.length) await rebind(live, source, true);
+    if (saved.length) await rebind(saved, (await store.teamSetup()).settings.source, false);
+  } catch {
+    throw new Error('Jira could not confirm the items for this map. Sync the changes and preview again.');
+  }
+  const writes = reconcileAssets(jiraRows, rows, report, topology);
+  const byId = new Map(writes.map((c) => [c.id, c]));
+  return { changes: changes.map((c) => byId.get(c.id) || c), rows: writes, settings, revision, syncGeneration };
+}
+
+async function scan(state, source, { preview = false, replacing = false, automatic = false, cursor, deadline }) {
+  // Validate the complete optional JQL (including its sort) even when
+  // the main search is empty. Never return the pin search's own results.
+  if (source.pinJql && (preview || replacing)) {
+    try { await jira.searchIssues(source.pinJql, ['summary'], undefined, deadline); }
+    catch (e) {
+      if ([400, 422].includes(e.status) && (e.body?.errorMessages?.length || e.body?.errors)) {
+        e.jqlError = 'Keep-in-place search · ' + e.message;
+      }
+      throw e;
+    }
+  }
   const prior = new Map(state.changes.map((c) => [c.id, c]));
   const matcher = ciMatcher(state.topology);
   const report = cursor ? { ...structuredClone(source.lastSync), at: Date.now(), errors: [], partial: false } : blank();
+  delete report.timedOut;
+  const query = jira.sourceJql(source);
+  // A pin lookup is optional on reads. Commit the successful main page
+  // and its token even when the secondary lookup runs out of time.
+  // Do not keep retrying a broken rule for every page of this invocation.
+  let pinFailed = false;
+  async function pinsFor(ids) {
+    if (pinFailed) return;
+    try { return await jira.pinMatches(source.pinJql, ids, deadline); }
+    catch (error) {
+      if (preview || replacing) throw error;
+      report.pinWarning = jira.pinWarning;
+      pinFailed = true;
+    }
+  }
   const sample = new Map();
   const demoIds = state.settings.demoSource ? new Set(state.settings.demoIds) : null;
   const evidence = report.evidence;
@@ -170,6 +297,7 @@ async function scan(state, source, { preview = false, automatic = false, cursor,
   const tokens = new Set();
   let token = cursor?.token;
   let pageCount = 0;
+  let received = 0;
   let dirty = 0;
   let valid = cursor?.valid || 0;
   // Ignore duplicate hits, including when Jira changes the sort order during
@@ -177,25 +305,28 @@ async function scan(state, source, { preview = false, automatic = false, cursor,
   const visited = new Set(active);
   while (!cursor?.draining) {
     let page;
-    try { page = await jira.searchIssues(source.jql, fieldIds(source), token, deadline); }
+    try { page = await jira.searchIssues(query, fieldIds(source), token, deadline, { asset: assetField(source) }); }
     catch (e) {
       // Only a structured rejection of the search itself is suitable for
       // the administrator. Never echo transport bodies or bulk-fetch errors.
       if ([400, 422].includes(e.status) && (e.body?.errorMessages?.length || e.body?.errors)) e.jqlError = e.message;
       // A slow *next* page should not discard all progress and keep every
       // subsequent board load stuck at page one. Retry its token next time.
-      if ((!automatic && !preview) || !pageCount || !(e.ambiguous || e.deferred)) throw e;
+      if ((!automatic && !preview) || (!pageCount && !cursor) || !(e.ambiguous || e.deferred)) throw e;
+      report.timedOut = true;
       break;
     }
     if (page.token && (tokens.has(page.token) || page.token === token || typeof page.token !== 'string' || page.token.length > 16000)) {
       throw new Error('Jira returned an invalid or repeated page token. Try syncing again.');
     }
     tokens.add(page.token);
+    const pins = await pinsFor(page.issues.map((item) => String(item.id)));
     for (const issue of page.issues) {
       const id = String(issue.id);
       if ((demoIds && !demoIds.has(id)) || visited.has(id)) continue;
       visited.add(id);
-      const parsed = parseIssue(issue, source, matcher, state.settings);
+      const parsed = parseIssue(issue, source, matcher, state.settings, prior.get(id));
+      parsed.searchPinned = pins?.has(id) ?? !!prior.get(id)?.searchPinned;
       report.matched++;
       if (preview) sample.set(id, parsed);
       mark(id, 'm');
@@ -217,7 +348,8 @@ async function scan(state, source, { preview = false, automatic = false, cursor,
     }
     token = page.token;
     pageCount++;
-    if (!token || pageCount >= (automatic ? 12 : 50) || Date.now() + 400 >= deadline ||
+    received += page.issues.length;
+    if (!token || pageCount >= (automatic ? 12 : preview ? 50 : SEARCH_LIMIT) || received >= SEARCH_LIMIT || Date.now() + 400 >= deadline ||
         (automatic && dirty >= AUTO_BATCH)) break;
   }
 
@@ -225,19 +357,29 @@ async function scan(state, source, { preview = false, automatic = false, cursor,
   const drop = automatic ? absent.slice(0, AUTO_BATCH) : absent;
   const draining = drop.length < absent.length;
   let room = MAX - prior.size + drop.length;
-  const changes = [];
+  let changes = [];
   for (const row of rows.values()) {
     const old = prior.get(row.id);
     if (!old && room <= 0) { mark(row.id, 'o'); continue; }
     if (!old) room--;
     active.add(row.id);
     if (JSON.stringify(old) === JSON.stringify(row)) continue;
-    mark(row.id, old ? 'u' : 'a');
-    if (old) report.updated++;
-    else report.added++;
     changes.push(row);
   }
   for (const id of drop) mark(id, 'r');
+  if (assetField(source)) {
+    const snapshot = new Map(prior);
+    for (const row of changes) snapshot.set(row.id, row);
+    for (const id of drop) snapshot.delete(id);
+    changes = reconcileAssets([...snapshot.values()].filter(jiraRow), changes, report, state.topology, sample)
+      .filter((row) => JSON.stringify(prior.get(row.id)) !== JSON.stringify(row));
+  }
+  for (const row of changes) {
+    const old = prior.has(row.id);
+    mark(row.id, old ? 'u' : 'a');
+    if (old) report.updated++;
+    else report.added++;
+  }
   if (!preview) {
     const added = changes.filter((c) => !prior.has(c.id));
     for (let n = 0; n < added.length; n += 25) {
@@ -249,8 +391,26 @@ async function scan(state, source, { preview = false, automatic = false, cursor,
   }
   report.removed += drop.length;
   report.tracked = counted(state.changes) - drop.length + changes.filter((c) => prior.get(c.id)?.origin !== 'jira').length;
+  // A manually scheduled change can match the site's keep-in-place rule
+  // without belonging to the Jira source. Refresh those pins once at the
+  // end of the traversal, without affecting the source membership counts.
+  if (!preview && !token && !draining && !demoIds) {
+    const manual = state.changes.filter((c) => !jiraRow(c) && !rows.has(c.id) && (source.pinJql || c.searchPinned));
+    const pins = await pinsFor(manual.map((c) => c.id));
+    if (pins) for (const row of manual) {
+      const searchPinned = pins.has(row.id);
+      if (searchPinned === !!row.searchPinned) continue;
+      const labelPinned = row.labelPinned ?? (!row.searchPinned && !!row.pinned);
+      changes.push({ ...row, labelPinned, searchPinned, pinned: labelPinned || searchPinned });
+    }
+  }
   report.skipped.overCap = Math.max(0, valid - active.size);
-  report.continuing = !!token || draining;
+  // At capacity, an early page cannot evict unseen rows. The final
+  // retirement batch may free room for just those earlier matches.
+  // Restart at page one immediately on the next pass (no stale wait,
+  // no terminal cursor, and no retained copies of oversized Jira rows).
+  const refill = room > 0 && report.skipped.overCap > 0;
+  report.continuing = !!token || draining || refill;
   report.partial = report.continuing || report.skipped.overCap > 0;
   if (!preview && Buffer.byteLength(JSON.stringify(evidence || {})) > 95000) report.evidence = null;
   return { changes, drop, report, sample, cursor: token || draining ? { token, draining, active: [...active], valid } : null };
@@ -259,14 +419,14 @@ async function scan(state, source, { preview = false, automatic = false, cursor,
 export async function preview(payload) {
   const result = { ok: false, count: 0, overCap: false, sample: [], skipped: blank().skipped };
   try {
-    const source = mapping(payload);
+    const source = mapping(payload, discover(await jira.allFields()));
     const [settings, topology, changes] = await Promise.all([store.getSettings(), store.getTopology(), store.listChanges()]);
     const state = { settings, topology, changes };
     const { report, sample, cursor } = await scan(state, source, { preview: true, deadline: Date.now() + 15000 });
-    const visible = await jira.visibleIssues([...sample.keys()], { idsOnly: true });
+    const visible = await jira.visibleIssues([...sample.keys()], { idsOnly: true, deadline: Date.now() + 3500 });
     const allowed = [...sample].filter(([id]) => visible[id]);
-    result.sample = allowed.slice(0, 10).map(([, { version, ...item }]) => ({
-      ...item, ...(item.problem ? { problem: problemText[item.problem] } : {}),
+    result.sample = allowed.slice(0, 10).map(([, { version, assetRefs, ...item }]) => ({
+      ...item, labelPinned: item.pinned, pinned: item.pinned || item.searchPinned, ...(item.problem ? { problem: problemText[item.problem] } : {}),
     }));
     result.count = allowed.length;
     result.hiddenCount = sample.size - allowed.length;
@@ -280,25 +440,27 @@ export async function preview(payload) {
 
 // Jira reads happen outside the writer. Re-evaluate once if another writer
 // committed first. An interrupted replacement never publishes its mapping.
-async function reconcile({ replacement, automatic = false, scheduled = false, full = false, deadline } = {}) {
+async function reconcile({ replacement, sourceVersion, automatic = false, scheduled = false, full = false, deadline } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const state = await store.readState();
     const { settings, changes } = state;
     if (automatic && (state.rolling || !stale(settings, scheduled))) return;
     if (replacement && settings.seeded) throw new Error('Remove the demo before changing the team search.');
+    if (replacement) checkSourceVersion(settings, sourceVersion);
     const source = replacement ?? settings.source;
     const next = { ...settings, source, syncGeneration: (settings.syncGeneration || 0) + 1 };
     delete next.sourceCursor;
     let diff;
     if (source.mode === 'manual') {
       if (!replacement) return blank();
-      const converted = changes.filter(jiraRow).map(({ jiraVersion, ...row }) => ({ ...row, origin: 'manual' }));
+      const converted = changes.filter((c) => jiraRow(c) || c.searchPinned != null).map(({ jiraVersion, assetRefs, searchPinned, labelPinned, ...row }) =>
+        ({ ...row, pinned: searchPinned ? !!labelPinned : row.pinned, origin: 'manual' }));
       const evidence = Object.fromEntries(converted.map((c) => [c.id, 'u']));
       diff = { report: { ...blank(), evidence, updated: converted.length }, changes: converted, drop: [] };
     } else {
       try {
         const cursor = !replacement && !full && !source.lastSync?.errors?.length && settings.sourceCursor?.revision === state.revision ? settings.sourceCursor : null;
-        diff = await scan(state, source, { automatic, cursor, deadline: deadline || Date.now() + (automatic ? 1600 : 15000) });
+        diff = await scan(state, source, { automatic, cursor, replacing: !!replacement, deadline: deadline || Date.now() + (automatic ? 1600 : 15000) });
       } catch (e) {
         diff = { report: { ...blank(), errors: [searchError], partial: true,
           ...(e.jqlError ? { jqlError: e.jqlError } : {}), ...(e.deferred || e.ambiguous ? { timedOut: true } : {}) }, changes: [], drop: [] };
@@ -314,12 +476,14 @@ async function reconcile({ replacement, automatic = false, scheduled = false, fu
     if (source.mode === 'jira') next.source = { ...source, lastSync: report };
     const committed = await store.withWriter(async () => {
       const live = await store.getSettings();
+      if (replacement) checkSourceVersion(live, sourceVersion);
       // An unchanged search can advance the receipt or cursor without
       // changing any row. Do not retry an older scan over that newer result.
       if (live.syncGeneration !== settings.syncGeneration) return 'superseded';
       if (state.revision !== await store.getRevision()) return false;
       if (live.pendingDemo || live.removal || live.resetting) return false;
       if (replacement) {
+        next.sourceVersion = randomUUID();
         delete next.demoSource;
         delete next.demoWrittenAt;
       }
@@ -366,8 +530,10 @@ export async function runSync(payload) {
       else if (payload.mode === 'jira') replacement = mapping(payload, discover(await jira.allFields()));
       else throw new Error('Choose manual or Jira as the change source.');
     }
-    const report = await reconcile({ replacement });
-    const sync = await safeReport(report, await store.listChanges());
+    const report = await reconcile({ replacement, sourceVersion: payload?.sourceVersion });
+    let sync;
+    try { sync = await safeReport(report, await store.listChanges()); }
+    catch { sync = unavailable(report, true); }
     if (report.errors.length && !report.jqlError) sync.errors = report.errors;
     return { ok: !sync.errors.length, sync, ...(sync.errors.length ? { error: sync.errors[0] } : {}) };
   } catch (e) {
@@ -376,8 +542,21 @@ export async function runSync(payload) {
   }
 }
 
-export async function refreshIfDue({ scheduled = false } = {}) {
-  if (stale(await store.getSettings(), scheduled)) return reconcile({ automatic: true, scheduled });
+export async function refreshIfDue({ scheduled = false, deadline } = {}) {
+  if (!stale(await store.getSettings(), scheduled)) return;
+  if (!scheduled) return reconcile({ automatic: true });
+  // No interactive viewer will immediately load the next page. Advance
+  // the cursor in bounded commits while the hourly invocation has time,
+  // leaving its remaining budget for publishing verdicts. Never begin
+  // another scan after completion or after another writer wins a race.
+  const until = deadline ?? Date.now() + 13000;
+  const passes = 2 * Math.ceil(MAX / AUTO_BATCH) + 2;
+  let report;
+  for (let n = 0; n < passes && Date.now() + 800 < until; n++) {
+    report = await reconcile({ automatic: true, scheduled, deadline: until });
+    if (!report?.continuing || report.errors.length || report.timedOut) break;
+  }
+  return report;
 }
 
 // The pre-Apply report predates a PUT whose outcome is still unknown.
@@ -397,7 +576,52 @@ export async function refreshForPlan(deadline) {
   if ((await store.getSettings()).source.mode !== 'jira') return;
   const report = await reconcile({ full: true, deadline });
   if (report.timedOut || Date.now() + 400 >= deadline) return { timedOut: true };
+  if (report.pinWarning) throw new Error(jira.pinFailure);
   if (report.partial || report.errors.length) throw new Error('Jira could not confirm the whole schedule. Check the search and plan again.');
+}
+
+// An issue indexed outside a destination may already have moved into
+// it. Read every tracked Jira row directly and check both sets of dates,
+// including rollback on both sides. The app can consider hidden neighbours
+// without ever returning their identity or fields to the proposer.
+export async function confirmDestinations(state, moves, deadline) {
+  const { source, bufferMin, seeded } = state.settings;
+  if (source.mode !== 'jira' || !moves.length) return;
+  const byId = new Map(state.changes.map((c) => [c.id, c]));
+  const tracked = state.changes.filter((c) => jiraRow(c) && (!seeded || c.demo));
+  const selected = new Set(moves.map((m) => m.id));
+  const end = (slot, row) => slot.end + (row?.bufferMin ?? bufferMin) * 60000;
+  const destinations = moves.map(({ id, to }) => [to.start, end(to, byId.get(id))]);
+  const touches = (slot, row) => destinations.some(([a, b]) => slot.start < b && end(slot, row) > a);
+  const matcher = ciMatcher(state.topology);
+  const changed = 'The schedule changed in Jira since this plan; plan again.';
+  const ambiguous = ambiguousAssets(tracked);
+  // Keep the preflight within Apply's shared deadline. Limit concurrency
+  // and avoid loading every issue payload into memory at once.
+  for (let offset = 0; offset < tracked.length; offset += 300) {
+    if (Date.now() + 250 >= deadline) return { timedOut: true };
+    const batches = [];
+    for (let i = offset; i < Math.min(offset + 300, tracked.length); i += 100) {
+      const ids = tracked.slice(i, i + 100).map((c) => c.id);
+      batches.push(jira.trackedIssues(ids, fieldIds(source), deadline, assetField(source)));
+    }
+    const results = await Promise.allSettled(batches);
+    const failure = results.find((r) => r.status === 'rejected');
+    if (failure) {
+      const e = failure.reason;
+      if (e.deferred || e.ambiguous || Date.now() + 250 >= deadline) return { timedOut: true };
+      throw new Error('Jira could not confirm all tracked changes. Plan again.');
+    }
+    for (const issue of results.flatMap((r) => r.value)) {
+      const row = byId.get(String(issue.id));
+      const parsed = checkAssets(parseIssue(issue, source, matcher, state.settings), ambiguous, state.topology);
+      if (JSON.stringify(parsed.assetRefs) !== JSON.stringify(row.assetRefs)) throw new Error(changed);
+      if (parsed.start == null || parsed.end == null || parsed.end <= parsed.start) throw new Error(changed);
+      if (!selected.has(row.id) && !touches(row, row) && !touches(parsed, row)) continue;
+      if (parsed.problem || parsed.start !== row.start || parsed.end !== row.end ||
+          parsed.rolling !== !!row.rolling || !sameItems(rowFrom(row.id, parsed).cis, row.cis)) throw new Error(changed);
+    }
+  }
 }
 
 // Restrict the lookup to the issue opened by the viewer. Strip only an
@@ -406,26 +630,36 @@ export async function lookup(id, state, deadline) {
   const s = state.settings.source;
   if (!eligible(state.settings) || !/^\d+$/.test(id)) return;
   if (state.settings.demoSource && !state.settings.demoIds.includes(id)) return;
-  const order = /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\border\s+by\b/gi;
-  let predicate = s.jql;
-  for (const match of s.jql.matchAll(order)) {
-    if (/^order/i.test(match[0])) { predicate = s.jql.slice(0, match.index).trim(); break; }
-  }
-  const page = await jira.searchIssues(`id = ${id} AND (${predicate})`, fieldIds(s), undefined, deadline)
+  const predicate = jira.predicateOf(jira.sourceJql(s));
+  const page = await jira.searchIssues(`id = ${id} AND (${predicate})`, fieldIds(s), undefined, deadline, { asset: assetField(s) })
     .catch(() => { throw new Error('Jira could not check the change search. Try again or contact an administrator.'); });
   const hit = page.issues.find((i) => String(i.id) === id);
   if (!hit && page.token) throw new Error('Jira could not check this work item. Try again.');
   if (!hit) return { hint: 'not-in-jql' };
   // JQL decides membership. A direct user read avoids stale indexed dates.
-  return readCurrent(id, state, deadline);
+  const result = await readCurrent(id, state, deadline);
+  // New rows have no saved pin to show. This optional lookup belongs to
+  // discovery, never to recovery of a write whose receipt was lost.
+  if (s.pinJql && !state.changes.some((c) => c.id === id)) {
+    const until = Math.min(deadline ?? Infinity, Date.now() + 2500);
+    try { result.parsed.searchPinned = (await jira.pinMatches(s.pinJql, [id], until)).has(id); }
+    catch { result.pinWarning = jira.pinWarning; }
+  }
+  return result;
 }
 
 // A move already checked membership. When the PUT receipt is lost,
 // confirm the actual fields directly, independent of search indexing.
 export async function readCurrent(id, state, deadline) {
   const s = state.settings.source;
-  const current = await jira.issueFields(id, fieldIds(s), deadline);
-  const parsed = parseIssue(current, s, ciMatcher(state.topology), state.settings);
+  const current = await jira.issueFields(id, fieldIds(s), deadline, false, assetField(s));
+  const prior = state.changes.find((c) => c.id === id);
+  let parsed = parseIssue(current, s, ciMatcher(state.topology), state.settings, prior);
+  if (parsed.assetRefs) {
+    const peers = state.changes.filter((c) => c.id !== id && jiraRow(c));
+    parsed = checkAssets(parsed, ambiguousAssets([...peers, parsed]), state.topology);
+  }
+  parsed.searchPinned = !!s.pinJql && !!prior?.searchPinned;
   const hint = parsed.problem === 'noDates' ? 'missing-dates' : parsed.problem;
   return { parsed, hint };
 }
@@ -436,7 +670,7 @@ export async function refreshOne(id, state, hit, { reload = true } = {}) {
   const parsed = hit.parsed;
   let row;
   if (parsed && !parsed.problem) {
-    if (prior?.origin === 'jira' && matchesRow(parsed, prior) && prior.key === parsed.key && prior.summary === parsed.summary) return state;
+    if (prior?.origin === 'jira' && matchesRow(parsed, prior) && !!parsed.searchPinned === !!prior.searchPinned && prior.key === parsed.key && prior.summary === parsed.summary) return state;
     if (!prior && state.changes.length >= MAX) { hit.hint = 'overCap'; return state; }
     row = rowFrom(id, parsed, prior);
     if (!prior) {
@@ -446,7 +680,12 @@ export async function refreshOne(id, state, hit, { reload = true } = {}) {
   } else if (!parsed || prior?.origin !== 'jira') return state;
   await store.withWriter(async () => {
     await store.checkRevision(state.revision);
-    if (row) await store.putChange(row, { fromSync: true });
+    if (row?.assetRefs) {
+      const peers = state.changes.filter((c) => c.id !== id && jiraRow(c));
+      const live = await store.getSettings();
+      const writes = reconcileAssets([...peers, row], [row], live.source.lastSync, state.topology);
+      await store.publish(writes, [], live, { fromSync: true });
+    } else if (row) await store.putChange(row, { fromSync: true });
     else {
       await store.preserveBuffers([prior], [id]);
       await store.queueCleanup([id]);

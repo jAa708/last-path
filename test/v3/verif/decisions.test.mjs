@@ -87,7 +87,7 @@ site('3 · only mapped prefixed labels change and a required marker cannot be re
   await enable(source);
   assert.equal((await svc.saveChange(subject(i), payload)).committed, true);
   assert.deepEqual(i.labels, ['last-path', 'CI:other', 'ci:', 'city-dc', 'xci:b', 'urgent', 'ci:b']);
-  await enable({ ...source, jql: 'labels = ci:b' });
+  await enable({ ...source, jql: 'labels = ci:b', sourceVersion: (await svc.sourceOptions()).sourceVersion });
   const result = await svc.saveChange(subject(i), { ...payload, cis: ['a'] });
   assert.match(result.jiraError, /part of the Jira search/);
   assert.ok(i.labels.includes('ci:b'));
@@ -238,7 +238,7 @@ site('F4 · a refused second staging batch preserves the whole source, rows and 
     if (items[0].key.startsWith('stage:') && ++batches === 2) throw new Error('KVS refused a batch');
     return original(items);
   });
-  const result = await svc.sourceSave({ ...config, jql: 'labels = new' });
+  const result = await svc.sourceSave({ ...config, jql: 'labels = new', sourceVersion: (await svc.sourceOptions()).sourceVersion });
   assert.equal(result.ok, false);
   assert.deepEqual(await store.readState(), before);
   assert.ok(![...memory.keys()].some((k) => k.startsWith('stage:')));

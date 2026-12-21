@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { site as S, acceptSave } from './h.mjs';
 
 const { item, enable, site, from, payload, context, handlers, stored, start } = S;
-const call = (i) => handlers.uiHandler.saveChange({
-  context: { ...context, extension: { issue: { id: i.id, key: i.key } } }, payload,
-});
+const call = async (i) => {
+  const { tz, changeVersion } = await S.svc.issueView(S.subject(i));
+  return handlers.uiHandler.saveChange({
+    context: { ...context, extension: { issue: { id: i.id, key: i.key } } }, payload: { ...payload, tz, changeVersion },
+  });
+};
 
 const render = (view) => {
   if (view.isCabPack) return 'cab';
