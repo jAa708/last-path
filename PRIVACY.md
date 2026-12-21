@@ -10,29 +10,38 @@ installed.
 - the service dependency map: configuration item names, redundancy groups, and business services with user counts
   and cost per hour;
 - the maintenance windows and freezes;
+- settings: the schedule's time zone, and for the demo its project, its week and the ids of its work items;
 - for each tracked change: the work item id and key, its summary as of the last time it was saved in Last Path, its
   planned window and its configuration items;
 - the last verdict written to each tracked work item;
-- the ids of tracked work items Last Path could not read at its last hourly check.
-
-A change leaves Last Path's storage 14 days after it ends, and its `last-path` property is removed from the work
-item.
+- the ids of tracked work items Last Path could not read at its last check (at most once an hour, when someone opens
+  the board);
+- a cache of the "facts to verify", recomputed every hour;
+- short-lived markers that stop the same operation from running twice. One of them, which blocks a second CAB pack
+  within a minute, includes the Atlassian account ID of the person who asked for the pack.
 
 A proposed re-slot plan holds the keys, summaries and windows of the work items it would move. It also holds the
 Atlassian account ID of the person who asked for it, so that only that person can apply it. The app refuses a plan
-older than one hour; Forge storage may keep an expired plan for up to 48 hours before deleting it. Last Path stores no
-names, email addresses or other profile data. A work item summary is free text and can contain anything its author
-wrote.
+older than one hour. Forge storage deletes expired entries on its own schedule, which can take longer than the hour.
+Last Path stores no names, email addresses or other profile data. A work item summary is free text and can contain
+anything its author wrote.
+
+When someone opens the board (at most once an hour), Last Path removes from its storage the changes that ended more
+than 14 days ago, and asks Jira to remove their `last-path` property. Jira may refuse a write; Last Path does not
+retry it later.
 
 **What people see.**
 - Work item keys and summaries appear only to people who can see that work item in Jira. If Jira cannot confirm what
-  someone can see, no work item is named.
-- An outage on a service you can see may involve a work item you cannot see. That work item then appears as "a work
-  item you cannot see", with the time it runs and the configuration items it takes down, because they are needed to
-  explain the outage. Its key and summary are never shown.
-- Comments on moved work items and the CAB pack are read by everyone who can see them. They name only changes from the
-  same project that have no issue security level. Any other change appears as "a restricted change" or "a change in
-  another project".
+  someone can see, other work items are not named. The work item someone is looking at, or asks the agent about after
+  Jira showed it to them, is always named.
+- Service names, maintenance windows and configuration items are not restricted: everyone who can use the app sees the
+  service map. A finding that involves a work item you cannot see shows it as "a work item you cannot see", with the
+  time it runs and the configuration items it takes down, because they are needed to explain the finding. Its key and
+  summary are never shown.
+- Comments on moved work items and the CAB pack are read by everyone who can see them. They name a related change only
+  if it is in the same project and has no issue security level; when the project cannot be confirmed, no related
+  change is named. Any other change appears as "a restricted change", "a change in another project" or "another
+  change".
 
 **What it writes to Jira.**
 - *Load demo:* creates demo work items labelled `last-path-demo`.
@@ -51,8 +60,12 @@ wrote.
   work item keys and summaries the person can see, times and the configuration items involved.
 
 **Retention and deletion.**
-- **Remove demo** in Last Path setup clears the map, the schedule and the stored verdicts. It removes the `last-path`
-  property from tracked work items and can delete the demo work items, with your own delete permission.
+- **Reset demo to its starting state** puts back the demo map, the demo times and the demo changes, and untracks any
+  other change (removing its `last-path` property). Comments, links and CAB packs created in the meantime stay in
+  Jira.
+- **Remove demo…** clears the map, the windows, the schedule and the stored verdicts, and asks Jira to remove the
+  `last-path` property from tracked work items. You choose whether it also deletes the demo work items, with your own
+  delete permission.
 - After you uninstall, Atlassian deletes Forge-hosted app data according to its hosted storage lifecycle.
 - What Last Path wrote into Jira stays in Jira until you remove it, because it is ordinary Jira data: comments, issue
   properties, demo work items and CAB packs.

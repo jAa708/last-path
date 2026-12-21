@@ -129,7 +129,7 @@ export async function importPreview(text) {
   return { ...result, orphans };
 }
 
-export async function importApply(text, acceptIds, force) {
+export async function importApply(text, acceptIds, force, browserTz) {
   await requireAdmin();
   const result = checkSize(extras.importMap(String(text || '')));
   if (!result.ok) throw new Error(`The map has errors: ${(result.report.errors || []).slice(0, 3).join('; ')}`);
@@ -151,10 +151,12 @@ export async function importApply(text, acceptIds, force) {
   const [settings, windows] = await Promise.all([store.getSettings(), store.getWindows()]);
   await store.setTopology(topology);
   let next = { ...settings, mapSource: 'import', topologyVersion: (settings.topologyVersion || 0) + 1 };
+  // A site without the demo has no schedule time zone yet: use the importing admin's (shown on every page).
+  if (!settings.seeded && (!settings.tz || settings.tz === 'UTC') && browserTz && safeZone(browserTz) === browserTz) next = { ...next, tz: browserTz };
   // A site without the demo has no maintenance windows yet: start with two night windows next weekend, so re-slot has
   // somewhere to move changes. They roll forward each week like the demo.
   if (!windows.length) {
-    const tz = safeZone(settings.tz);
+    const tz = safeZone(next.tz);
     const sat = nextSaturday(Date.now(), tz);
     const at = (day, h) => {
       const d = new Date(Date.UTC(sat.date.y, sat.date.mo - 1, sat.date.d + day));

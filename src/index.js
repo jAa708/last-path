@@ -46,7 +46,7 @@ admin.define('mapHealth', wrap(() => feat.mapHealth()));
 admin.define('untrackMissing', wrap(() => svc.untrackMissing()));
 admin.define('sampleCsv', wrap(({ payload }) => feat.sampleCsv(payload && payload.kind)));
 admin.define('importPreview', wrap(({ payload }) => feat.importPreview(payload && payload.text)));
-admin.define('importApply', wrap(({ payload }) => feat.importApply(payload && payload.text, payload && payload.accept, payload && payload.force)));
+admin.define('importApply', wrap(({ payload }) => feat.importApply(payload && payload.text, payload && payload.accept, payload && payload.force, payload && payload.tz)));
 export const adminHandler = admin.getDefinitions();
 
 // Sidebar lozenge for jira:issueContext (dynamic properties). Never throws: no status is better than an error.

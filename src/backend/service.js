@@ -212,7 +212,8 @@ async function publicNamer(changes, projectKey) {
     const f = facts[id];
     if (!f) return 'a restricted change';
     if (f.restricted) return 'a restricted change';
-    if (projectKey && f.projectKey !== projectKey) return 'a change in another project';
+    if (!projectKey) return 'another change';
+    if (f.projectKey !== projectKey) return 'a change in another project';
     return f.key;
   };
 }

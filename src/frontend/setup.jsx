@@ -21,7 +21,8 @@ function MapImport({ onReplaced }) {
   const sample = (kind) => run(async () => { const r = await call('sampleCsv', { kind }); setText(r.text); setPreview(null); setDone(null); });
   const check = () => run(async () => { const r = await call('importPreview', { text }); setPreview(r); setAccept([]); setDone(null); });
   const replace = (force) => run(async () => {
-    const r = await call('importApply', { text, accept, force: !!force });
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const r = await call('importApply', { text, accept, force: !!force, tz });
     setDone(`Service map replaced: ${r.cis} configuration items, ${r.groups} redundancy groups, ${r.services} business services.${r.rewired ? ` ${r.rewired} service dependency(ies) now use the redundancy you confirmed.` : ''}${r.windowsAdded ? ' Added two night maintenance windows next weekend so Last Path has somewhere to re-slot changes.' : ''}${r.orphans ? ` ${r.orphans} tracked change(s) take down items that are not in the new map: Last Path cannot check those items until you fix the changes.` : ''}`);
     setPreview(null);
     onReplaced();
