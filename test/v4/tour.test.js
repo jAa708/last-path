@@ -11,28 +11,57 @@ const root = path.join(__dirname, '../..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\s+/g, ' ');
 const guide = read('README.md');
 
-test('the judge tour uses the shipped schedule, off-hours rate and exact times', () => {
+test('the judge tour uses the shipped schedule, off-hours rate and exact times', async () => {
+  const { parseWork } = await import('../../src/backend/work.js');
   const saturday = Date.parse('2027-01-02T00:00:00-05:00');
   const input = { topology: demo.topology(), changes: demo.changes(saturday).map((c) => ({ ...c, key: c.ref })),
     windows: demo.windows(saturday), bufferMin: 30, now: saturday - 86400000, timeZone: 'America/Bogota' };
   const result = analyze(input);
   const plan = proposeReslot(input);
+  const lead = guide.split('## Start with Assets')[0];
+  const counts = [result.totals.collisions, plan.after.collisions];
+  // Accept the two explicit release markers or the exact figures once published.
+  // A mixture of old text and new results must fail.
+  const headline = lead.match(/predicted joint outages from \*\*(.*?)\*\*/)?.[1];
+  if (headline !== '⟨demo⟩ → ⟨demo⟩') assert.equal(headline, counts.join(' → '));
+  assert.deepEqual(counts, [3, 0]);
+  assert.match(lead, /src\/engine\/demo.js.*test\/v4\/demo.test.mjs.*planned Reporting outage/);
+  const moved = input.changes.map((c) => ({ ...c, ...plan.moves.find((m) => m.key === c.key)?.to }));
+  const after = analyze({ ...input, changes: moved });
+  assert.equal(after.totals.collisions, plan.after.collisions);
+  assert.deepEqual(after.alone.flatMap((e) => e.services.map((s) => s.name)), ['Reporting']);
   const tour = guide.split('## Try it')[1].split('## Use it')[0];
+  assert.match(tour, /Load demo.*Payroll.*Outage check.*Plan re-slot.*Set an exact time.*SSO.*rollback.*Apply.*Reset demo.*Remove demo/);
+  assert.ok(result.collisions.some((c) => c.services.some((s) => s.name === 'Payroll')));
   const clock = (t) => new Date(t - saturday).toISOString().slice(11, 16);
   const reboots = input.changes.filter((c) => c.downtimeMin);
   const sso = result.collisions.find((event) => event.changes.includes('D03'));
-  for (const phrase of [
-    `${input.changes.length} tracked changes`, `${result.naiveCount} warnings`,
-    `${result.totals.collisions} predicted outages`, '$' + result.totals.costAtRisk.toLocaleString('en-US'),
-    `Apply ${plan.moves.length} moves`, 'Set an exact time',
-    ...plan.moves.filter((m) => m.kind === 'exact').map(({ to }) => clock(to.start) + '–' + clock(to.end)),
-    ...reboots.map((c) => `last-path-downtime-${c.downtimeMin}m`),
-    ...reboots.map((c) => clock(c.start) + '–' + clock(c.end)),
-    `${sso.services[0].minutes} minutes`, '$' + sso.costAtRisk.toLocaleString('en-US'),
-  ]) assert.ok(tour.includes(phrase), phrase);
-  for (const doc of [read('samples/README.md'), read('_PRODUCTO.md')]) {
-    assert.ok(doc.includes(clock(reboots[0].end)));
-    assert.ok(doc.replace(/[.,]/g, '').includes('$' + result.totals.costAtRisk));
+  // The shorter tour links to the executable demo; the figures live in the sample guide and the benchmark.
+  assert.equal(input.changes.length, 25);
+  assert.equal(plan.moves.length, 6);
+  const exact = plan.moves.filter((m) => m.kind === 'exact');
+  assert.deepEqual(exact.map((m) => m.key).sort(), reboots.map((c) => c.key).sort());
+  for (const c of reboots) {
+    assert.equal(parseWork([`last-path-downtime-${c.downtimeMin}m`], c.cis.length, c.start, c.end).downtimeMin, c.downtimeMin);
+  }
+  const samples = read('samples/README.md');
+  assert.ok(samples.includes(`${result.naiveCount} warnings`));
+  for (const c of reboots) assert.ok(samples.includes(clock(c.start) + '–' + clock(c.end)));
+  assert.ok(samples.includes(clock(reboots[0].end)));
+  for (const phrase of [`up to ${sso.services[0].minutes} minutes`,
+    ...[result.totals, sso].map((row) => 'up to $' + row.costAtRisk.toLocaleString('en-US'))]) {
+    assert.ok(samples.includes(phrase), phrase);
+  }
+});
+
+test('the public suite never references private project files', () => {
+  // Construct the excluded names in pieces so this check also scans itself.
+  const names = ['_PRO' + 'DUCTO', 'AGE' + 'NTS', 'CON' + 'TRATO'];
+  const excluded = new RegExp('(?:' + names.join('|') + ')\\.md|_SEGUIR' + '_AQUI', 'i');
+  const tests = path.join(root, 'test');
+  for (const file of fs.readdirSync(tests, { recursive: true })) {
+    const full = path.join(tests, file);
+    if (fs.statSync(full).isFile()) assert.doesNotMatch(fs.readFileSync(full, 'utf8'), excluded, file);
   }
 });
 
@@ -47,11 +76,41 @@ test('the CAB approval guide limits the agent to explanation and posts its reply
   assert.match(doc, /CAB Prep \(Last Path\).*author.*Added as.*Rovo usage applies/);
 });
 
-test('the evidence summary labels measured windows and simulated outcomes separately', () => {
-  const section = guide.split('## Evidence from real calendars')[1].split('## How it works')[0];
-  const [observed, simulated] = section.split(/Derived from real calendars and simulated maps/i);
-  assert.match(observed, /Observed in public calendars.*docs\/statuspage-study\/REPORT.md.*2,651.*523.*1,216.*551/);
+test('the two evidence lines compare both cohorts at the same setting and distinguish simulation from observation', () => {
+  const section = guide.split('## Evidence from real calendars')[1].split('## Limits')[0];
+  const [observed, simulated] = section.split('[simulation]');
+  assert.match(observed, /Published maintenance windows.*docs\/statuspage-study\/REPORT.md.*supply the dates/);
   assert.doesNotMatch(observed, /skippable|saved/);
-  assert.match(simulated, /13 calendars.*bench\/real-calendars\/.*18\.9.*0\.36.*95\.5%.*82 net minutes saved.*all 74.*zero/);
+  assert.match(simulated, /bench\/real-calendars\/RESULTS.md.*five minutes per review.*medians.*30 days.*10–90 % of simulated maps/);
+  assert.doesNotMatch(section, /\brange\b/i);
+  assert.equal(simulated.match(/- \*\*/g).length, 2);
+  assert.match(simulated, /Busiest 13 calendars.*0\.36.*joint outages \(0–1\.75\).*82.*net review minutes saved \(5–274\)/);
+  assert.match(simulated, /All 74 calendars.*\*\*0\*\* joint outages \(0–0\.13\).*\*\*0\*\* net review minutes saved \(−0\.5–36\.7\).*rose in 29%/);
   assert.match(simulated, /cannot establish actual dependencies, outages or time saved/);
+  const source = read('bench/real-calendars/RESULTS.md');
+  assert.match(source, /Outage cases \| 0 \(0–0\.128\) \| 0\.355 \(0–1\.749\)/);
+  assert.match(source, /Net minutes saved at 5 min \| 0 \(-0\.504–36\.665\) \| 82\.057 \(5\.19–273\.535\)/);
+  assert.ok(source.includes('rose in 4,313 (29.142%)'));
+  // Avoid double rounding near the cutoffs in the printed results.
+  const data = JSON.parse(read('bench/real-calendars/results.json'));
+  const all = data.settings[data.headline];
+  assert.equal(data.busy.j, all.j);
+  const quantiles = (values, places) => ['p10', 'p50', 'p90'].map((k) => Number(values[k].toFixed(places)));
+  assert.deepEqual(quantiles(data.busy.per30.red, 2), [0, 0.36, 1.75]);
+  assert.deepEqual(quantiles(data.busy.per30.saved5, 0), [5, 82, 274]);
+  assert.deepEqual(quantiles(all.per30.red, 2), [0, 0, 0.13]);
+  assert.deepEqual(quantiles(all.per30.saved5, 1), [-0.5, 0, 36.7]);
+  assert.equal(Math.round(100 * all.netSign.negative / all.draws), 29);
+});
+
+test('the onboarding, changelog and privacy policy describe the same update', () => {
+  assert.match(guide, /docs\/assets-starter-schema.md.*same object type.*every item.*2,000 objects.*hourly refresh.*Affected services.*Not checked/);
+  assert.match(guide, /docs\/mcp.md.*skills\/last-path-cab\/SKILL.md.*cannot edit Jira/);
+  const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
+  assert.match(changelog, /Forge production versions.*count deployments[\s\S]*?major number.*scopes\./);
+  assert.match(changelog, /^## Version 4\.1 /m);
+  assert.doesNotMatch(changelog, /^## .*\d\d:\d\d/m);
+  const privacy = read('PRIVACY.md');
+  assert.match(privacy, /local override.*Affected services.*viewer’s Jira access/);
+  assert.match(privacy, /external MCP access.*prose and JSON.*cannot apply a plan or edit Jira/);
 });

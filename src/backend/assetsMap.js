@@ -2,12 +2,76 @@
 // Keep the two phases separate: first prove the graph is complete and acyclic,
 // then expand series paths. A repeated inbound link is not a new group vote.
 import { LIMITS, assetLabel } from '../engine/extras.js';
+import { createHash } from 'node:crypto';
 
-export const MAX_OBJECTS = 200;
-export const tooMany = (key) => new Error(`Assets returned more than ${MAX_OBJECTS} objects near ${key}. Narrow the service query or untick references.`);
+export const MAX_OBJECTS = 2_000;
+export const tooMany = (key) => new Error(`Assets returned more than ${MAX_OBJECTS.toLocaleString('en-US')} objects near ${key}. Narrow the service query or untick references.`);
+export const late = () => new Error('The Assets read timed out. Narrow the service query or try again.');
 const normalized = (s) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
-export function buildMap(objects) {
+// The browser can select only a candidate and a minimum. Never accept paths,
+// members or a group name from the client. Sorting also stabilises the preview.
+export function groupChoices(rows = []) {
+  const bad = () => new Error('Assets group choices need one whole minimum per suggested group.');
+  if (!Array.isArray(rows)) throw bad();
+  if (rows.length > LIMITS.groups) throw new Error(`Assets import exceeds the Last Path limit of ${LIMITS.groups} groups. Narrow the service query.`);
+  const seen = new Set();
+  return rows.map((row) => {
+    const { id, k } = row || {};
+    if (typeof id !== 'string' || !/^lp-[0-9a-f]{32}$/.test(id) || seen.has(id) ||
+        !Number.isInteger(k) || k < 1 || k > MAX_OBJECTS) throw bad();
+    seen.add(id);
+    return { id, k };
+  }).sort((a, b) => a.id.localeCompare(b.id));
+}
+
+// Insert a virtual group *before* expanding series. A server and its disk
+// still form one vote. A different service requiring that same server, or a
+// separate direct reference to the disk, keeps its own dependency.
+function suggestGroups(nodes, keys, edges, ids, choices) {
+  const selected = new Map(choices.map(({ id, k }) => [id, k]));
+  const suggestions = [];
+  for (const service of nodes.filter((n) => n.service)) {
+    const byType = new Map();
+    const direct = edges.get(service.key);
+    for (const key of direct) {
+      const typeId = keys.get(key).typeId;
+      if (!ids.has(key) || !typeId) continue;
+      if (!byType.has(typeId)) byType.set(typeId, []);
+      byType.get(typeId).push(key);
+    }
+    const grouped = new Set();
+    const groups = [];
+    for (const [typeId, members] of byType) {
+      if (members.length < 2) continue;
+      // Object keys, unlike labels, survive a rename. Bind the decision to
+      // the service, actual object type and exact sorted set of direct keys.
+      const token = JSON.stringify([service.key, typeId, members]);
+      const id = 'lp-' + createHash('sha256').update(token).digest('hex').slice(0, 32);
+      const type = keys.get(members[0]).typeName || 'item';
+      const typeLabel = /s$/i.test(type) ? type : type + 's';
+      const serviceName = service.name || service.key;
+      const name = `${serviceName} · ${typeLabel}`;
+      const k = selected.get(id);
+      suggestions.push({ id, service: service.key, serviceName, name, typeLabel, items: members.map((key) => ids.get(key)), k: k ?? null });
+      if (k == null) continue;
+      if (k > members.length) throw new Error(`Assets group for ${service.key} needs ${k} of ${members.length} members. Check Minimum running.`);
+      if (keys.has(id)) throw new Error(`Assets object ${id} conflicts with a suggested group.`);
+      selected.delete(id);
+      const group = { key: id, name, minimum: k };
+      nodes.push(group);
+      keys.set(id, group);
+      edges.set(id, members);
+      groups.push(id);
+      for (const key of members) grouped.add(key);
+    }
+    if (groups.length) edges.set(service.key, [...direct.filter((key) => !grouped.has(key)), ...groups]);
+  }
+  if (selected.size) throw new Error('Assets group membership changed. Open Change Assets settings, select Clear group choices and preview the groups again.');
+  return suggestions;
+}
+
+export function buildMap(objects, overrides, deadline = Infinity) {
   if (!objects.length) throw new Error('Assets found no business services. Check the schema, type or AQL.');
   if (objects.length > MAX_OBJECTS) throw tooMany(objects[MAX_OBJECTS].key);
   // Stable ordering makes a preview independent of pagination and of the
@@ -47,39 +111,53 @@ export function buildMap(objects) {
   }
 
   const done = new Set();
-  const path = [];
-  function visit(key) {
-    if (done.has(key)) return;
-    if (!keys.has(key)) throw new Error(`Assets could not read ${key}, referenced by ${path.at(-1)}. Check access and references.`);
-    const index = path.indexOf(key);
-    if (index >= 0) throw new Error(`Assets reference cycle: ${[...path.slice(index), key].join(' → ')}.`);
-    path.push(key);
-    edges.get(key).forEach(visit);
-    path.pop();
-    done.add(key);
+  // Walk iteratively so a deep CMDB chain cannot overflow the call stack.
+  // Record children before their parents for expansion below.
+  for (const key of keys.keys()) {
+    if (done.has(key)) continue;
+    const path = [key];
+    const positions = [0];
+    while (path.length) {
+      const current = path.at(-1);
+      const links = edges.get(current);
+      const i = positions.length - 1;
+      if (positions[i] === links.length) {
+        done.add(current);
+        path.pop();
+        positions.pop();
+        continue;
+      }
+      const child = links[positions[i]++];
+      if (done.has(child)) continue;
+      if (!keys.has(child)) throw new Error(`Assets could not read ${child}, referenced by ${current}. Check access and references.`);
+      const index = path.indexOf(child);
+      if (index >= 0) throw new Error(`Assets reference cycle: ${[...path.slice(index), child].join(' → ')}.`);
+      path.push(child);
+      positions.push(0);
+    }
   }
-  for (const key of keys.keys()) visit(key);
+  const suggestions = suggestGroups(nodes, keys, edges, ids, groupChoices(overrides));
 
   // A CI and everything it needs form ONE member in its parent group.
   // Flatten consecutive series and stop at named groups. Never recursively
   // materialise all paths of a diamond-shaped graph.
   const paths = new Map();
-  function needs(key) {
-    if (paths.has(key)) return paths.get(key);
+  for (const key of done) {
+    if (Date.now() >= deadline) throw late();
     const node = keys.get(key);
+    if (node.minimum != null) continue;
     const all = new Set();
-    if (!node.service && node.minimum != null) all.add('grp:' + key);
-    else {
-      if (!node.service) all.add('ci:' + ids.get(key));
-      for (const dep of edges.get(key)) for (const ref of needs(dep)) all.add(ref);
+    if (!node.service) all.add('ci:' + ids.get(key));
+    for (const dep of edges.get(key)) {
+      if (keys.get(dep).minimum != null) all.add('grp:' + dep);
+      else for (const ref of paths.get(dep)) all.add(ref);
     }
     paths.set(key, [...all]);
-    return paths.get(key);
   }
   let count = 0;
   let chars = 0;
   function series(key) {
-    const all = needs(key);
+    const all = paths.get(key) || ['grp:' + key];
     count += all.length;
     for (const ref of all) chars += ref.length;
     if (count > LIMITS.resolved || chars > LIMITS.bytes) throw new Error(`Too many dependencies under Assets object ${key}. Narrow the map.`);
@@ -98,10 +176,10 @@ export function buildMap(objects) {
     } else if (minimum != null) {
       topology.groups.push({ id: key, name: name || key, k: minimum, of: edges.get(key).map(member) });
     } else {
-      topology.cis.push({ id: ids.get(key), assetKey: key, name: name || key, type: node.typeName || '', dc: '' });
+      topology.cis.push({ id: ids.get(key), assetKey: key, name: name || key, type: node.itemType || '', dc: node.location || '' });
     }
   }
-  return { topology, warnings };
+  return { topology, warnings, suggestions };
 }
 
 // IDs take priority. Only use a name when it identifies one remaining
@@ -154,14 +232,15 @@ function canonical(row, groups, unordered) {
   return JSON.stringify([name, visit(values)]);
 }
 
-function itemEdits(before, after) {
+function itemEdits(before, after, assets) {
   const edits = [];
   if (before.assetKey !== after.assetKey) {
     edits.push(!before.assetKey ? 'Assets keys added' : !after.assetKey ? 'Assets keys removed' : 'Assets keys changed');
   }
   if (label(before) !== label(after)) edits.push('Names changed');
-  if ((before.type || '') !== (after.type || '')) edits.push('Item types changed');
-  if ((before.dc || '') !== (after.dc || '')) edits.push(!after.dc ? 'Data centres removed' : 'Data centres changed');
+  const read = (field) => !assets || (assets.config?.[field] && !assets.unmapped?.[field]?.has(after.assetKey));
+  if (read('itemType') && (before.type || '') !== (after.type || '')) edits.push('Item types changed');
+  if (read('location') && (before.dc || '') !== (after.dc || '')) edits.push(!after.dc ? 'Data centres removed' : 'Data centres changed');
   return edits;
 }
 
@@ -177,7 +256,7 @@ export function mapDiff(previous, next, assets = false) {
       const old = pairs.get(row.id);
       if (!old) continue;
       if (kind === 'cis') {
-        const reasons = itemEdits(old, row);
+        const reasons = itemEdits(old, row, assets);
         if (reasons.length) changed.push(label(row));
         for (const reason of reasons) edits[reason] = (edits[reason] || 0) + 1;
       } else {

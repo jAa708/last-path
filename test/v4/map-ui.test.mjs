@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mount } from '../review-ui.cjs';
 import { config, context, enable, handlers, jira, map, site, store, svc } from '../v3/site.mjs';
 import { importMap } from '../../src/engine/extras.js';
-import { fakeAssets, selection } from './assets-fixture.mjs';
+import { attr, fakeAssets, selection } from './assets-fixture.mjs';
 
 const input = (value) => ({ target: { value } });
 const pick = (field, ...ids) => {
@@ -189,7 +189,7 @@ site('Map UI · site dropdowns through the real Assets resolvers, diff, read-onl
   const card = await open();
   card().button('Read the map from Assets').onClick();
   const picker = await mount('assetsPicker', 'AssetsPicker', card().child('AssetsPicker'), submit);
-  assert.match(picker().text, /only reads Assets.*200 services/);
+  assert.match(picker().text, /only reads Assets.*2,000 objects/);
   await pick(picker().id('lp-assets-schema'), selection.schemaId);
   assert.equal(picker().button('Preview').isDisabled, true);
   pick(picker().id('lp-assets-type'), selection.typeId);
@@ -208,7 +208,7 @@ site('Map UI · site dropdowns through the real Assets resolvers, diff, read-onl
   assert.deepEqual(await store.getTopology(), map);
   await card().button('Replace the service map').onClick();
   const setupData = app().child('MapImport');
-  assert.deepEqual(setupData.assets.config, { ...selection, aql: '' });
+  assert.deepEqual(setupData.assets.config, { ...selection, aql: '', itemType: '255', location: '256', overrides: [] });
   const snapshot = await store.getTopology();
   assert.deepEqual(setupData.topology, snapshot);
   const active = await open();
@@ -269,7 +269,7 @@ test('Map UI · AQL and type are alternatives, references default on, inherited 
   const query = 'Name = "Mail"';
   picker().id('lp-assets-aql').onChange(input('  ' + query + '  '));
   await picker().button('Preview').onClick();
-  const config = { typeId: '', schemaId: '7', aql: query, minimum: '', users: '', costPerHour: '', offHoursCostPerHour: '', excluded: ['12'] };
+  const config = { typeId: '', schemaId: '7', aql: query, minimum: '', users: '', costPerHour: '', offHoursCostPerHour: '', itemType: '', location: '', excluded: ['12'] };
   assert.deepEqual(calls, [['assetsPreview', { config }]]);
   assert.match(card().text, /Check this item/);
   const apply = () => card().button('Replace anyway');
@@ -397,7 +397,7 @@ test('Map UI · number suggestions respect object types, inherited attributes an
   assert.deepEqual(values(), ['', '', '17', '']);
   assert.doesNotMatch(picker().text, /matched number attributes/);
   await picker().button('Preview').onClick();
-  assert.deepEqual(calls, [{ schemaId: '7', typeId: '1', aql: '', minimum: '', users: '', costPerHour: '17', offHoursCostPerHour: '', excluded: [] }]);
+  assert.deepEqual(calls, [{ schemaId: '7', typeId: '1', aql: '', minimum: '', users: '', costPerHour: '17', offHoursCostPerHour: '', itemType: '', location: '', excluded: [] }]);
 });
 
 test('Map UI · saved omissions stay empty and multiple possible minimums require a choice', async () => {
@@ -416,6 +416,142 @@ test('Map UI · saved omissions stay empty and multiple possible minimums requir
   assert.equal(fresh().id('lp-assets-minimum').value.value, '2');
 });
 
+test('Map UI · item text suggestions ignore service fields, ambiguity and deliberate clears', async () => {
+  const row = (id, name, typeId = '1') => ({ id, typeId, name, typeName: 'Node' });
+  const types = [row('1', 'Nodes'), row('2', 'Services')];
+  const texts = [row('100', 'TYPE'), row('101', 'Data_Center'), row('102', 'Site', '2'), row('103', 'Location', '2')];
+  let sent;
+  const read = async (name) => name === 'assetsSchemas' ? { schemas: [row('7', 'Schema')] } : { types, texts };
+  const props = { onEdit: () => true, onPreview: (p) => { sent = p.config; } };
+  const picker = await mount('assetsPicker', 'AssetsPicker', props, read);
+  await pick(picker().id('lp-assets-schema'), '7');
+  assert.equal(picker().id('lp-assets-location').value.value, '');
+  pick(picker().id('lp-assets-type'), '2');
+  assert.equal(picker().id('lp-assets-itemType').value.value, '100');
+  assert.equal(picker().id('lp-assets-location').value.value, '101');
+  assert.match(picker().text, /matched text attributes by name/);
+  pick(picker().id('lp-assets-location'), '');
+  await picker().button('Preview').onClick();
+  assert.equal(sent.itemType, '100');
+  assert.equal(sent.location, '');
+  texts.shift();
+  const reopened = await mount('assetsPicker', 'AssetsPicker', { ...props, saved: sent }, read);
+  assert.equal(reopened().id('lp-assets-location').value.value, '');
+  assert.ok(reopened().button('Preview').isDisabled);
+  pick(reopened().id('lp-assets-itemType'), '');
+  assert.equal(reopened().button('Preview').isDisabled, false);
+  for (const label of ['Location', 'Site', 'Data centre']) {
+    const type = await mount('assetsPicker', 'AssetsPicker', props, async (name) => name === 'assetsSchemas'
+      ? read(name) : { types, texts: [row('77', label)] });
+    await pick(type().id('lp-assets-schema'), '7');
+    assert.equal(type().id('lp-assets-location').value.value, '77');
+  }
+});
+
+site('Map UI · review direct peers, refresh verdicts before replacing, then change or clear saved choices', async (t) => {
+  const state = fakeAssets(t);
+  const app = await mount('setup', 'App', {}, submit);
+  const open = () => mount('setup', 'MapImport', app().child('MapImport'), submit);
+  const card = await open();
+  card().button('Read the map from Assets').onClick();
+  const picker = await mount('assetsPicker', 'AssetsPicker', card().child('AssetsPicker'), submit);
+  await pick(picker().id('lp-assets-schema'), '7');
+  pick(picker().id('lp-assets-type'), '53');
+  await picker().button('Preview').onClick();
+  assert.match(card().text, /Suggested redundancy groups.*Without confirmation the service needs all of them.*san-b, dwh-1 · 2 Configuration items/);
+  const minimum = 'Minimum running for Reporting · Configuration items (RSM-71)';
+  assert.equal(card().label(minimum).value.label, 'Require all (no group)');
+  assert.deepEqual(card().label(minimum).options.map((o) => o.value), [0, 1, 2]);
+  const stale = card().button('Replace the service map').onClick;
+  pick(card().label(minimum), 1);
+  assert.doesNotMatch(card().text, /Replace the service map|19 redundancy groups/);
+  await stale();
+  assert.deepEqual(await store.getTopology(), map);
+  await card().button('Update preview').onClick();
+  assert.match(card().text, /20 redundancy groups/);
+  assert.equal(card().label(minimum).value.label, '1 of 2');
+  await picker().button('Preview').onClick();
+  assert.equal(card().label(minimum).value.value, 1);
+  await card().button('Replace the service map').onClick();
+  assert.equal((await store.getSettings()).assets.config.overrides[0].k, 1);
+  const active = await open();
+  await active().button('Read again').onClick();
+  assert.equal(active().label(minimum).value.value, 1);
+  pick(active().label(minimum), 2);
+  await active().button('Update preview').onClick();
+  assert.match(active().text, /Groups · 0 added · 0 removed · 1 changed/);
+  await active().button('Replace the service map').onClick();
+  assert.equal((await store.getSettings()).assets.config.overrides[0].k, 2);
+  const old = await open();
+  const refs = state.rows.find((r) => r.id === '71').attributes.find((a) => a.objectTypeAttributeId === '264');
+  refs.objectAttributeValues.pop();
+  await old().button('Read again').onClick();
+  assert.match(old().child('Failure').error, /Clear group choices/);
+  old().button('Change Assets settings').onClick();
+  const settings = await mount('assetsPicker', 'AssetsPicker', old().child('AssetsPicker'), submit);
+  settings().button('Clear group choices').onClick();
+  await settings().button('Preview').onClick();
+  assert.doesNotMatch(old().text, /Suggested redundancy groups/);
+  assert.match(old().text, /19 redundancy groups/);
+  assert.equal((await store.getSettings()).assets.config.overrides[0].k, 2);
+  await old().button('Replace the service map').onClick();
+  assert.deepEqual((await store.getSettings()).assets.config.overrides, []);
+});
+
+site('Map UI · large catalogues page references and suggestions without forgetting earlier choices', async (t) => {
+  const state = fakeAssets(t);
+  const groups = 41;
+  const service = { id: '999', objectKey: 'WEB-999', label: 'Store', objectType: state.types[2], attributes: [] };
+  state.rows = [service];
+  state.attrs[53] = [];
+  for (let i = 0; i < groups; i++) {
+    const web = { id: String(i + 100), name: 'Store web server ' + i, objectSchemaId: '7' };
+    state.types.push(web);
+    state.attrs[web.id] = [];
+    const field = String(300 + i);
+    state.attrs[53].push({ id: field, type: 1, name: 'Farm ' + i, referenceObjectType: web });
+    const peers = Array.from({ length: 4 }, (_, j) => {
+      const id = String(i * 4 + j + 1);
+      return { id, objectKey: 'WEB-' + id, label: 'web-' + id, objectType: web, attributes: [] };
+    });
+    service.attributes.push(attr(field, ...peers));
+    state.rows.push(...peers);
+  }
+  const card = await setup({}, submit);
+  card().button('Read the map from Assets').onClick();
+  const picker = await mount('assetsPicker', 'AssetsPicker', card().child('AssetsPicker'), submit);
+  await pick(picker().id('lp-assets-schema'), '7');
+  pick(picker().id('lp-assets-type'), '53');
+  assert.equal(picker().nodes.filter((n) => n.type === 'Checkbox' && n.props.label.includes(' · ')).length, 20);
+  picker().label('Business service · Farm 0').onChange();
+  picker().button('Next references').onClick();
+  picker().button('Next references').onClick();
+  picker().label('Business service · Farm 40').onChange();
+  picker().button('Previous references').onClick();
+  picker().button('Previous references').onClick();
+  assert.equal(picker().label('Business service · Farm 0').isChecked, false);
+  await picker().button('Preview').onClick();
+  assert.match(card().text, /1–8 of 39/);
+  assert.equal(card().nodes.filter((n) => n.type === 'Select').length, 8);
+  const first = card().nodes.find((n) => n.type === 'Select').props;
+  pick(first, 2);
+  card().button('Next suggestions').onClick();
+  const second = card().nodes.find((n) => n.type === 'Select').props;
+  pick(second, 3);
+  await card().button('Update preview').onClick();
+  assert.match(card().text, /9–16 of 39/);
+  assert.equal(card().id(second.id).value.value, 3);
+  card().button('Previous suggestions').onClick();
+  assert.equal(card().id(first.id).value.value, 2);
+  await card().button('Replace the service map').onClick();
+  const config = (await store.getSettings()).assets.config;
+  assert.deepEqual(config.excluded, ['300', '340']);
+  assert.equal(config.overrides.length, 2);
+  const map = await store.getTopology();
+  assert.equal(map.cis.length, 39 * 4);
+  assert.deepEqual(map.groups.map((g) => g.k).sort(), [2, 3]);
+});
+
 site('Map UI · same demo in Assets keeps verdicts and explains all item edits, a stricter group changes the count', async (t) => {
   await svc.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
   const recorded = fakeAssets(t);
@@ -429,8 +565,14 @@ site('Map UI · same demo in Assets keeps verdicts and explains all item edits, 
   assert.match(card().text, /With this map: 3 outages, 1 combination with no redundancy left, 1 planned outage — same as now/);
   assert.match(card().text, /Groups · 0 added · 0 removed · 0 changed Services · 0 added · 0 removed · 0 changed/);
   assert.match(card().text, /Assets keys added · 45 items/);
-  assert.match(card().text, /Item types changed · 45 items/);
-  assert.match(card().text, /Data centres removed · 45 items/);
+  assert.doesNotMatch(card().text, /Item types changed|Data centres removed|Data centres changed/);
+  assert.equal(picker().id('lp-assets-itemType').value.value, '255');
+  assert.equal(picker().id('lp-assets-location').value.value, '256');
+  pick(picker().id('lp-assets-itemType'), '');
+  pick(picker().id('lp-assets-location'), '');
+  await picker().button('Preview').onClick();
+  assert.match(card().text, /Item types · not read from Assets.*Data centres · not read from Assets/);
+  assert.doesNotMatch(card().text, /Item types changed|Data centres removed|Data centres changed/);
   assert.doesNotMatch(card().text, /changes every demo verdict/);
   const group = recorded.rows.find((r) => r.label === 'Domain controllers');
   group.attributes.find((a) => a.objectTypeAttributeId === '258').objectAttributeValues[0].value = '2';

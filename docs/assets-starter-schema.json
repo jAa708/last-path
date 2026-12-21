@@ -1,0 +1,247 @@
+{
+  "$schema": "https://api.atlassian.com/jsm/assets/imports/external/schema/versions/2023_10_19",
+  "schema": {
+    "objectSchema": {
+      "name": "Last Path starter",
+      "description": "Fictional Riverside Retail service map.",
+      "objectTypes": [
+        {
+          "externalId": "object-type/last-path-items",
+          "name": "Configuration item",
+          "description": "A device or application that a change can take down.",
+          "attributes": [
+            {
+              "externalId": "object-type-attribute/last-path-items-name",
+              "name": "Name",
+              "description": "Unique label within this object type.",
+              "type": "text",
+              "label": true
+            },
+            {
+              "externalId": "object-type-attribute/last-path-items-kind",
+              "name": "Kind",
+              "description": "Operational role of this item.",
+              "type": "text"
+            },
+            {
+              "externalId": "object-type-attribute/last-path-items-location",
+              "name": "Data centre",
+              "description": "Location used to check for shared dependencies.",
+              "type": "text"
+            },
+            {
+              "externalId": "object-type-attribute/last-path-items-runson",
+              "name": "Runs on",
+              "description": "Other configuration items required by this item.",
+              "type": "referenced_object",
+              "referenceObjectTypeExternalId": "object-type/last-path-items",
+              "maximumCardinality": -1
+            }
+          ]
+        },
+        {
+          "externalId": "object-type/last-path-groups",
+          "name": "Redundancy group",
+          "description": "Interchangeable members with a minimum running count.",
+          "attributes": [
+            {
+              "externalId": "object-type-attribute/last-path-groups-name",
+              "name": "Name",
+              "description": "Unique label within this object type.",
+              "type": "text",
+              "label": true
+            },
+            {
+              "externalId": "object-type-attribute/last-path-groups-minimum",
+              "name": "Minimum running",
+              "description": "Number of working members required.",
+              "type": "integer"
+            },
+            {
+              "externalId": "object-type-attribute/last-path-groups-members",
+              "name": "Members",
+              "description": "Distinct configuration items in this group.",
+              "type": "referenced_object",
+              "referenceObjectTypeExternalId": "object-type/last-path-items",
+              "maximumCardinality": -1
+            }
+          ]
+        },
+        {
+          "externalId": "object-type/last-path-services",
+          "name": "Business service",
+          "description": "A business service needs every referenced group and item.",
+          "attributes": [
+            {
+              "externalId": "object-type-attribute/last-path-services-name",
+              "name": "Name",
+              "description": "Unique label within this object type.",
+              "type": "text",
+              "label": true
+            },
+            {
+              "externalId": "object-type-attribute/last-path-services-users",
+              "name": "Users",
+              "description": "Estimated number of people who rely on the service.",
+              "type": "integer"
+            },
+            {
+              "externalId": "object-type-attribute/last-path-services-cost",
+              "name": "Cost per hour",
+              "description": "Estimated cost of an hour of downtime in business hours.",
+              "type": "integer"
+            },
+            {
+              "externalId": "object-type-attribute/last-path-services-offhourscost",
+              "name": "Off-hours cost per hour",
+              "description": "Estimated cost of an hour of downtime outside business hours.",
+              "type": "integer"
+            },
+            {
+              "externalId": "object-type-attribute/last-path-services-groups",
+              "name": "Depends on groups",
+              "description": "Groups required by this service.",
+              "type": "referenced_object",
+              "referenceObjectTypeExternalId": "object-type/last-path-groups",
+              "maximumCardinality": -1
+            },
+            {
+              "externalId": "object-type-attribute/last-path-services-items",
+              "name": "Depends on items",
+              "description": "Individually required configuration items.",
+              "type": "referenced_object",
+              "referenceObjectTypeExternalId": "object-type/last-path-items",
+              "maximumCardinality": -1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "mapping": {
+    "objectTypeMappings": [
+      {
+        "objectTypeExternalId": "object-type/last-path-items",
+        "objectTypeName": "Configuration item",
+        "selector": "items",
+        "description": "Resources affected directly by changes.",
+        "attributesMapping": [
+          {
+            "attributeExternalId": "object-type-attribute/last-path-items-name",
+            "attributeName": "Name",
+            "attributeLocators": [
+              "name"
+            ],
+            "externalIdPart": true
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-items-kind",
+            "attributeName": "Kind",
+            "attributeLocators": [
+              "kind"
+            ]
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-items-location",
+            "attributeName": "Data centre",
+            "attributeLocators": [
+              "location"
+            ]
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-items-runson",
+            "attributeName": "Runs on",
+            "attributeLocators": [
+              "runsOn"
+            ],
+            "objectMappingIQL": "Name IN (${runsOn${0}})"
+          }
+        ]
+      },
+      {
+        "objectTypeExternalId": "object-type/last-path-groups",
+        "objectTypeName": "Redundancy group",
+        "selector": "groups",
+        "description": "How many members of each group must remain available.",
+        "attributesMapping": [
+          {
+            "attributeExternalId": "object-type-attribute/last-path-groups-name",
+            "attributeName": "Name",
+            "attributeLocators": [
+              "name"
+            ],
+            "externalIdPart": true
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-groups-minimum",
+            "attributeName": "Minimum running",
+            "attributeLocators": [
+              "minimum"
+            ]
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-groups-members",
+            "attributeName": "Members",
+            "attributeLocators": [
+              "members"
+            ],
+            "objectMappingIQL": "Name IN (${members${0}})"
+          }
+        ]
+      },
+      {
+        "objectTypeExternalId": "object-type/last-path-services",
+        "objectTypeName": "Business service",
+        "selector": "services",
+        "description": "Service dependencies and illustrative downtime rates.",
+        "attributesMapping": [
+          {
+            "attributeExternalId": "object-type-attribute/last-path-services-name",
+            "attributeName": "Name",
+            "attributeLocators": [
+              "name"
+            ],
+            "externalIdPart": true
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-services-users",
+            "attributeName": "Users",
+            "attributeLocators": [
+              "users"
+            ]
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-services-cost",
+            "attributeName": "Cost per hour",
+            "attributeLocators": [
+              "cost"
+            ]
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-services-offhourscost",
+            "attributeName": "Off-hours cost per hour",
+            "attributeLocators": [
+              "offHoursCost"
+            ]
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-services-groups",
+            "attributeName": "Depends on groups",
+            "attributeLocators": [
+              "groups"
+            ],
+            "objectMappingIQL": "Name IN (${groups${0}})"
+          },
+          {
+            "attributeExternalId": "object-type-attribute/last-path-services-items",
+            "attributeName": "Depends on items",
+            "attributeLocators": [
+              "items"
+            ],
+            "objectMappingIQL": "Name IN (${items${0}})"
+          }
+        ]
+      }
+    ]
+  }
+}

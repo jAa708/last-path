@@ -32,7 +32,12 @@ const canSee = (who, issue) => perms(who, issue.project).has('BROWSE_PROJECTS') 
 const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, text: async () => (body == null ? '' : JSON.stringify(body)) });
 const err = (status, msg) => resp(status, { errorMessages: [msg] });
 const issueData = (i, fields, expansions = []) => {
-  const values = { ...i.fields, summary: i.summary, labels: i.labels };
+  const values = { ...i.fields, summary: i.summary, labels: i.labels, description: i.description };
+  if (i.labels.includes('last-path-cab-pack')) {
+    values.project = { key: i.project, id: J.projects[i.project]?.id };
+    values.status ??= { name: 'Open', statusCategory: { key: 'new' } };
+    values.issuelinks ??= [];
+  }
   // Optional offline Assets catalogue, independent of the stored bare
   // references. Only return the properties requested for this field.
   if (i.assetCatalogue) for (const path of expansions) {
@@ -50,7 +55,8 @@ const issueData = (i, fields, expansions = []) => {
 // Deliberately small JQL subset for offline checks. Reject unsupported
 // predicates rather than treating every query as a match.
 function search(who, body) {
-  if (J.searchError) return err(400, J.searchError);
+  const failure = typeof J.searchError === 'function' ? J.searchError(body.jql) : J.searchError;
+  if (failure) return err(400, failure);
   let predicate = body.jql.replace(/\s+ORDER BY .*$/i, '').trim();
   const one = predicate.match(/^id = (\d+) AND \((.*)\)$/s);
   const many = predicate.match(/^id in \(([\d,]+)\) AND \((.*)\)$/s);
@@ -58,14 +64,21 @@ function search(who, body) {
   if (one) predicate = one[2];
   const unclassified = predicate.match(/^\((.*)\) AND level IS EMPTY$/is);
   if (unclassified) predicate = unclassified[1];
-  const branches = predicate.split(/\s+OR\s+/i).map((branch) => branch.split(/\s+AND\s+/i)
+  // The workflow suggestion is a single list of double-quoted Jira names.
+  const list = predicate.match(/^status in \((.*)\)$/i);
+  let statuses;
+  if (list) {
+    try { statuses = JSON.parse('[' + list[1] + ']'); } catch { return err(400, 'Invalid JQL'); }
+    if (!statuses.length || statuses.some((s) => typeof s !== 'string')) return err(400, 'Invalid JQL');
+  }
+  const branches = statuses ? [] : predicate.split(/\s+OR\s+/i).map((branch) => branch.split(/\s+AND\s+/i)
     .map((s) => s.trim().match(/^(project|labels|issuetype|statusCategory|status|key|id)\s*(!?=)\s*"?([\w: -]+)"?$/i)));
   if (branches.some((conditions) => !conditions.length || conditions.some((m) => !m))) return err(400, 'Invalid JQL');
   const hits = [...J.issues.values()].filter((i) => (!one || i.id === one[1]) && (!many || many[1].split(',').includes(i.id)) && canSee(who, i) &&
-    (!unclassified || !i.security) && branches.some((conditions) => conditions.every(([, key, op, value]) => {
+    (!unclassified || !i.security) && (statuses ? statuses.includes(i.fields.status?.name) : branches.some((conditions) => conditions.every(([, key, op, value]) => {
       const actual = i[key] ?? i.fields[key]?.name ?? i.fields[key];
       return [].concat(actual).includes(value) === (op === '=');
-    })));
+    }))));
   if (/created DESC/i.test(body.jql)) hits.reverse();
   const offset = Number(body.nextPageToken || 0);
   const end = offset + Math.min(J.pageSize || 100, body.maxResults);
@@ -117,6 +130,15 @@ function handle(who, path, options = {}) {
     const values = Object.values(J.projects).filter((pr) => perms(who, pr.key).has(permission)).map((pr) => ({ id: pr.id, key: pr.key, name: pr.name, projectTypeKey: pr.projectTypeKey }));
     return resp(200, { values, isLast: true });
   }
+  if ((m = p.match(/^\/rest\/api\/3\/project\/([^/]+)\/statuses$/))) {
+    const project = J.projects[m[1]];
+    if (!project || !perms(who, m[1]).has('BROWSE_PROJECTS')) return err(404, 'Unknown project');
+    return resp(200, [{ name: 'Change', statuses: project.statuses || [] }]);
+  }
+  if (p === '/rest/api/3/status') {
+    return resp(200, Object.values(J.projects).filter((pr) => perms(who, pr.key).has('BROWSE_PROJECTS'))
+      .flatMap((pr) => pr.statuses || []));
+  }
   if ((m = p.match(/^\/rest\/api\/3\/issue\/createmeta\/([^/]+)\/issuetypes$/))) {
     return resp(200, { issueTypes: J.types || [{ id: '3', name: 'Task', untranslatedName: 'Task', subtask: false }] });
   }
@@ -158,8 +180,26 @@ function handle(who, path, options = {}) {
   }
   if (p === '/rest/api/3/issueLink' && method === 'POST') {
     const a = find(body.inwardIssue.key);
-    if (a) a.links.push(body.outwardIssue.key);
+    const b = find(body.outwardIssue.key);
+    if (a && b) {
+      a.links.push(b.key);
+      J.nextLinkId = (J.nextLinkId || 0) + 1;
+      (a.fields.issuelinks ??= []).push({ id: String(J.nextLinkId),
+        type: body.type, outwardIssue: { id: b.id, key: b.key } });
+    }
     return resp(201, null);
+  }
+  if ((m = p.match(/^\/rest\/api\/3\/issueLink\/(\d+)$/)) && method === 'DELETE') {
+    for (const a of J.issues.values()) {
+      const links = a.fields.issuelinks || [];
+      const link = links.find((l) => l.id === m[1]);
+      if (!link || !canSee(who, a)) continue;
+      if (!perms(who, a.project).has('LINK_ISSUES')) return err(403, 'Permission denied');
+      a.links = a.links.filter((k) => k !== link.outwardIssue.key);
+      a.fields.issuelinks = links.filter((l) => l !== link);
+      return resp(204, null);
+    }
+    return err(404, 'Unknown link');
   }
   if (p === '/rest/api/3/search/jql' && method === 'POST') {
     const jql = body.jql;
@@ -224,6 +264,8 @@ function handle(who, path, options = {}) {
         if (issue.ignoreField === id) continue;
         const option = (v) => issue.editFields?.[id]?.allowedValues?.find((o) => o.id === v?.id) || v;
         if (id === 'labels') issue.labels = value;
+        if (id === 'summary') issue.summary = value;
+        if (id === 'description') issue.description = value;
         issue.fields[id] = Array.isArray(value) ? value.map(option) : option(value);
       }
       for (const { add, remove } of body.update?.labels || []) {

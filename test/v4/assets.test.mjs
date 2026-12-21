@@ -7,6 +7,7 @@ import { site, handlers, svc, store, memory, jira, now, minute, day, context, it
 import { buildMap, mapDiff, MAX_OBJECTS } from '../../src/backend/assetsMap.js';
 import { attr, fakeAssets, selection, recorded } from './assets-fixture.mjs';
 const { ciMatcher } = await import('../../src/backend/fields.js');
+const { kvs } = await import('@forge/kvs');
 
 const invoke = async (method, payload = {}) => {
   const r = await handlers.adminHandler[method]({ payload, context });
@@ -28,6 +29,7 @@ site('Assets · site dropdowns honor the actual schema, type and numeric attribu
   assert.equal(options.types[2].name, 'Produits');
   assert.equal(options.numbers[0].name, 'Min copies');
   assert.deepEqual(options.numbers.map((n) => n.id), ['258', '260', '261', '262']);
+  assert.deepEqual(options.texts.filter((n) => n.typeId === '51').map((n) => n.id), ['246', '255', '256']);
   assert.deepEqual(options.references.map((n) => n.id), ['257', '259', '263', '264']);
   assert.equal((await preview()).report.groups, 19);
   assert.match(state.calls.find((r) => r.ql).ql, /objectType = "Produits"/);
@@ -141,6 +143,133 @@ site('Assets · numeric fields are optional, missing values warn, changed metada
   await assert.rejects(preview(), /attribute 258 is missing/);
 });
 
+site('Assets · recorded text, aliases, missing mappings, changing metadata and blanks stay distinct', async (t) => {
+  const state = fakeAssets(t);
+  const config = { ...selection, itemType: '255', location: '256' };
+  await assert.rejects(preview({ ...config, itemType: '258' }), /text attribute 258 is missing/);
+  await assert.rejects(preview({ ...config, location: '243' }), /text attribute 243 is missing/);
+  const p = await preview(config);
+  assert.deepEqual(p.notRead, []);
+  for (const { id, type, dc } of demo.topology().cis) {
+    const row = p.topology.cis.find((c) => c.id === id);
+    assert.deepEqual([row.type, row.dc], [type, dc]);
+  }
+  await apply(p, config);
+  const saved = await store.getTopology();
+  const unmapped = await preview(selection);
+  assert.deepEqual(unmapped.notRead, ['Item types', 'Data centres']);
+  assert.deepEqual(unmapped.diff.cis.edits, {});
+  assert.deepEqual(unmapped.diff.cis.changed, []);
+  assert.equal(unmapped.topology.cis[0].dc, '');
+  const field = state.rows.find((r) => r.id === '40').attributes.find((a) => a.objectTypeAttributeId === '256');
+  field.objectAttributeValues = [{ value: 'DC2' }, { value: 'DC3' }];
+  await assert.rejects(preview(config), /RSM-40.*one text value/);
+  field.objectAttributeValues = [];
+  const blank = await preview(config);
+  assert.ok(blank.report.warnings.includes('Data centres · 1 blank in Assets.'));
+  assert.deepEqual(blank.diff.cis.edits, { 'Data centres removed': 1 });
+  field.objectAttributeValues = [{ value: '  São Paulo  ' }];
+  await assert.rejects(apply(p, config), /changed/);
+  assert.deepEqual(await store.getTopology(), saved);
+  await tick();
+  const changed = await store.getTopology();
+  assert.equal(changed.cis.find((c) => c.id === 'pay-db-1').dc, 'São Paulo');
+  state.attrs[51] = state.attrs[51].filter((a) => a.id !== '256');
+  await tick();
+  assert.match((await store.getSettings()).assets.error, /text attribute 256 is missing/);
+  assert.deepEqual(await store.getTopology(), changed);
+});
+
+site('Assets · a location attribute on only one item type does not report other types as removed', async (t) => {
+  const state = fakeAssets(t);
+  const config = { ...selection, itemType: '255', location: '256' };
+  await apply(await preview(config), config);
+  const other = { id: '99', name: 'Disk', objectSchemaId: '7' };
+  state.types.push(other);
+  state.attrs[99] = state.attrs[51].filter((a) => a.id !== '256');
+  const disk = state.rows.find((r) => r.id === '16');
+  disk.objectType = other;
+  disk.attributes = disk.attributes.filter((a) => a.objectTypeAttributeId !== '256');
+  const p = await preview(config);
+  assert.deepEqual(p.notRead, ['Data centres · 1 item']);
+  assert.deepEqual(p.diff.cis.edits, {});
+  assert.equal(p.topology.cis.find((ci) => ci.id === 'san-a').dc, '');
+});
+
+test('Assets · confirmed groups use only direct, distinct peers of one object type and preserve series', () => {
+  const node = (key, typeId, refs, data) => ({ key, name: key, typeId, typeName: 'Server', refs, ...data });
+  const nodes = [
+    node('A', '1', ['a', 'b', 'a', 'c', 'existing'], { service: true }),
+    node('B', '1', ['a', 'b', 'c'], { service: true }),
+    node('Parent', '1', ['A'], { service: true }),
+    node('a', '2', ['disk1']), node('b', '2', ['disk2']), node('c', '3', []),
+    node('disk1', '2', []), node('disk2', '2', []),
+    node('existing', '2', ['leaf'], { minimum: 1 }), node('leaf', '2', []),
+  ];
+  const initial = buildMap(nodes);
+  assert.deepEqual(initial.suggestions.map((s) => [s.service, s.items, s.k]), [['A', ['a', 'b'], null], ['B', ['a', 'b'], null]]);
+  const [a, b] = initial.suggestions;
+  assert.notEqual(a.id, b.id);
+  const result = buildMap([...nodes].reverse(), [{ id: a.id, k: 1 }]);
+  const checked = importMap(result.topology);
+  assert.ok(checked.ok, checked.report.errors.join(' '));
+  const { services, groups } = checked.topology;
+  const group = groups.find((g) => g.id === a.id);
+  assert.deepEqual(group.of, [{ all: ['ci:a', 'ci:disk1'] }, { all: ['ci:b', 'ci:disk2'] }]);
+  assert.deepEqual(services[0].structure.all, ['ci:c', 'grp:existing', 'grp:' + a.id]);
+  assert.deepEqual(services[2].structure, services[0].structure);
+  assert.deepEqual(services[1].structure, initial.topology.services[1].structure);
+  const run = (topology) => engine.analyze({ topology, changes: [
+    { key: 'JOB-1', cis: ['disk1'], start: now, end: now + minute },
+  ], bufferMin: 0, now: now - 1 });
+  assert.deepEqual(run(initial.topology).alone[0].services.map((s) => s.id).sort(), ['A', 'B', 'Parent']);
+  assert.deepEqual(run(checked.topology).alone[0].services.map((s) => s.id), ['B']);
+});
+
+site('Assets · local choices are preview-bound, survive renames and stop safely on membership drift', async (t) => {
+  const state = fakeAssets(t);
+  const first = await preview();
+  const [group] = first.suggestions;
+  assert.deepEqual(group.items, ['san-b', 'dwh-1']);
+  const choice = { id: group.id, k: 1 };
+  const config = { ...selection, overrides: [choice] };
+  assert.equal(first.topology.groups.some((g) => g.id === group.id), false);
+  await assert.rejects(apply(first, config), /changed/);
+  for (const invalid of [{}, [choice, choice], [{ ...choice, k: 1.5 }], [{ ...choice, k: 0 }], [{ id: 'RSM-54', k: 1 }]]) {
+    await assert.rejects(preview({ ...selection, overrides: invalid }), /group choices/);
+  }
+  await assert.rejects(preview({ ...selection, overrides: [{ ...choice, k: 3 }] }), /needs 3 of 2/);
+  const p = await preview(config);
+  assert.equal(p.suggestions[0].k, 1);
+  assert.deepEqual(p.topology.groups.find((g) => g.id === choice.id).of, ['ci:san-b', 'ci:dwh-1']);
+  await assert.rejects(apply(p, { ...selection, overrides: [{ ...choice, k: 2 }] }), /changed/);
+  await apply(p, config);
+  const saved = (await store.getSettings()).assets.config;
+  assert.deepEqual(saved.overrides, [choice]);
+  const revision = await store.getRevision();
+  state.rows.reverse();
+  const selected = await preview(saved);
+  assert.deepEqual(selected.suggestions, p.suggestions);
+  await tick();
+  assert.equal(await store.getRevision(), revision);
+  state.rows.find((r) => r.id === '37').label = 'warehouse';
+  await tick();
+  const changed = await store.getTopology();
+  assert.deepEqual(changed.groups.find((g) => g.id === choice.id).of, ['ci:san-b', 'ci:warehouse']);
+  const deps = state.rows.find((r) => r.id === '71').attributes.find((a) => a.objectTypeAttributeId === '264').objectAttributeValues;
+  // Same group length, different identity. The new peer was never approved.
+  deps[0].referencedObject = { id: '16', objectKey: 'RSM-16', objectType: recorded.types[0] };
+  await assert.rejects(preview(saved), /membership changed.*Clear group choices/);
+  await tick();
+  assert.match((await store.getSettings()).assets.error, /kept the previous map.*membership changed/);
+  assert.deepEqual(await store.getTopology(), changed);
+  const reset = await preview(selection);
+  assert.notEqual(reset.suggestions[0].id, choice.id);
+  await apply(reset);
+  assert.deepEqual((await store.getSettings()).assets.config.overrides, []);
+  assert.ok(state.calls.every((r) => r.method === 'GET' || (r.method === 'POST' && r.ql && r.path.includes('/object/aql?'))));
+});
+
 site('Assets · malformed references, cycles, impossible votes and empty services identify the offending keys', async (t) => {
   const state = fakeAssets(t);
   const find = (id) => state.rows.find((o) => o.id === id);
@@ -162,28 +291,107 @@ site('Assets · page drift, an empty middle page, duplicate objects and cap over
   state.onPage = (p) => ({ ...p, values: [] });
   await assert.rejects(preview(), /incomplete/);
   state.onPage = (p) => ({ ...p, total: MAX_OBJECTS + 1 });
-  await assert.rejects(preview(), /200 objects near RSM-/);
+  await assert.rejects(preview(), /2,000 objects near RSM-/);
+  state.onPage = (p) => ({ ...p, hasMoreResults: true });
+  await assert.rejects(preview(), /incomplete total/);
   state.onPage = (p) => ({ ...p, values: p.values.map(() => p.values[0]) });
   await assert.rejects(preview(), /unexpected object/);
   assert.equal((await store.getTopology()).cis.length, 3);
 });
 
-site('Assets · 200 reachable objects fit in nine AQL pages and number 201 is refused by key', async (t) => {
+site('Assets · 2,000 reachable objects fit in 81 clamped AQL pages and number 2,001 is refused by key', async (t) => {
   const state = fakeAssets(t);
-  const objects = Array.from({ length: 200 }, (_, i) => ({
+  assert.equal(MAX_OBJECTS, 2000);
+  const objects = Array.from({ length: 2000 }, (_, i) => ({
     id: String(i + 1), objectKey: 'CI-' + (i + 1), label: 'edge-' + i, objectType: recorded.types[0],
   }));
-  const service = { id: '999', objectKey: 'CI-999', label: 'Fleet', objectType: recorded.types[2],
-    attributes: [attr(264, ...objects.slice(0, 199))] };
+  const service = { id: '2001', objectKey: 'CI-2001', label: 'Fleet', objectType: recorded.types[2],
+    attributes: [attr(264, ...objects.slice(0, 1999))] };
   state.rows = [service, ...objects.map((o) => ({ ...o, attributes: [] }))];
   state.page = 25;
   const p = await preview();
-  assert.equal(p.report.cis, 199);
-  assert.equal(state.calls.filter((r) => r.ql).length, 1 + Math.ceil(199 / 25));
+  assert.ok(p.ok, p.report.errors.join(' '));
+  assert.equal(p.report.cis, 1999);
+  assert.equal(p.suggestions[0].items.length, 1999);
+  const pages = state.calls.filter((r) => r.ql);
+  assert.equal(pages.length, 1 + Math.ceil(1999 / 25));
+  assert.equal(new Set(pages.slice(1).map((r) => r.ql)).size, 20);
+  assert.ok(pages.slice(1).every((r) => r.ql.split(',').length <= 100));
+  assert.ok(Buffer.byteLength(JSON.stringify(p.topology)) <= 200000);
+  assert.ok(Buffer.byteLength(JSON.stringify(p)) < 5000000);
   await apply(p);
+  assert.ok([...memory.values()].every((v) => Buffer.byteLength(JSON.stringify(v)) < 240 * 1024));
+  state.calls = [];
+  state.page = 100;
+  await tick();
+  assert.equal(state.calls.filter((r) => r.ql).length, 21);
+  assert.ok(state.calls.every((r) => r.who === 'asApp'));
+  assert.equal((await store.getSettings()).assets.error, '');
   service.attributes = [attr(264, ...objects)];
-  await assert.rejects(preview(), /200 objects near CI-200/);
-  assert.equal((await store.getTopology()).cis.length, 199);
+  await assert.rejects(preview(), /2,000 objects near CI-2000/);
+  await tick();
+  assert.match((await store.getSettings()).assets.error, /kept the previous map.*2,000/);
+  assert.deepEqual(await store.getTopology(), p.topology);
+});
+
+site('Assets · 500 local groups on 1,000 peers fit the existing KVS and resolver ceilings', async (t) => {
+  const state = fakeAssets(t);
+  const types = Array.from({ length: 500 }, (_, i) => ({ id: String(i + 100), name: 'Web ' + i, objectSchemaId: '7' }));
+  state.types.push(...types);
+  for (const type of types) state.attrs[type.id] = [];
+  const items = Array.from({ length: 1000 }, (_, i) => ({
+    id: String(i + 1), objectKey: 'CI-' + (i + 1), label: 'edge-' + i, objectType: types[Math.floor(i / 2)],
+  }));
+  const service = { id: '2001', objectKey: 'CI-2001', label: 'Fleet', objectType: recorded.types[2], attributes: [attr(264, ...items)] };
+  state.rows = [service, ...items.map((row) => ({ ...row, attributes: [] }))];
+  state.page = 25;
+  const { suggestions } = await preview();
+  const config = { ...selection, overrides: suggestions.map(({ id }) => ({ id, k: 1 })) };
+  const p = await preview(config);
+  assert.ok(p.ok, p.report.errors.join(' '));
+  assert.equal(p.report.groups, 500);
+  assert.ok(Buffer.byteLength(JSON.stringify({ config, previewHash: p.previewHash })) < 500000);
+  assert.ok(Buffer.byteLength(JSON.stringify(p)) < 5000000);
+  await apply(p, config);
+  assert.equal((await store.getSettings()).assets.config.overrides.length, 500);
+  assert.ok([...memory.values()].every((v) => Buffer.byteLength(JSON.stringify(v)) < 240 * 1024));
+  assert.ok(Buffer.byteLength(JSON.stringify(await svc.setup())) < 5000000);
+  await assert.rejects(preview({ ...selection, overrides: [...config.overrides, config.overrides[0]] }), /500 groups/);
+});
+
+site('Assets · an incomplete final page, timeout or data outside the requested ID batch cannot replace a map', async (t, advance) => {
+  const state = fakeAssets(t);
+  const before = await store.getTopology();
+  const p = await preview();
+  const last = state.calls.filter((r) => r.ql).at(-1).ql;
+  state.onPage = (page, ql) => ql === last && page.isLast ? { ...page, isLast: false } : page;
+  await assert.rejects(apply(p), /incomplete/);
+  state.onPage = (page, ql) => {
+    if (ql === last && page.isLast) advance(13000);
+    return page;
+  };
+  await assert.rejects(preview(), /timed out.*Narrow/);
+  await assert.rejects(apply(p), /timed out.*Narrow/);
+  assert.deepEqual(await store.getTopology(), before);
+  state.onPage = (page, ql) => ql.includes('objectId IN') ? { ...page, values: [{ id: '999' }, ...page.values.slice(1)] } : page;
+  await assert.rejects(apply(p), /incomplete/);
+  assert.deepEqual(await store.getTopology(), before);
+  state.onPage = null;
+  await apply(p);
+  state.onPage = (page, ql) => {
+    if (ql === last && page.isLast) advance(23000);
+    return page;
+  };
+  await tick();
+  assert.equal((await store.getSettings()).assets.error, '');
+  state.rows.find((r) => r.id === '40').label = 'do not publish';
+  state.onPage = (page, ql) => {
+    if (ql === last && page.isLast) advance(24000);
+    return page;
+  };
+  await tick();
+  assert.match((await store.getSettings()).assets.error, /timed out/);
+  assert.deepEqual(await store.getTopology(), p.topology);
 });
 
 site('Assets · stale excluded references and malformed numbers require a new selection or a correction', async (t) => {
@@ -314,7 +522,7 @@ site('Assets · hourly app read keeps old graph on 403, timeout or invalid k and
   advance(3600000);
   await tick();
   assert.equal((await store.getTopology()).groups.find((g) => g.id === 'RSM-54').k, 2);
-  assert.equal((await store.getSettings()).assets.readAt, now + 3610000);
+  assert.equal((await store.getSettings()).assets.readAt, now + 3630000);
   assert.equal(await store.getRevision(), initial + 1);
 });
 
@@ -352,6 +560,39 @@ site('Assets · a Jira item matched by key rebinds atomically and a failed publi
   assert.equal((await store.getTopology()).cis.length, 3);
   await apply(p);
   assert.deepEqual(stored(c).cis, ['san-a']);
+});
+
+site('Assets · slow staging aborts before publication, slow promotion leaves a complete resumable map', async (t, advance) => {
+  fakeAssets(t);
+  const jobs = Array.from({ length: 16 }, () => item('RSM-16'));
+  await enable();
+  const before = await store.readState();
+  const p = await preview();
+  assert.equal(p.orphans, 0);
+  const batch = kvs.batchSet.bind(kvs);
+  let slow = 'stage:';
+  let staged = 0;
+  t.mock.method(kvs, 'batchSet', async (rows) => {
+    const result = await batch(rows);
+    if (rows[0].key.startsWith('stage:')) staged++;
+    if (rows[0].key.startsWith(slow)) advance(20000);
+    return result;
+  });
+  await assert.rejects(apply(p), /timed out/);
+  assert.equal(staged, 1);
+  assert.deepEqual(await store.readState(), before);
+  assert.equal([...memory.keys()].some((key) => key.startsWith('stage:')), false);
+  slow = 'chg:';
+  await apply(p);
+  assert.equal(memory.get('schedule-index').staged.length, jobs.length);
+  const committed = await store.readState();
+  assert.deepEqual(committed.topology, p.topology);
+  assert.equal(committed.changes.length, jobs.length);
+  assert.ok(committed.changes.every((c) => c.cis.length === 1 && c.cis[0] === 'san-a'));
+  slow = 'none:';
+  await store.withWriter(async () => {});
+  assert.equal(memory.get('schedule-index').staged, undefined);
+  assert.deepEqual(await store.readState(), committed);
 });
 
 site('Assets · an orphan requires explicit confirmation bound to that preview', async (t) => {

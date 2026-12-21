@@ -52,6 +52,7 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
       const base = cur || o.suggested || {};
       setForm({
         jql: base.jql || '', pinJql: base.pinJql || '',
+        usePins: !!base.pinJql,
         excludeRestricted: !!base.excludeRestricted,
         startField: base.startField ? base.startField.id : null,
         endField: base.endField ? base.endField.id : null,
@@ -70,21 +71,22 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
   const ciField = findField(opts.ciFields, form.ciField);
   const payload = {
     sourceVersion: opts.sourceVersion,
-    jql: form.jql.trim(), pinJql: form.pinJql.trim(),
+    jql: form.jql.trim(), pinJql: form.usePins ? form.pinJql.trim() : '',
     excludeRestricted: form.excludeRestricted,
     startField: findField(opts.datetimeFields, form.startField),
     endField: findField(opts.datetimeFields, form.endField),
     ciField,
     ciPrefix: ciField && ciField.kind === 'labels' ? form.ciPrefix : '',
   };
-  const problem = sourceProblem(form, payload);
+  const problem = form.usePins && !payload.pinJql ? 'Enter a keep-in-place search or turn it off.' :
+    sourceProblem(form.usePins ? form : { ...form, pinJql: '' }, payload);
   const hiddenMain = form.jql.includes('[restricted]');
-  const hiddenPins = form.pinJql.includes('[restricted]');
+  const hiddenPins = form.usePins && form.pinJql.includes('[restricted]');
   const ready = !problem && !hiddenMain && !hiddenPins && payload.jql && payload.startField && payload.endField && ciField;
   const saving = busy === 'save' || busy === 'stop';
   const set = (k, v) => {
     draft.current += 1;
-    setForm((previous) => ({ ...previous, [k]: v }));
+    setForm((previous) => ({ ...previous, [k]: v, ...(k === 'pinJql' ? { usePins: !!v.trim() } : {}) }));
     setPreview(null); setMsg(null);
   };
 
@@ -132,7 +134,8 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
       { key: 'w', content: r.start && r.end ? range(r.start, r.end, tz) : '—' },
       { key: 'c', content: <Stack space="space.0"><Text>{batchName(r) ? batchName(r) + ' · ' : ''}{(r.cis || []).join(', ') || '—'}</Text>{r.labelWarning ? <Text color="color.text.warning">{r.labelWarning}</Text> : null}{r.downtimeMin ? <Small>{`Declared downtime · ${r.downtimeMin} min`}</Small> : null}{r.unknown && r.unknown.length ? <Box><Text size="small" color="color.text.danger">{`Not in the map: ${r.unknown.join(', ')}`}</Text></Box> : null}</Stack> },
       { key: 'p', content: <Stack space="space.050">
-        {r.problem ? <Text color="color.text.warning">{r.problem}</Text> : <Lozenge appearance="success">ready</Lozenge>}
+        {r.problem ? <Text color="color.text.warning">{r.problem}</Text> : !r.servicesOnly && <Lozenge appearance="success">ready</Lozenge>}
+        {r.servicesOnly ? <Stack space="space.050"><Text color="color.text.warning">{r.servicesOnlyWarning}</Text><Small>{r.servicesOnlyFix}</Small></Stack> : null}
         {r.searchPinned ? <Box><Small>Pinned by the keep-in-place search</Small></Box> : null}
         {r.labelPinned || (r.pinned && !r.searchPinned) ? <Box><Small>Pinned by label</Small></Box> : null}
       </Stack> },
@@ -162,10 +165,13 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
           <Checkbox label="Leave out work items that have an issue security level" isDisabled={saving} isChecked={form.excludeRestricted} onChange={() => set('excludeRestricted', !form.excludeRestricted)} />
         </Stack>
         <Stack space="space.050">
+          <Checkbox label="Keep matching changes in place" isDisabled={saving} isChecked={form.usePins} onChange={() => set('usePins', !form.usePins)} />
           <Label labelFor="lp-pin-jql">Keep-in-place search (JQL, optional)</Label>
-          <Textfield id="lp-pin-jql" isDisabled={saving} value={form.pinJql} placeholder={'status = "Awaiting implementation"'} onChange={(e) => set('pinJql', e.target.value)} />
+          <Textfield id="lp-pin-jql" isDisabled={saving || (!form.usePins && !!form.pinJql.trim())} value={form.pinJql} placeholder={'status = "Awaiting implementation"'} onChange={(e) => set('pinJql', e.target.value)} />
           {hiddenPins ? <Box><Small>The keep-in-place search names work items you cannot see. Enter a new keep-in-place search.</Small></Box> : null}
-          <Small>Last Path pins matching changes and will not move them. Jira runs this search as the app.</Small>
+          {!connected && opts.suggested?.pinJql ? <Small>Suggested from approved or scheduled statuses in your visible project workflows. Review the list before connecting.</Small> : null}
+          {opts.pinHint ? <Box><Text size="small" color="color.text.warning">{opts.pinHint}</Text></Box> : null}
+          <Small>When enabled, Last Path pins matching changes and will not move them. Jira runs this search as the app.</Small>
         </Stack>
         <Inline space="space.200" shouldWrap>
           <Stack space="space.050">
@@ -180,8 +186,9 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
             <Label labelFor="lp-ci">Items the change takes down</Label>
             <Select id="lp-ci" isDisabled={saving} options={ciOptions} value={ciOptions.find((o) => o.value === form.ciField) || null} onChange={(o) => set('ciField', o.value)} placeholder="Choose a field" />
             <Box><Small>Choose the field listing the items. It can be an Assets field such as “Impacted Configuration Items”, components, options, Affected hardware or labels. Last Path never edits an Assets field.</Small></Box>
+            {opts.affectedServicesField ? <Small>Last Path reads Affected services separately for context. List the actual items here for a verdict.</Small> : null}
             <Small>Use last-path-rolling for one item at a time, last-path-batch-2 for two or last-path-batch-25pct for a quarter, rounded up.</Small>
-            <Small>Use last-path-downtime-20m or last-path-downtime-1h30m to let the planner set an exact time inside the booking. The full window counts until then.</Small>
+            <Small>Use last-path-downtime-20m or last-path-downtime-1h30m to let the planner set an exact time inside the booking. Until then, the full booking is checked for overlap. Joint outage estimates use the declared downtime plus rollback as a limit.</Small>
           </Stack>
           {ciField && ciField.kind === 'labels' ? (
             <Stack space="space.050">
@@ -209,6 +216,41 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
           </Stack>
         )) : null}
         {msg ? <SectionMessage appearance={msg.tone}><Text>{msg.text}</Text></SectionMessage> : null}
+      </Stack>
+    </Box>
+  );
+}
+
+// Site policy is independent of the active source. Admins can also review
+// and change both switches while they are trying a plan in the demo.
+export function PlanningSettings({ preferExact = true, projectAdminsOnly = false, locked, onSaved }) {
+  const [exact, setExact] = useState(preferExact);
+  const [admins, setAdmins] = useState(projectAdminsOnly);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const unchanged = exact === preferExact && admins === projectAdminsOnly;
+  const save = async () => {
+    if (locked || busy || unchanged) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await call('savePlanning', { preferExact: exact, projectAdminsOnly: admins, previous: { preferExact, projectAdminsOnly } });
+      await onSaved();
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <Box xcss={card}>
+      <Stack space="space.100">
+        <Heading size="small">Re-slot settings</Heading>
+        <Checkbox label="Prefer exact times inside a booking" isChecked={exact}
+          onChange={() => setExact(!exact)} isDisabled={locked || busy} />
+        <Box><Small>For changes with declared downtime, try to keep the same booking when this clears the risk.</Small></Box>
+        <Checkbox label="Only project administrators can apply plans" isChecked={admins}
+          onChange={() => setAdmins(!admins)} isDisabled={locked || busy} />
+        <Box><Small>When enabled, Jira checks Administer Projects for every selected change in addition to edit permission. Both settings apply across this site, including the demo. Saving invalidates pending plans.</Small></Box>
+        <Inline><LoadingButton isLoading={busy} isDisabled={locked || busy || unchanged} onClick={save}>Save re-slot settings</LoadingButton></Inline>
+        {error ? <Failure error={error} /> : null}
       </Stack>
     </Box>
   );

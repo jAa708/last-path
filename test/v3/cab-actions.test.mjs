@@ -167,7 +167,7 @@ test('CAB 5 · the prompt preserves full change lists, four check-window points,
   assert.match(prompt, /pass "all" in moveIds.*whole plan/i);
   assert.match(manifest, /Return all four points including none/);
   assert.match(manifest, /Quote every change list exactly/);
-  assert.match(manifest, /rovo:mcp:[^]*?tools:\s+- list-collisions\s+- explain-change\s+- check-window\s+- what-if-move\s+function:/);
+  assert.match(manifest, /rovo:mcp:[^]*?tools:\s+- list-collisions\s+- explain-change\s+- check-window\s+- what-if-move\s+- suggest-safe-start\s+- map-health\s+- propose-reslot\s+function:/);
 });
 
 const check = (items, t = time(start)) => handlers.actCheckWindow({ configurationItems: items, start: t, durationMinutes: 60 });

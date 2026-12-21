@@ -14,10 +14,10 @@ test('E checks the registered criterion on the demo as registered and describes 
   const current = sanity();
   const summary = (run) => [run.warnings, run.outages, run.jointCost, run.pass];
   // The verdict comes from the registered demo (SSO reboots at 02:00 and 02:20); the shipped demo is descriptive.
-  assert.deepEqual(summary(current), [38, 3, 249600, true]);
+  assert.deepEqual(summary(current), [38, 3, 101700, true]);
   assert.deepEqual(summary(current.originalBookings), [28, 3, 91500, true]);
   const sso = (run) => run.rows.filter((r) => r.keys.includes('D03')).map((r) => r.minutes);
-  assert.deepEqual(sso(current), [360, 360]);
+  assert.deepEqual(sso(current), [70, 70]);
   assert.deepEqual(sso(current.originalBookings), [50, 50]);
 });
 

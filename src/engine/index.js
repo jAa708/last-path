@@ -12,6 +12,9 @@
 
 const { DEFAULT_BUSINESS_HOURS, validBusinessHours, BusinessClock, costBasis } = require('./rates.js');
 const CLOCK = Symbol('business clock');
+const BOOKINGS = Symbol('unfixed booking durations');
+const CHARGE = Symbol('bounded outage duration');
+const PARTIAL = Symbol('booking requirements for an incomplete cause search');
 const MAX_ORDER = 3;            // only for the cut-set listing helper (SPOF finder, tests); verdicts do not depend on it
 const MAX_COVER = 6;            // largest set of changes searched as a joint cause before reporting the whole set
 const MINUTE = 60 * 1000;
@@ -669,6 +672,10 @@ function minimalCovers(target, candidates) {
 }
 
 function changeEnd(c, bufferMin = 30) { return c.end + (c.bufferMin ?? bufferMin ?? 0) * MINUTE; }
+// An exact-time write shortens the work to this duration. Even if Jira
+// retains the label on that row, the interruption is no longer flexible.
+const unfixedBooking = (c) => Number.isSafeInteger(c.downtimeMin) &&
+  c.downtimeMin > 0 && c.downtimeMin * MINUTE < c.end - c.start;
 const cisOf = (combo, svcCis) => new Set(combo.flatMap((c) => c.cis.filter((ci) => svcCis.has(ci))));
 
 // Per-event amounts are useful to explain each cause, but two planned jobs can take the same service down
@@ -705,8 +712,121 @@ function splitTime(svc, intervals, checkBudget) {
   const businessMs = intervals.reduce((ms, [a, b]) => ms + svc[CLOCK].elapsed(a, b, checkBudget), 0);
   return { businessMs, offHoursMs: durationMs(intervals) - businessMs };
 }
+
+// A sampled witness can omit a wholly fixed alternative. On a limited
+// search, first test the fixed work together. Then remove each candidate
+// from a witness in turn. If the service stays up even with the other
+// jobs fully down, that declaration is necessary in every scenario.
+// Otherwise allow the sum of the individual interruption budgets.
+function partialBookings(part, jobs, checkBudget) {
+  const rows = part.members.map((key) => jobs.get(key));
+  const declared = rows.filter(unfixedBooking);
+  if (!declared.length) return [[]];
+  const { structure, cis } = part.svc;
+  const up = (subset) => isUp(structure, cisOf(subset, cis));
+  if (!up(rows.filter((c) => !unfixedBooking(c)))) return [[]];
+  const candidates = part.alternatives[0] || part.members;
+  const required = candidates.filter((key) => {
+    checkBudget?.();
+    return unfixedBooking(jobs.get(key)) && up(rows.filter((c) => c.key !== key));
+  });
+  return required.length ? [required] : declared.map((c) => [c.key]);
+}
+
+// Any set of bookings intersecting every cause gives an upper bound:
+// the service cannot be down longer than their combined interruptions.
+// With a small set of alternatives try all such covers, so e.g. two
+// providers on each side of a pair cannot be counted as three outages.
+function coverBudget(causes, available, upper, checkBudget) {
+  if (available.size > EXACT_LIMIT || causes.size < 2) return upper;
+  function visit(remaining, used) {
+    checkBudget?.();
+    if (used >= upper) return;
+    if (!remaining.length) { upper = used; return; }
+    for (const key of remaining[0]) {
+      visit(remaining.filter((keys) => !keys.includes(key)), used + available.get(key));
+    }
+  }
+  visit([...causes.values()].sort((a, b) => a.length - b.length), 0);
+  return upper;
+}
+
+// A booking tells us when a joint outage is possible, not when to put
+// it on the clock. Leave intervals and slices intact for the verdict,
+// diagrams and write guards. Only bound the service minutes and bill.
+// Work with each cause separately: a fixed, sufficient alternative
+// must still count even during another change's unfixed booking.
+function bookingCharge(svc, checkBudget) {
+  const limits = svc[BOOKINGS];
+  const fixed = [];
+  const flexible = [];
+  const available = new Map();
+  const alternatives = new Map();
+  const shortest = new Map();
+  const shorter = (a, b) => limits.get(a) <= limits.get(b) ? a : b;
+  let shared;
+  for (const part of svc.slices) {
+    checkBudget?.();
+    const causes = part.alternatives.length ? part.alternatives : [part.members];
+    const bookings = part[PARTIAL] ?? causes.map((cause) => cause.filter((key) => limits.has(key)));
+    if (bookings.some((keys) => !keys.length)) {
+      delete part.unfixed;
+      fixed.push([part.start, part.end]);
+      continue;
+    }
+    part.unfixed = true;
+    flexible.push([part.start, part.end]);
+    const assigned = new Set();
+    for (const keys of bookings) {
+      assigned.add(keys.reduce(shorter));
+      shared = shared ? shared.filter((k) => keys.includes(k)) : keys;
+      if (available.size <= EXACT_LIMIT) alternatives.set(JSON.stringify(keys), keys);
+    }
+    // A longer job can be the only limiter during one hand-off and
+    // overlap a much shorter declaration in the next. Restrict each
+    // contribution to the slices where it is the shortest participant.
+    for (const key of assigned) {
+      const ms = (shortest.get(key) || 0) + (part.end - part.start);
+      shortest.set(key, Math.min(ms, limits.get(key)));
+    }
+    for (const key of new Set(bookings.flat())) {
+      const ms = (available.get(key) || 0) + (part.end - part.start);
+      available.set(key, Math.min(ms, limits.get(key)));
+    }
+  }
+  if (!flexible.length) return null;
+  // A new sweep boundary, a second witness or a clipped fragment does
+  // not grant a second interruption. Every cause needs its shortest job.
+  // A job common to all alternatives also limits their combined duration.
+  const short = [...shortest.values()].reduce((sum, ms) => sum + ms, 0);
+  const common = shared.length ? limits.get(shared.reduce(shorter)) : Infinity;
+  const limited = coverBudget(alternatives, available, Math.min(durationMs(flexible), short, common), checkBudget);
+  const charge = { ms: durationMs(fixed) + limited };
+  // A single declaration can constrain multiple cards and services.
+  // Only share that budget when every cause actually needs this job.
+  if (!fixed.length) charge.required = shared;
+  if (svc[CLOCK]) {
+    // There is no justified exact start yet. Bound the cost with the
+    // more expensive minutes actually available in this view first.
+    const { businessMs, offHoursMs } = splitTime(svc, flexible, checkBudget);
+    const inside = svc.costPerHour >= svc.offHoursCostPerHour
+      ? Math.min(businessMs, limited) : Math.max(0, limited - offHoursMs);
+    charge.businessMs = splitTime(svc, fixed, checkBudget).businessMs + inside;
+    charge.offHoursMs = charge.ms - charge.businessMs;
+  }
+  return charge;
+}
+
+// A multi-service outage has parallel impacts, not consecutive minutes.
+// Expose the largest individual upper bound, without adding them together.
+function unfixedSummary(rows) {
+  let unfixedMinutes = 0;
+  for (const row of rows) if (row.unfixed) unfixedMinutes = Math.max(unfixedMinutes, row.unfixedMinutes ?? row.minutes);
+  return unfixedMinutes ? { unfixed: true, unfixedMinutes } : {};
+}
+
 function serviceCost(svc, intervals = svc.intervals, checkBudget) {
-  if (!svc[CLOCK]) return svc.costPerHour * durationMs(intervals) / (60 * MINUTE);
+  if (!svc[CLOCK]) return svc.costPerHour * (svc[CHARGE]?.ms ?? durationMs(intervals)) / (60 * MINUTE);
   const { businessMs, offHoursMs } = intervals === svc.intervals ? svc : splitTime(svc, intervals, checkBudget);
   return (businessMs * svc.costPerHour + offHoursMs * svc.offHoursCostPerHour) / (60 * MINUTE);
 }
@@ -722,8 +842,8 @@ function roundedCost(amount, variable) {
 }
 // One decimal for people; a real overlap under six seconds still shows 0.1. Always use
 // the original intervals for pricing, including after window clipping.
-const displayMinutes = (intervals) => {
-  const minutes = durationMs(intervals) / MINUTE;
+const displayMinutes = (ms) => {
+  const minutes = ms / MINUTE;
   return minutes > 0 && minutes < 0.1 ? 0.1 : Math.round(minutes * 10) / 10;
 };
 
@@ -799,10 +919,11 @@ function rollingScenarios(parts, active, checkBudget) {
 // For each active span choose the highest achievable rate, then the most
 // affected users at that rate. Report users of that same scenario, counting
 // each service at most once across the duration of the event.
-function rollingImpact(services, checkBudget) {
-  if (services.length < 2 || !services.some((s) => (s.slices || s[IMPACT])?.some((p) => p[IMPACT]))) return null;
+function rollingImpact(services, checkBudget, budget = null) {
+  if (budget == null && (services.length < 2 || !services.some((s) => (s.slices || s[IMPACT])?.some((p) => p[IMPACT])))) return null;
   const spans = new Map();
   const affected = new Map();
+  const periods = [];
   let total = 0;
   let alternatives = false;
   for (const s of services) {
@@ -855,18 +976,76 @@ function rollingImpact(services, checkBudget) {
     if (!simultaneous) alternatives = true;
     for (const [best, ms] of [[business, inside], [offHours, outside]]) {
       if (!ms) continue;
+      if (budget != null) {
+        periods.push({ ...best, ms });
+        continue;
+      }
       total += best.rate * ms;
       for (const [id, svc] of best.hit) affected.set(id, svc.users);
     }
   }
+  // When an interruption can take place in any of several periods,
+  // price its most expensive available minutes, once across all cards.
+  periods.sort((a, b) => b.rate - a.rate || b.users - a.users);
+  for (const period of periods) {
+    if (!budget) break;
+    const ms = Math.min(period.ms, budget);
+    total += period.rate * ms;
+    budget -= ms;
+    for (const [id, svc] of period.hit) affected.set(id, svc.users);
+  }
   return { cost: total / (60 * MINUTE), users: [...affected.values()].reduce((a, b) => a + b, 0), alternatives };
+}
+
+// A rolling batch can involve several services or cards at once. Keep
+// both upper bounds: compatible phases across the whole schedule, and
+// compatible phases within each shared interruption budget. Independent
+// budgets cannot justify a higher charge than the original joint sweep.
+function jointImpact(services, checkBudget) {
+  const all = rollingImpact(services, checkBudget);
+  if (services.length < 2 || !services.some((s) => s.unfixed)) return all;
+  const groups = new Map();
+  const frequency = new Map();
+  // Choose a declaration shared across the service's cards *before*
+  // choosing the shortest job on a single card. A 20-minute booking
+  // paired with separate 10- and 20-minute jobs still has only 20 min.
+  // Other cards on another day must not make that shared job disappear.
+  for (const s of services) if (s[CHARGE]?.required?.length) {
+    if (!frequency.has(s.id)) frequency.set(s.id, new Map());
+    const counts = frequency.get(s.id);
+    for (const key of s[CHARGE].required) counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  let cost = 0;
+  for (const s of services) {
+    const required = s[CHARGE]?.required;
+    const counts = frequency.get(s.id);
+    const key = required?.length ? required.reduce((a, b) => {
+      if (counts.get(a) !== counts.get(b)) return counts.get(a) > counts.get(b) ? a : b;
+      return s[BOOKINGS].get(a) <= s[BOOKINGS].get(b) ? a : b;
+    }) : null;
+    if (s.unfixed && key == null) {
+      // Mixed fixed and flexible causes already have a per-service cap.
+      cost += serviceCost(s);
+      continue;
+    }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  }
+  for (const [key, group] of groups) {
+    const budget = key == null ? null : group[0][BOOKINGS].get(key);
+    const impact = group.length > 1 && rollingImpact(group, checkBudget, budget);
+    const separate = group.reduce((sum, s) => sum + serviceCost(s), 0);
+    cost += impact ? Math.min(impact.cost, separate) : separate;
+    if (all && group.length === services.length && impact) return { ...impact, cost };
+  }
+  return { ...all, cost: Math.min(cost, all?.cost ?? Infinity) };
 }
 
 // For a clipped schedule, pass the raw events before decorating their
 // display fields. A rolling job can constrain two *different* events too.
 function collisionCost(events, checkBudget) {
-  const services = events.flatMap((e) => e.services);
-  const impact = rollingImpact(services, checkBudget);
+  const services = events.flatMap((e) => e.coveredByPlanned ? [] : e.services);
+  const impact = jointImpact(services, checkBudget);
   const variable = services.some((s) => s[CLOCK]);
   if (impact) return roundedCost(impact.cost, variable);
   // Preserve historical totals on flat-rate maps, including rounding
@@ -883,13 +1062,25 @@ function downtimeCost(outages, checkBudget) {
   const services = outages.flatMap((e) => e.services);
   const impact = rollingImpact(services, checkBudget);
   const variable = services.some((s) => s[CLOCK]);
-  if (impact) return roundedCost(impact.cost, variable);
+  const bounded = services.some((s) => s.unfixed);
+  if (impact && !bounded) return roundedCost(impact.cost, variable);
+  // An uncovered joint outage cannot overlap planned downtime on the
+  // same service. Price those cards with their own limits, then add the
+  // union of the planned outages (including any covered joint causes).
   let cost = 0;
-  for (const { svc, intervals } of outageIntervals(outages, checkBudget).values()) {
+  let planned = outages;
+  if (bounded) {
+    const joint = outages.filter((e) => e.type === 'collision' && !e.coveredByPlanned).flatMap((e) => e.services);
+    planned = outages.filter((e) => e.type === 'alone');
+    cost = jointImpact(joint, checkBudget)?.cost ?? joint.reduce((sum, s) => sum + serviceCost(s), 0);
+  }
+  const plannedImpact = impact && rollingImpact(planned.flatMap((e) => e.services), checkBudget);
+  if (plannedImpact) cost += plannedImpact.cost;
+  else for (const { svc, intervals } of outageIntervals(planned, checkBudget).values()) {
     checkBudget?.();
     cost += serviceCost(svc, intervals, checkBudget);
   }
-  return roundedCost(cost, variable);
+  return roundedCost(Math.min(cost, impact?.cost ?? Infinity), variable);
 }
 
 // Keep real causes from individual slices. Re-enumerating the union of members could invent a combination
@@ -935,16 +1126,36 @@ function eventSummary(ev, services, now, checkBudget, planning = false) {
   const start = Math.min(...services.map((s) => s.intervals[0][0]));
   const end = Math.max(...services.map((s) => s.intervals.at(-1)[1]));
   const variable = services.some((s) => s[CLOCK]);
-  if (variable) {
-    for (const s of services) if (s[CLOCK]) Object.assign(s, splitTime(s, s.intervals, checkBudget));
-    services.sort((a, b) => serviceCost(b) - serviceCost(a));
+  for (const s of services) {
+    if (s[BOOKINGS]) {
+      // clipEvent can remove a booking or leave only a shorter overlap.
+      const charge = bookingCharge(s, checkBudget);
+      if (charge) {
+        s[CHARGE] = charge;
+        s.unfixed = true;
+      } else {
+        delete s[CHARGE];
+        delete s.unfixed;
+      }
+    }
+    s.minutes = displayMinutes(s[CHARGE]?.ms ?? durationMs(s.intervals));
+    if (s[CLOCK]) {
+      const { businessMs, offHoursMs } = s[CHARGE] ?? splitTime(s, s.intervals, checkBudget);
+      Object.assign(s, { businessMs, offHoursMs });
+    }
   }
-  const impact = rollingImpact(services, checkBudget);
+  services.sort((a, b) => serviceCost(b) - serviceCost(a));
+  const impact = jointImpact(services, checkBudget);
   const costAtRisk = ev.type === 'covered' || ev.coveredByPlanned ? 0
     : impact?.cost ?? services.reduce((acc, s) => acc + serviceCost(s), 0);
   const usersAffected = impact?.users ?? services.reduce((acc, s) => acc + s.users, 0);
   const past = now == null ? !!ev.past : end <= now;
   const result = { ...ev, start, end, services, ...eventCauses(services), costAtRisk: roundedCost(costAtRisk, variable), usersAffected, past };
+  if (ev.unfixed) {
+    delete result.unfixed;
+    delete result.unfixedMinutes;
+  }
+  Object.assign(result, unfixedSummary(services));
   if (variable && !planning) result.costBasis = costBasis([result]);
   else if (ev.costBasis) delete result.costBasis;
   result.rollingAlternatives = !!impact?.alternatives;
@@ -981,6 +1192,11 @@ function clipEvent(ev, intervals, now = null, participantId = null) {
         const alternatives = part.alternatives.filter((a) => a.includes(participantId));
         const members = alternatives.length ? [...new Set(alternatives.flat())] : part.members;
         const focused = { ...part, start, end, members, alternatives };
+        if (part[PARTIAL] && s[BOOKINGS]?.has(participantId)) {
+          // A fixed alternative without this participant is irrelevant
+          // to its sidebar, even when the witness search was limited.
+          focused[PARTIAL] = part[PARTIAL].map((keys) => [...keys, participantId]);
+        }
         if (part.cuts) {
           focused.cuts = part.cuts.filter((_, i) => part.alternatives[i].includes(participantId));
           focused.witnesses = part.witnesses.filter((_, i) => part.alternatives[i].includes(participantId));
@@ -999,7 +1215,7 @@ function clipEvent(ev, intervals, now = null, participantId = null) {
       if (part.cut.length) addAlternatives(cutSets, [part.cut]);
     }
     services.push({
-      ...s, slices, intervals: spans, minutes: displayMinutes(spans),
+      ...s, slices, intervals: spans,
       alternatives, alternativesComplete: slices.every((part) => part.complete), cutSets,
       singlePoints: [...new Set(slices.flatMap((part) => part.singlePoints))],
     });
@@ -1194,7 +1410,10 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
     .map(batchMode);
   const points = [...new Set(list.flatMap((c) => [c.start, changeEnd(c, bufferMin)]))].sort((a, b) => a - b);
   const events = new Map();
-  const keepSlices = includeSlices || (now != null && points[0] < now) || list.some((c) => c.rolling);
+  const bookings = new Map(list.filter(unfixedBooking).map((c) =>
+    [c.key, c.downtimeMin * MINUTE + changeEnd(c, bufferMin) - c.end]));
+  const jobs = bookings.size ? new Map(list.map((c) => [c.key, c])) : null;
+  const keepSlices = includeSlices || bookings.size > 0 || (now != null && points[0] < now) || list.some((c) => c.rolling);
   let rollingFallback = false;
   let rollingTimedOut = false;
   const limited = new Map();
@@ -1219,6 +1438,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
         clock ||= new BusinessClock(businessHours, timeZone);
         s[CLOCK] = clock;
       }
+      if ((type === 'collision' || type === 'covered') && members.some((key) => bookings.has(key))) s[BOOKINGS] = bookings;
       ev.services[svc.id] = s;
     }
     addAlternatives(s.alternatives, alternatives);
@@ -1227,6 +1447,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
       if (!s.slices) s.slices = [];
       for (const part of slices) {
         const { svc, type, t0, t1, ...detail } = part;
+        if (s[BOOKINGS] && !part.complete) detail[PARTIAL] = partialBookings(part, jobs, checkBudget);
         s.slices.push({ start: t0, end: t1, ...detail });
       }
     }
@@ -1318,9 +1539,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
   }
 
   const finish = (ev) => {
-    const services = Object.values(ev.services)
-      .map((s) => ({ ...s, minutes: displayMinutes(s.intervals) }))
-      .sort((a, b) => b.costPerHour * b.minutes - a.costPerHour * a.minutes);
+    const services = Object.values(ev.services);
     return { ...eventSummary(ev, services, now, checkBudget, planning), id: `${ev.type}:${ev.changes.join('+')}` };
   };
   const all = [...events.values()].map(finish);
@@ -1437,7 +1656,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
       for (const s of ev.services) {
         // The planner combines unchanged and newly evaluated components.
         // Keep only the time and scenario index needed to re-price them.
-        if (s.slices?.some((p) => p[IMPACT])) {
+        if (s.unfixed || s.slices?.some((p) => p[IMPACT])) {
           s[IMPACT] = s.slices.map((p) => ({ start: p.start, end: p.end, [IMPACT]: p[IMPACT] }));
         }
         delete s.slices;
@@ -1452,6 +1671,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
       exposures: exposures.filter((e) => !e.past).length,
       alone: liveAlone.length,
       costAtRisk, downtimeCost: cost,
+      ...unfixedSummary(liveCollisions),
       ...(basis && { costBasis: basis }),
     },
   };
@@ -1504,7 +1724,7 @@ function stillAffected(target, remaining) {
 // lead time stays put. Skip a collision if no move improves it and keep
 // looking for improvements elsewhere.
 function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, slotMin = 30, maxMoves = 12, leadMin = 30,
-  businessHours, timeZone,
+  businessHours, timeZone, preferExact = true,
   maxTrials, budgetMs = 15000, displayKey = (key) => key, rollingBudgetMs }) {
   const deadline = Date.now() + budgetMs;
   const monotonicDeadline = performance.now() + budgetMs;
@@ -1595,13 +1815,9 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     return result;
   }
 
-  // A duration is a scheduling option only. Until a plan is applied, every
-  // analysis (including the baseline) still uses the entire booked window.
-  const flexible = new Set(changes.filter((c) => Number.isSafeInteger(c.downtimeMin) &&
-    c.downtimeMin > 0 && c.downtimeMin * MINUTE < c.end - c.start).map((c) => c.key));
-  // Only an explicit preference can trade a clean relocation for two
-  // exact-time writes. A downtime declaration alone keeps the usual order.
-  const preferExact = new Set(changes.filter((c) => c.preferExact && flexible.has(c.key)).map((c) => c.key));
+  // This preference is site-wide. Both searches keep the other kind of
+  // move available if the preferred one cannot clear the risk safely.
+  const flexible = new Set(changes.filter(unfixedBooking).map((c) => c.key));
 
   // Exact times need not line up with the ordinary relocation grid. Try
   // the edges of each gap: a 20-minute reboot can fit between 02:07 and
@@ -1711,8 +1927,8 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   }
 
   function* destinations(keys) {
-    yield* candidates(keys, true);
-    yield* candidates(keys);
+    yield* candidates(keys, preferExact);
+    yield* candidates(keys, !preferExact);
   }
   const stepFor = (c) => ({ key: c.key, to: { start: c.t, end: c.t + c.dur }, window: c.window.name, exact: c.exact });
 
@@ -1746,6 +1962,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     });
     const trial = (choices) => evaluate(relocated(choices), true);
     let best = null;
+    let relocation = null;
     let trials = 0;
     // A repeatable trial count for the short search, scaled down on large
     // schedules. Only the outer invocation deadline may terminate it early.
@@ -1762,13 +1979,15 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       trials++;
     };
     try {
-      // Fewer writes first. Within the same number of writes prefer
-      // keeping work in its booking, then minimize displacement.
+      // Save a clean single relocation as a fallback while trying two
+      // exact slots. Never spend a second write on a partial solution.
       for (const one of destinations(single)) {
         checkTrial();
         const r = trial([one]);
         if (clean(r) && safeTransition(current, r)) {
-          best = { choices: [one], delay: one.delay };
+          const solution = { choices: [one], delay: one.delay };
+          if (preferExact && !one.exact && maxMoves >= 2 && flexible.size >= 2) relocation = solution;
+          else best = solution;
           break;
         }
       }
@@ -1806,7 +2025,8 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
             }
           }
         }
-        if (flexible.size) {
+        if (!preferExact && !target) pairs(partners, false, false);
+        if (!best && flexible.size) {
           // The first slot's edges become possible exact times for the
           // second. Try both orders for two declarations (doing the
           // shorter job first can save a wait), grid first for a mix.
@@ -1822,13 +2042,14 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
             link(b, a);
           }
           pairs(exactSecond, true, true);
-          if (!best && !target) pairs(exactSecond, false, true);
+          if (!best && !target && !relocation) pairs(exactSecond, false, true);
         }
-        if (!best && !target) pairs(partners, false, false);
+        if (preferExact && !best && !target && !relocation) pairs(partners, false, false);
       }
     } catch (error) {
       if (error !== fallback) throw error;
     }
+    best ||= relocation;
     if (!best) return null;
     const final = evaluate(relocated(best.choices));
     checkBudget();
@@ -1944,7 +2165,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       // Do not consume the booking's remaining slack just to shorten
       // the same risk. A pair may do so only with a proven clean finish.
       if (cand.exact && !targetGone) continue;
-      const rank = [sc[0], sc[1], Number(stillInOutage), sc[2], Number(extra), Number(!cand.exact), cand.delay];
+      const rank = [sc[0], sc[1], Number(stillInOutage), sc[2], Number(extra), Number(cand.exact !== preferExact), cand.delay];
       const step = { ...stepFor(cand), target: target.id };
       let sequence;
       if (steps.some((s) => s.key === cand.key)) {
@@ -1955,7 +2176,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       if (targetGone && !extra && !resExp.some((e) => !curExp.some((o) => o.id === e.id))) {
         // Use the same trials and prefix checks as the pair fallback. Don't
         // spend the extra write if it leaves less than one per remaining risk.
-        if (!cand.exact && trials < trialLimit && target.changes.length === 2 && target.changes.every((k) => preferExact.has(k))) {
+        if (preferExact && !cand.exact && trials < trialLimit && target.changes.filter((k) => flexible.has(k)).length >= 2) {
           const pair = exactPair();
           if (pair && !better(sc, score(pair.final))) {
             const { collisions, exposures } = pair.final.totals;
@@ -1991,7 +2212,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
       changeEnd({ ...m.to, bufferMin: changes.find((c) => c.key === m.key).bufferMin }, bufferMin)));
     if (!risk || (partial && partner && remaining.some((e) => e.id === risk.id && e.start === risk.start && e.end === risk.end))) {
       const needed = partner || later[0];
-      return { ...move, ...kind('free'), partial: false,
+      return { ...move, ...kind('free'), partial: false, ...(needed && { freesFor: needed.key }),
         reason: needed ? `Frees the slot for ${displayKey(needed.key)}.` : 'Completes the proposed sequence.' };
     }
     const names = risk.services.map((s) => s.name).join(', ');
@@ -2058,7 +2279,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     if (!res) return { collisions: null, exposures: null, costAtRisk: null };
     const { collisions, exposures, costAtRisk } = res.totals;
     const basis = costBasis(live(res));
-    return { collisions, exposures, costAtRisk, ...(basis && { costBasis: basis }) };
+    return { collisions, exposures, costAtRisk, ...unfixedSummary(live(res)), ...(basis && { costBasis: basis }) };
   };
   const collisions = current ? live(current) : [];
   const exposures = current ? liveExposures(current) : [];
@@ -2127,6 +2348,7 @@ module.exports = {
   serviceCut,
   failureWitness,
   collisionCost,
+  unfixedSummary,
   costBasis,
   DEFAULT_BUSINESS_HOURS,
   validBusinessHours,
@@ -2135,11 +2357,13 @@ module.exports = {
   minimalSubsets,
   minimalCovers,
   changeEnd,
+  unfixedBooking,
   analyze,
   clipEvent,
   splitExposure,
   proposeReslot,
   safeTransition,
+  stillAffected,
   suggestGroups,
   singlePointsOfFailure,
 };

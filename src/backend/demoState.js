@@ -7,7 +7,7 @@ import * as jira from './jira.js';
 import * as store from './store.js';
 import { MAX_CHANGES } from './store.js';
 import { projectWindows } from './windows.js';
-import { parseWork, replaceWork, workFields } from './work.js';
+import { replaceWork } from './work.js';
 import { ciMatcher, demoDowntimeLabel, demoFields, demoJql, discover, fieldIds, isPinned, mapping, matchesRow, parseIssue, retentionCutoff, writeIssue } from './fields.js';
 import { requireAdmin, requireEdit, visibleSetup, syncQuietly } from './service.js';
 import { localAtFor, localDayDiff, nextSaturday, plural, safeZone, satOf, shiftLocal } from './time.js';
@@ -26,19 +26,6 @@ const demoDescription = (c) => [
   'Its planned window lives in the Outage check section (Last Path) in the sidebar of this work item.',
 ];
 
-// Display only. After an exact demo reboot, the original declaration
-// equals the whole new slot. It is no longer a scheduling option. Keep
-// the stored warning in signatures, and surface any other label problem.
-export function displayWork(row, work = row) {
-  const view = workFields(work);
-  const minutes = row?.demo && demoSlots.get(row.ref)?.downtimeMin;
-  if (minutes && row.end - row.start === minutes * 60000 && view.labelWarning && !view.downtimeMin) {
-    const expected = parseWork([demoDowntimeLabel(minutes)], 1, row.start, row.end);
-    if (view.labelWarning === expected.labelWarning) delete view.labelWarning;
-  }
-  return view;
-}
-
 // Use recorded slot receipts, never JQL or a shared label, to identify
 // the work items whose declaration this installation created. A sync can
 // legitimately clear downtimeMin after Apply or a Jira label edit.
@@ -53,22 +40,28 @@ function declarations(settings) {
   return entries;
 }
 
-// Local resets and retention on removal have no Jira date write to
-// attach the label change to. Use a single add/remove as the admin,
-// preserving unrelated labels, and verify even after a lost receipt.
-async function editDeclarations(entries, add, deadline) {
+// A local reset has no date write to attach the label edits to. Restore
+// both markers together as the admin and verify even after a lost receipt.
+// On removal we only undo the original declarations, as before.
+async function editDemoLabels(entries, reset, deadline) {
   const results = await Promise.allSettled(entries.map(async ({ id, downtimeMin }) => {
-    const label = demoDowntimeLabel(downtimeMin);
-    const read = async () => {
+    const pending = async () => {
       const item = await jira.getIssueBasics(id, { asUserIdentity: true, deadline });
       if (item.id !== id || !item.labelsKnown) throw new Error('Could not check the demo labels.');
-      return item.labels.includes(label);
+      const edits = [];
+      if (reset && item.labels.includes(jira.MOVED)) edits.push({ remove: jira.MOVED });
+      if (downtimeMin) {
+        const label = demoDowntimeLabel(downtimeMin);
+        if (item.labels.includes(label) !== reset) edits.push(reset ? { add: label } : { remove: label });
+      }
+      return edits;
     };
-    if (await read() === add) return;
+    const edits = await pending();
+    if (!edits.length) return;
     await requireEdit(id, deadline);
-    try { await jira.updateFields(id, {}, deadline, false, [add ? { add: label } : { remove: label }]); }
+    try { await jira.updateFields(id, {}, deadline, false, edits); }
     catch (e) { if (!jira.uncertainWrite(e)) throw e; }
-    if (await read() !== add) throw new Error('Jira did not confirm the demo label.');
+    if ((await pending()).length) throw new Error('Jira did not confirm the demo labels.');
   }));
   return results.filter((r) => r.status === 'rejected').length;
 }
@@ -547,6 +540,7 @@ async function resetTarget(settings, current, membership, deadline) {
   return {
     ...membership, previousCount: current.length, rows, unreadable, saturday: sat.ms,
     ids, windows: demoWindows(sat, zone),
+    moved: ids.filter((id) => !visible[id]?.labelsKnown || visible[id].labels.includes(jira.MOVED)),
     missingDemo: planned.filter((p) => !refs[p.ref]).length,
   };
 }
@@ -583,7 +577,15 @@ export async function resetDemo({ confirmDrops } = {}) {
       await store.checkRevision(revision);
       await store.publish(target, op.drop, local, { topology: map, windows, missing: unreadable.filter((id) => rows.some((c) => c.id === id)) });
     }, { resumeReset: true });
-    const labelFailures = source ? 0 : await editDeclarations(declarations(next), true, deadline - 2500);
+    let labelFailures = 0;
+    if (!source) {
+      const restore = new Map(declarations(next).map((entry) => [entry.id, entry]));
+      const moved = new Set(op.moved || ids);
+      for (const { id } of rows) {
+        if (moved.has(id) && !restore.has(id) && !next.teamIds?.includes(id)) restore.set(id, { id });
+      }
+      labelFailures = await editDemoLabels([...restore.values()], true, deadline - 2500);
+    }
     if (source && !unreadable.length) {
       await writeDemoRows(next, rows, deadline - 2500);
       if (next.demoSource) {
@@ -611,7 +613,8 @@ export async function resetDemo({ confirmDrops } = {}) {
       unreadableDemo: unreadable.length,
       warning: [
         unreadable.length && `${plural(unreadable.length, 'demo work item')} could not be checked. Last Path cannot read ${unreadable.length === 1 ? 'it' : 'them'}. The references were kept.`,
-        labelFailures && 'Jira could not confirm every reboot duration label. Check the SSO work items before planning.',
+        (labelFailures || (source && !next.demoSource)) &&
+          'Jira could not confirm all demo changes. Check the reboot duration labels and last-path-moved before planning.',
       ].filter(Boolean).join(' ') || null,
     };
   });
@@ -691,6 +694,8 @@ export async function removeDemo({ deleteIssues }) {
     const clean = {
       source: store.manualSource(), bufferMin: settings.bufferMin ?? 30, tz: settings.tz || 'UTC', tzSet: !!(settings.tzSet || settings.seeded || settings.mapSource),
       ...(previous || (imported || settings.pendingDemo ? settings : {})),
+      // Site-wide policy outlives the sample schedule and its saved team snapshot.
+      preferExact: settings.preferExact !== false, projectAdminsOnly: settings.projectAdminsOnly === true,
       seeded: false, demoSource: false, topologyVersion: (settings.topologyVersion || 0) + 1,
     };
     for (const key of ['removal', 'resetting', 'pendingDemo', 'demoIds', 'demoRefs', 'teamIds', 'demoWarning', 'retryDemoSource', 'demoWrittenAt', 'demoTypeId', 'issueType', 'seededAt', 'projectKey']) delete clean[key];
@@ -778,7 +783,7 @@ export async function removeDemo({ deleteIssues }) {
     }
 
     if (!op.deleteIssues && op.declarations?.length) {
-      op.labelFailures = await editDeclarations(op.declarations, false, jiraDeadline);
+      op.labelFailures = await editDemoLabels(op.declarations, false, jiraDeadline);
       delete op.declarations;
       await save();
     }

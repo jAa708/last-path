@@ -69,7 +69,10 @@ test('demo: exactly the planted red collisions, amber exposure and planned outag
   assert.deepEqual(pay.services.map((s) => s.id), ['payroll']);
   const sso = res.collisions.find((c) => c.changes.join('+') === 'D03+D04');
   assert.deepEqual(sso.services.map((s) => s.id).sort(), ['hr', 'login']);
-  assert.deepEqual(sso.services.map((s) => s.minutes), [360, 360]); // 330 booked + 30 rollback
+  assert.deepEqual(sso.services.map((s) => s.minutes), [70, 70]); // 40 declared + 30 rollback
+  assert.equal(sso.end - sso.start, 360 * 60000); // Any time in the full booking and buffer is still at risk.
+  assert.equal(sso.unfixedMinutes, 70);
+  assert.ok(demoChanges().every((c) => !Object.hasOwn(c, 'preferExact')));
   const web = res.collisions.find((c) => c.changes.join('+') === 'D05+D06+D07');
   assert.deepEqual(web.services.map((s) => s.id), ['store']);
   assert.deepEqual(res.exposures.map((e) => e.changes.join('+')), ['D08+D09']);
@@ -113,7 +116,8 @@ test('what-if: domain controllers needing 2 of 3 turns the amber pair into an ou
   // SSO pair alone. Counting their outages separately does not double-bill login.
   const login = res.collisions.find((c) => c.services.some((s) => s.id === 'login'));
   assert.deepEqual(login.alternatives, [['D03', 'D04'], ['D08', 'D09']]);
-  assert.equal(res.totals.costAtRisk, 249600 + 4000 + 3000);
+  assert.equal(login.services.find((s) => s.id === 'login').minutes, 70 + 60);
+  assert.equal(res.totals.costAtRisk, 101700 + 30000 + 4000 + 3000);
 });
 
 test('what-if: making the web farm 1-of-4 removes the triple collision', () => {

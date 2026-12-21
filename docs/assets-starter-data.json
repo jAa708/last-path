@@ -1,0 +1,521 @@
+{
+  "data": {
+    "items": [
+      {
+        "name": "core-sw-1",
+        "kind": "Core switch",
+        "location": "DC1"
+      },
+      {
+        "name": "core-sw-2",
+        "kind": "Core switch",
+        "location": "DC2"
+      },
+      {
+        "name": "fw-1",
+        "kind": "Firewall",
+        "location": "DC1"
+      },
+      {
+        "name": "fw-2",
+        "kind": "Firewall",
+        "location": "DC2"
+      },
+      {
+        "name": "lb-1",
+        "kind": "Load balancer",
+        "location": "DC1"
+      },
+      {
+        "name": "lb-2",
+        "kind": "Load balancer",
+        "location": "DC2"
+      },
+      {
+        "name": "isp-a",
+        "kind": "Internet uplink",
+        "location": "DC1"
+      },
+      {
+        "name": "isp-b",
+        "kind": "Internet uplink",
+        "location": "DC2"
+      },
+      {
+        "name": "dns-1",
+        "kind": "DNS server",
+        "location": "DC1"
+      },
+      {
+        "name": "dns-2",
+        "kind": "DNS server",
+        "location": "DC2"
+      },
+      {
+        "name": "ad-dc-1",
+        "kind": "Domain controller",
+        "location": "DC1"
+      },
+      {
+        "name": "ad-dc-2",
+        "kind": "Domain controller",
+        "location": "DC2"
+      },
+      {
+        "name": "ad-dc-3",
+        "kind": "Domain controller",
+        "location": "DC2"
+      },
+      {
+        "name": "sso-1",
+        "kind": "SSO server",
+        "location": "DC1"
+      },
+      {
+        "name": "sso-2",
+        "kind": "SSO server",
+        "location": "DC2"
+      },
+      {
+        "name": "san-a",
+        "kind": "Storage array",
+        "location": "DC1"
+      },
+      {
+        "name": "san-b",
+        "kind": "Storage array",
+        "location": "DC2"
+      },
+      {
+        "name": "pay-app-1",
+        "kind": "Payroll app server",
+        "location": "DC1"
+      },
+      {
+        "name": "pay-app-2",
+        "kind": "Payroll app server",
+        "location": "DC1"
+      },
+      {
+        "name": "pay-app-3",
+        "kind": "Payroll app server",
+        "location": "DC2"
+      },
+      {
+        "name": "pay-db-1",
+        "kind": "Payroll database",
+        "location": "DC1",
+        "runsOn": [
+          "san-a"
+        ]
+      },
+      {
+        "name": "pay-db-2",
+        "kind": "Payroll database",
+        "location": "DC2",
+        "runsOn": [
+          "san-b"
+        ]
+      },
+      {
+        "name": "web-1",
+        "kind": "Store web server",
+        "location": "DC1"
+      },
+      {
+        "name": "web-2",
+        "kind": "Store web server",
+        "location": "DC1"
+      },
+      {
+        "name": "web-3",
+        "kind": "Store web server",
+        "location": "DC2"
+      },
+      {
+        "name": "web-4",
+        "kind": "Store web server",
+        "location": "DC2"
+      },
+      {
+        "name": "cache-1",
+        "kind": "Store cache",
+        "location": "DC1"
+      },
+      {
+        "name": "cache-2",
+        "kind": "Store cache",
+        "location": "DC2"
+      },
+      {
+        "name": "store-db-1",
+        "kind": "Store database",
+        "location": "DC1",
+        "runsOn": [
+          "san-a"
+        ]
+      },
+      {
+        "name": "store-db-2",
+        "kind": "Store database",
+        "location": "DC2",
+        "runsOn": [
+          "san-b"
+        ]
+      },
+      {
+        "name": "pay-api-1",
+        "kind": "Payments API node",
+        "location": "DC1"
+      },
+      {
+        "name": "pay-api-2",
+        "kind": "Payments API node",
+        "location": "DC2"
+      },
+      {
+        "name": "mx-1",
+        "kind": "Mail gateway",
+        "location": "DC1"
+      },
+      {
+        "name": "mx-2",
+        "kind": "Mail gateway",
+        "location": "DC2"
+      },
+      {
+        "name": "mail-1",
+        "kind": "Mailbox server",
+        "location": "DC1"
+      },
+      {
+        "name": "mail-2",
+        "kind": "Mailbox server",
+        "location": "DC2"
+      },
+      {
+        "name": "wms-app-1",
+        "kind": "Warehouse app server",
+        "location": "DC1"
+      },
+      {
+        "name": "wms-app-2",
+        "kind": "Warehouse app server",
+        "location": "DC2"
+      },
+      {
+        "name": "wms-db-1",
+        "kind": "Warehouse database",
+        "location": "DC1",
+        "runsOn": [
+          "san-a"
+        ]
+      },
+      {
+        "name": "wms-db-2",
+        "kind": "Warehouse database",
+        "location": "DC2",
+        "runsOn": [
+          "san-b"
+        ]
+      },
+      {
+        "name": "wifi-ctrl-1",
+        "kind": "Warehouse Wi-Fi controller",
+        "location": "DC1"
+      },
+      {
+        "name": "wifi-ctrl-2",
+        "kind": "Warehouse Wi-Fi controller",
+        "location": "DC2"
+      },
+      {
+        "name": "dwh-1",
+        "kind": "Data warehouse",
+        "location": "DC2"
+      },
+      {
+        "name": "hr-app-1",
+        "kind": "HR portal server",
+        "location": "DC1"
+      },
+      {
+        "name": "hr-app-2",
+        "kind": "HR portal server",
+        "location": "DC2"
+      }
+    ],
+    "groups": [
+      {
+        "name": "Core switches",
+        "minimum": 1,
+        "members": [
+          "core-sw-1",
+          "core-sw-2"
+        ]
+      },
+      {
+        "name": "Firewalls",
+        "minimum": 1,
+        "members": [
+          "fw-1",
+          "fw-2"
+        ]
+      },
+      {
+        "name": "Load balancers",
+        "minimum": 1,
+        "members": [
+          "lb-1",
+          "lb-2"
+        ]
+      },
+      {
+        "name": "Internet uplinks",
+        "minimum": 1,
+        "members": [
+          "isp-a",
+          "isp-b"
+        ]
+      },
+      {
+        "name": "DNS servers",
+        "minimum": 1,
+        "members": [
+          "dns-1",
+          "dns-2"
+        ]
+      },
+      {
+        "name": "Domain controllers",
+        "minimum": 1,
+        "members": [
+          "ad-dc-1",
+          "ad-dc-2",
+          "ad-dc-3"
+        ]
+      },
+      {
+        "name": "SSO servers",
+        "minimum": 1,
+        "members": [
+          "sso-1",
+          "sso-2"
+        ]
+      },
+      {
+        "name": "Payroll app cluster",
+        "minimum": 2,
+        "members": [
+          "pay-app-1",
+          "pay-app-2",
+          "pay-app-3"
+        ]
+      },
+      {
+        "name": "Payroll database (primary / replica)",
+        "minimum": 1,
+        "members": [
+          "pay-db-1",
+          "pay-db-2"
+        ]
+      },
+      {
+        "name": "Store web farm",
+        "minimum": 2,
+        "members": [
+          "web-1",
+          "web-2",
+          "web-3",
+          "web-4"
+        ]
+      },
+      {
+        "name": "Store cache",
+        "minimum": 1,
+        "members": [
+          "cache-1",
+          "cache-2"
+        ]
+      },
+      {
+        "name": "Store database (primary / replica)",
+        "minimum": 1,
+        "members": [
+          "store-db-1",
+          "store-db-2"
+        ]
+      },
+      {
+        "name": "Payments API nodes",
+        "minimum": 1,
+        "members": [
+          "pay-api-1",
+          "pay-api-2"
+        ]
+      },
+      {
+        "name": "Mail gateways",
+        "minimum": 1,
+        "members": [
+          "mx-1",
+          "mx-2"
+        ]
+      },
+      {
+        "name": "Mailbox servers",
+        "minimum": 1,
+        "members": [
+          "mail-1",
+          "mail-2"
+        ]
+      },
+      {
+        "name": "Warehouse app servers",
+        "minimum": 1,
+        "members": [
+          "wms-app-1",
+          "wms-app-2"
+        ]
+      },
+      {
+        "name": "Warehouse database (primary / replica)",
+        "minimum": 1,
+        "members": [
+          "wms-db-1",
+          "wms-db-2"
+        ]
+      },
+      {
+        "name": "Warehouse Wi-Fi controllers",
+        "minimum": 1,
+        "members": [
+          "wifi-ctrl-1",
+          "wifi-ctrl-2"
+        ]
+      },
+      {
+        "name": "HR portal servers",
+        "minimum": 1,
+        "members": [
+          "hr-app-1",
+          "hr-app-2"
+        ]
+      }
+    ],
+    "services": [
+      {
+        "name": "Payroll",
+        "users": 2400,
+        "cost": 18000,
+        "offHoursCost": 4000,
+        "groups": [
+          "Core switches",
+          "Firewalls",
+          "DNS servers",
+          "Domain controllers",
+          "Payroll app cluster",
+          "Payroll database (primary / replica)"
+        ]
+      },
+      {
+        "name": "Customer login (SSO)",
+        "users": 85000,
+        "cost": 42000,
+        "offHoursCost": 30000,
+        "groups": [
+          "Core switches",
+          "Load balancers",
+          "DNS servers",
+          "Domain controllers",
+          "SSO servers"
+        ]
+      },
+      {
+        "name": "Online store",
+        "users": 120000,
+        "cost": 65000,
+        "offHoursCost": 45000,
+        "groups": [
+          "Internet uplinks",
+          "Core switches",
+          "Firewalls",
+          "Load balancers",
+          "DNS servers",
+          "Store web farm",
+          "Store cache",
+          "Store database (primary / replica)"
+        ]
+      },
+      {
+        "name": "Payments API",
+        "users": 40000,
+        "cost": 50000,
+        "offHoursCost": 36000,
+        "groups": [
+          "Internet uplinks",
+          "Core switches",
+          "Firewalls",
+          "Load balancers",
+          "Payments API nodes",
+          "Store database (primary / replica)"
+        ]
+      },
+      {
+        "name": "Email",
+        "users": 3100,
+        "cost": 9000,
+        "offHoursCost": 3000,
+        "groups": [
+          "Internet uplinks",
+          "Core switches",
+          "Firewalls",
+          "DNS servers",
+          "Domain controllers",
+          "Mail gateways",
+          "Mailbox servers"
+        ]
+      },
+      {
+        "name": "Warehouse scanning",
+        "users": 600,
+        "cost": 26000,
+        "offHoursCost": 18000,
+        "groups": [
+          "Core switches",
+          "DNS servers",
+          "Warehouse Wi-Fi controllers",
+          "Warehouse app servers",
+          "Warehouse database (primary / replica)"
+        ]
+      },
+      {
+        "name": "Reporting",
+        "users": 300,
+        "cost": 1500,
+        "offHoursCost": 600,
+        "groups": [
+          "Core switches"
+        ],
+        "items": [
+          "dwh-1",
+          "san-b"
+        ]
+      },
+      {
+        "name": "HR portal",
+        "users": 3100,
+        "cost": 3000,
+        "offHoursCost": 600,
+        "groups": [
+          "Core switches",
+          "Load balancers",
+          "DNS servers",
+          "SSO servers",
+          "HR portal servers"
+        ]
+      }
+    ]
+  },
+  "completed": true
+}

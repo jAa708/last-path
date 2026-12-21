@@ -70,8 +70,8 @@ describe('Round 3b server integration', () => {
     const { data: m } = await uiHandler.boardMaintenance({});
     assert.deepEqual([m.syncPending, m.syncRemaining, m.factsFailed], [false, 0, false]);
     const { changes, safe, naive, collisions, exposures, alone, costAtRisk, downtimeCost } = b.totals;
-    assert.deepEqual([changes, safe, naive, collisions, exposures, alone, costAtRisk, downtimeCost], [25, 15, 38, 3, 1, 1, 249600, 251100]);
-    assert.equal(b.windows[0].totals.costAtRisk, 249600);
+    assert.deepEqual([changes, safe, naive, collisions, exposures, alone, costAtRisk, downtimeCost], [25, 15, 38, 3, 1, 1, 101700, 103200]);
+    assert.equal(b.windows[0].totals.costAtRisk, 101700);
     assert.equal(b.windows.some((w) => w.id === 'other'), false);
     assert.equal(b.windows.flatMap((w) => w.collisions).length, collisions);
     assert.equal(b.totals.costBasis, 'outside business hours, rates by service');

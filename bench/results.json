@@ -2,21 +2,21 @@
   "meta": {
     "mode": "full",
     "command": "node bench\\run_bench.js",
-    "startedUtc": "2026-12-21T18:44:49.392Z",
+    "startedUtc": "2026-12-21T20:04:01.715Z",
     "node": "v26.15.1",
     "platform": "win32",
     "arch": "x64",
-    "gitHead": "f1e11f776cc6642eff9fb1a96db11df9b379c6ef",
+    "gitHead": "3f8b0dfa177fac37fe9f6f85e32842346b34a327",
     "gitSource": "LAST_PATH_GIT_HEAD",
     "sha256": {
       "bench/PREREGISTRATION.md": "5560973c1fa8d3386d4229b4e818860674f21c4ac665ede8d4e7c3621a5fc01c",
-      "bench/run_bench.js": "679abf930b0a06b0ba81fe50ca8b6c6e1e9a80f9dbd0ed3af1ac2131e30db28b",
+      "bench/run_bench.js": "6fdab239ee17d704f1cd18d8a00148cd95ae0a0eb381a17c467ebd11b554d94a",
       "bench/bruteforce.js": "67ccf51ebca2f0e9623a00049b0ad06cd4600981885f63d6b46c918da0c4f455",
       "src/engine/generator.js": "72445ad77ff189188110af5b73773cd694747acfb61dbe5a64898b023d2c2d01",
-      "src/engine/index.js": "b4a3d6040d841a62329f191fb538485877c4ab9f2c4df1ae9529f336b0b4ce36",
+      "src/engine/index.js": "4fc0ceeefd8ddc610fc0d9d095c744f3269c26e127ec335c9366a2a054f15fac",
       "src/engine/rates.js": "33a195eeff901fe7e627d7f5e2a2c3555a8486fdf3d140e666a4206bf726114f",
-      "src/engine/demo.js": "b71353b80921cbc5e7186b882eafd06856a9e8e2e6ca578167b573358a8676cd",
-      "src/engine/extras.js": "b271b902d54bd574c0112c28d9445d8af8623e3e28b9f95cf30f4436906f044d"
+      "src/engine/demo.js": "6a26ac40195fbaa0a78d94085e412171b3e01c9c148ffef48eb57f0fc98f5d1e",
+      "src/engine/extras.js": "a9080c8c750e23e4d9287c707596280b4e1a8641bacb69972fa51878a3bed176"
     },
     "counts": {
       "companies": 1000,
@@ -32,7 +32,7 @@
       "warnings": 28,
       "outages": 3
     },
-    "elapsedMs": 35920.95849999999
+    "elapsedMs": 78475.9593
   },
   "rows": [
     {
@@ -120401,7 +120401,7 @@
       {
         "shape": "repeat",
         "seed": 1,
-        "analyzeMs": 2.9791000000004715,
+        "analyzeMs": 6.261500000000524,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120413,7 +120413,7 @@
       {
         "shape": "repeat",
         "seed": 2,
-        "analyzeMs": 3.0891000000010536,
+        "analyzeMs": 4.924200000001292,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120425,7 +120425,7 @@
       {
         "shape": "repeat",
         "seed": 3,
-        "analyzeMs": 2.549199999999473,
+        "analyzeMs": 5.7391999999999825,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120437,7 +120437,7 @@
       {
         "shape": "repeat",
         "seed": 4,
-        "analyzeMs": 3.7541999999994005,
+        "analyzeMs": 7.86160000000018,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120449,7 +120449,7 @@
       {
         "shape": "repeat",
         "seed": 5,
-        "analyzeMs": 2.5463999999992666,
+        "analyzeMs": 5.399499999999534,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120461,7 +120461,7 @@
       {
         "shape": "repeat",
         "seed": 6,
-        "analyzeMs": 2.5311000000001513,
+        "analyzeMs": 3.411499999998341,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120473,7 +120473,7 @@
       {
         "shape": "repeat",
         "seed": 7,
-        "analyzeMs": 1.9092000000000553,
+        "analyzeMs": 3.378000000000611,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120485,7 +120485,7 @@
       {
         "shape": "repeat",
         "seed": 8,
-        "analyzeMs": 2.1162999999996828,
+        "analyzeMs": 3.565999999998894,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120497,7 +120497,7 @@
       {
         "shape": "repeat",
         "seed": 9,
-        "analyzeMs": 1.930899999999383,
+        "analyzeMs": 4.251400000001013,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120509,7 +120509,7 @@
       {
         "shape": "repeat",
         "seed": 10,
-        "analyzeMs": 1.9837999999999738,
+        "analyzeMs": 2.9153000000005704,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120521,7 +120521,7 @@
       {
         "shape": "repeat",
         "seed": 11,
-        "analyzeMs": 1.748700000000099,
+        "analyzeMs": 4.062800000003335,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120533,7 +120533,7 @@
       {
         "shape": "repeat",
         "seed": 12,
-        "analyzeMs": 1.9619000000002416,
+        "analyzeMs": 4.993999999998778,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120545,7 +120545,7 @@
       {
         "shape": "repeat",
         "seed": 13,
-        "analyzeMs": 2.111000000000786,
+        "analyzeMs": 5.2282000000013795,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120557,7 +120557,7 @@
       {
         "shape": "repeat",
         "seed": 14,
-        "analyzeMs": 1.6997000000010303,
+        "analyzeMs": 6.378600000000006,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120569,7 +120569,7 @@
       {
         "shape": "repeat",
         "seed": 15,
-        "analyzeMs": 1.9169999999994616,
+        "analyzeMs": 8.03900000000067,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120581,7 +120581,7 @@
       {
         "shape": "repeat",
         "seed": 16,
-        "analyzeMs": 1.7070000000003347,
+        "analyzeMs": 6.874299999999494,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120593,7 +120593,7 @@
       {
         "shape": "repeat",
         "seed": 17,
-        "analyzeMs": 1.8912000000000262,
+        "analyzeMs": 8.63039999999819,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120605,7 +120605,7 @@
       {
         "shape": "repeat",
         "seed": 18,
-        "analyzeMs": 1.8606999999992695,
+        "analyzeMs": 5.4825999999993655,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120617,7 +120617,7 @@
       {
         "shape": "repeat",
         "seed": 19,
-        "analyzeMs": 1.5910000000003492,
+        "analyzeMs": 6.157599999998638,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120629,7 +120629,7 @@
       {
         "shape": "repeat",
         "seed": 20,
-        "analyzeMs": 1.6901999999990949,
+        "analyzeMs": 2.71310000000085,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120641,7 +120641,7 @@
       {
         "shape": "repeat",
         "seed": 21,
-        "analyzeMs": 2.1875,
+        "analyzeMs": 4.423800000000483,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120653,7 +120653,7 @@
       {
         "shape": "repeat",
         "seed": 22,
-        "analyzeMs": 2.2031999999999243,
+        "analyzeMs": 4.060300000001007,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120665,7 +120665,7 @@
       {
         "shape": "repeat",
         "seed": 23,
-        "analyzeMs": 2.030399999999645,
+        "analyzeMs": 4.824400000001333,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120677,7 +120677,7 @@
       {
         "shape": "repeat",
         "seed": 24,
-        "analyzeMs": 1.4578999999994267,
+        "analyzeMs": 2.180499999998574,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120689,7 +120689,7 @@
       {
         "shape": "repeat",
         "seed": 25,
-        "analyzeMs": 2.0424999999995634,
+        "analyzeMs": 5.693699999999808,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120701,7 +120701,7 @@
       {
         "shape": "repeat",
         "seed": 26,
-        "analyzeMs": 2.231999999999971,
+        "analyzeMs": 7.763500000000931,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120713,7 +120713,7 @@
       {
         "shape": "repeat",
         "seed": 27,
-        "analyzeMs": 2.0191999999988184,
+        "analyzeMs": 7.074800000002142,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120725,7 +120725,7 @@
       {
         "shape": "repeat",
         "seed": 28,
-        "analyzeMs": 2.1547999999984313,
+        "analyzeMs": 5.217499999998836,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120737,7 +120737,7 @@
       {
         "shape": "repeat",
         "seed": 29,
-        "analyzeMs": 1.5437999999994645,
+        "analyzeMs": 2.8938000000016473,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120749,7 +120749,7 @@
       {
         "shape": "repeat",
         "seed": 30,
-        "analyzeMs": 2.64089999999851,
+        "analyzeMs": 4.22360000000117,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120761,7 +120761,7 @@
       {
         "shape": "repeat",
         "seed": 31,
-        "analyzeMs": 2.4676999999992404,
+        "analyzeMs": 6.659500000001572,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120773,7 +120773,7 @@
       {
         "shape": "repeat",
         "seed": 32,
-        "analyzeMs": 1.3659999999999854,
+        "analyzeMs": 3.3646000000007916,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120785,7 +120785,7 @@
       {
         "shape": "repeat",
         "seed": 33,
-        "analyzeMs": 2.191899999999805,
+        "analyzeMs": 8.424200000001292,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120797,7 +120797,7 @@
       {
         "shape": "repeat",
         "seed": 34,
-        "analyzeMs": 1.5331999999998516,
+        "analyzeMs": 5.980500000001484,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120809,7 +120809,7 @@
       {
         "shape": "repeat",
         "seed": 35,
-        "analyzeMs": 2.10609999999906,
+        "analyzeMs": 6.9055999999982305,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120821,7 +120821,7 @@
       {
         "shape": "repeat",
         "seed": 36,
-        "analyzeMs": 1.6409999999996217,
+        "analyzeMs": 4.359000000000378,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120833,7 +120833,7 @@
       {
         "shape": "repeat",
         "seed": 37,
-        "analyzeMs": 2.13169999999991,
+        "analyzeMs": 2.439699999998993,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120845,7 +120845,7 @@
       {
         "shape": "repeat",
         "seed": 38,
-        "analyzeMs": 1.6048999999984517,
+        "analyzeMs": 6.480899999998655,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120857,7 +120857,7 @@
       {
         "shape": "repeat",
         "seed": 39,
-        "analyzeMs": 1.3983999999982188,
+        "analyzeMs": 1.8725999999987835,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120869,7 +120869,7 @@
       {
         "shape": "repeat",
         "seed": 40,
-        "analyzeMs": 2.0948000000007596,
+        "analyzeMs": 2.128600000000006,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120881,7 +120881,7 @@
       {
         "shape": "repeat",
         "seed": 41,
-        "analyzeMs": 1.3422000000009575,
+        "analyzeMs": 3.135999999998603,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120893,7 +120893,7 @@
       {
         "shape": "repeat",
         "seed": 42,
-        "analyzeMs": 1.9243999999998778,
+        "analyzeMs": 4.809700000001612,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120905,7 +120905,7 @@
       {
         "shape": "repeat",
         "seed": 43,
-        "analyzeMs": 1.825300000000425,
+        "analyzeMs": 3.875899999999092,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120917,7 +120917,7 @@
       {
         "shape": "repeat",
         "seed": 44,
-        "analyzeMs": 1.8061000000016065,
+        "analyzeMs": 1.9894999999996799,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120929,7 +120929,7 @@
       {
         "shape": "repeat",
         "seed": 45,
-        "analyzeMs": 1.7325000000000728,
+        "analyzeMs": 2.4623000000028696,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120941,7 +120941,7 @@
       {
         "shape": "repeat",
         "seed": 46,
-        "analyzeMs": 2.3127999999996973,
+        "analyzeMs": 2.7842000000018743,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120953,7 +120953,7 @@
       {
         "shape": "repeat",
         "seed": 47,
-        "analyzeMs": 1.912399999999252,
+        "analyzeMs": 3.3201999999982945,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120965,7 +120965,7 @@
       {
         "shape": "repeat",
         "seed": 48,
-        "analyzeMs": 1.535600000001068,
+        "analyzeMs": 3.3935999999994237,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120977,7 +120977,7 @@
       {
         "shape": "repeat",
         "seed": 49,
-        "analyzeMs": 1.7134000000005472,
+        "analyzeMs": 2.723500000000058,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -120989,7 +120989,7 @@
       {
         "shape": "repeat",
         "seed": 50,
-        "analyzeMs": 1.9503999999997177,
+        "analyzeMs": 4.0943999999981315,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121001,7 +121001,7 @@
       {
         "shape": "repeat",
         "seed": 51,
-        "analyzeMs": 1.3265000000010332,
+        "analyzeMs": 2.618399999999383,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121013,7 +121013,7 @@
       {
         "shape": "repeat",
         "seed": 52,
-        "analyzeMs": 1.441500000000815,
+        "analyzeMs": 2.717499999998836,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121025,7 +121025,7 @@
       {
         "shape": "repeat",
         "seed": 53,
-        "analyzeMs": 1.7945999999992637,
+        "analyzeMs": 4.372800000001007,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121037,7 +121037,7 @@
       {
         "shape": "repeat",
         "seed": 54,
-        "analyzeMs": 1.6707000000005792,
+        "analyzeMs": 3.8834999999999127,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121049,7 +121049,7 @@
       {
         "shape": "repeat",
         "seed": 55,
-        "analyzeMs": 1.9320999999999913,
+        "analyzeMs": 3.294499999999971,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121061,7 +121061,7 @@
       {
         "shape": "repeat",
         "seed": 56,
-        "analyzeMs": 2.0720000000001164,
+        "analyzeMs": 3.348500000000058,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121073,7 +121073,7 @@
       {
         "shape": "repeat",
         "seed": 57,
-        "analyzeMs": 1.9248999999999796,
+        "analyzeMs": 3.4161999999996624,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121085,7 +121085,7 @@
       {
         "shape": "repeat",
         "seed": 58,
-        "analyzeMs": 1.723100000001068,
+        "analyzeMs": 3.1146999999982654,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121097,7 +121097,7 @@
       {
         "shape": "repeat",
         "seed": 59,
-        "analyzeMs": 1.674300000000585,
+        "analyzeMs": 3.2233999999989464,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121109,7 +121109,7 @@
       {
         "shape": "repeat",
         "seed": 60,
-        "analyzeMs": 1.706000000000131,
+        "analyzeMs": 3.084900000001653,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121121,7 +121121,7 @@
       {
         "shape": "repeat",
         "seed": 61,
-        "analyzeMs": 1.923399999999674,
+        "analyzeMs": 3.3660999999992782,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121133,7 +121133,7 @@
       {
         "shape": "repeat",
         "seed": 62,
-        "analyzeMs": 1.359999999998763,
+        "analyzeMs": 5.66530000000057,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121145,7 +121145,7 @@
       {
         "shape": "repeat",
         "seed": 63,
-        "analyzeMs": 1.3769999999985885,
+        "analyzeMs": 5.594099999998434,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121157,7 +121157,7 @@
       {
         "shape": "repeat",
         "seed": 64,
-        "analyzeMs": 1.4518000000007305,
+        "analyzeMs": 5.03269999999975,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121169,7 +121169,7 @@
       {
         "shape": "repeat",
         "seed": 65,
-        "analyzeMs": 1.5475999999998749,
+        "analyzeMs": 3.0891000000010536,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121181,7 +121181,7 @@
       {
         "shape": "repeat",
         "seed": 66,
-        "analyzeMs": 1.3196000000007189,
+        "analyzeMs": 2.6983000000000175,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121193,7 +121193,7 @@
       {
         "shape": "repeat",
         "seed": 67,
-        "analyzeMs": 1.8703999999997905,
+        "analyzeMs": 4.178500000001804,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121205,7 +121205,7 @@
       {
         "shape": "repeat",
         "seed": 68,
-        "analyzeMs": 1.697599999999511,
+        "analyzeMs": 2.9133999999976368,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121217,7 +121217,7 @@
       {
         "shape": "repeat",
         "seed": 69,
-        "analyzeMs": 1.7765999999992346,
+        "analyzeMs": 1.8353000000024622,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121229,7 +121229,7 @@
       {
         "shape": "repeat",
         "seed": 70,
-        "analyzeMs": 2.0577999999986787,
+        "analyzeMs": 6.463200000001962,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121241,7 +121241,7 @@
       {
         "shape": "repeat",
         "seed": 71,
-        "analyzeMs": 1.6090999999996711,
+        "analyzeMs": 3.136500000000524,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121253,7 +121253,7 @@
       {
         "shape": "repeat",
         "seed": 72,
-        "analyzeMs": 1.7427000000006956,
+        "analyzeMs": 3.0362999999997555,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121265,7 +121265,7 @@
       {
         "shape": "repeat",
         "seed": 73,
-        "analyzeMs": 1.5679000000000087,
+        "analyzeMs": 2.5949000000000524,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121277,7 +121277,7 @@
       {
         "shape": "repeat",
         "seed": 74,
-        "analyzeMs": 1.7648999999983062,
+        "analyzeMs": 2.1666999999979453,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121289,7 +121289,7 @@
       {
         "shape": "repeat",
         "seed": 75,
-        "analyzeMs": 1.2741000000005442,
+        "analyzeMs": 2.540100000001985,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121301,7 +121301,7 @@
       {
         "shape": "repeat",
         "seed": 76,
-        "analyzeMs": 1.8277000000016415,
+        "analyzeMs": 3.4802999999992608,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121313,7 +121313,7 @@
       {
         "shape": "repeat",
         "seed": 77,
-        "analyzeMs": 1.9313999999994849,
+        "analyzeMs": 3.636500000000524,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121325,7 +121325,7 @@
       {
         "shape": "repeat",
         "seed": 78,
-        "analyzeMs": 1.7071999999989202,
+        "analyzeMs": 6.267700000000332,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121337,7 +121337,7 @@
       {
         "shape": "repeat",
         "seed": 79,
-        "analyzeMs": 1.6748999999999796,
+        "analyzeMs": 1.8629000000000815,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121349,7 +121349,7 @@
       {
         "shape": "repeat",
         "seed": 80,
-        "analyzeMs": 1.7739999999994325,
+        "analyzeMs": 3.258899999997084,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121361,7 +121361,7 @@
       {
         "shape": "repeat",
         "seed": 81,
-        "analyzeMs": 1.4785000000010768,
+        "analyzeMs": 3.04490000000078,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121373,7 +121373,7 @@
       {
         "shape": "repeat",
         "seed": 82,
-        "analyzeMs": 1.4513999999999214,
+        "analyzeMs": 1.4830000000001746,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121385,7 +121385,7 @@
       {
         "shape": "repeat",
         "seed": 83,
-        "analyzeMs": 1.3531999999995605,
+        "analyzeMs": 2.9359000000004016,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121397,7 +121397,7 @@
       {
         "shape": "repeat",
         "seed": 84,
-        "analyzeMs": 2.0032000000010157,
+        "analyzeMs": 1.9847000000008848,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121409,7 +121409,7 @@
       {
         "shape": "repeat",
         "seed": 85,
-        "analyzeMs": 1.9284000000006927,
+        "analyzeMs": 4.4909999999981665,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121421,7 +121421,7 @@
       {
         "shape": "repeat",
         "seed": 86,
-        "analyzeMs": 2.0164999999997235,
+        "analyzeMs": 4.182799999998679,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121433,7 +121433,7 @@
       {
         "shape": "repeat",
         "seed": 87,
-        "analyzeMs": 1.8537999999989552,
+        "analyzeMs": 5.399599999997008,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121445,7 +121445,7 @@
       {
         "shape": "repeat",
         "seed": 88,
-        "analyzeMs": 1.5638999999991938,
+        "analyzeMs": 5.890599999998813,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121457,7 +121457,7 @@
       {
         "shape": "repeat",
         "seed": 89,
-        "analyzeMs": 1.5648000000001048,
+        "analyzeMs": 5.726599999998143,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121469,7 +121469,7 @@
       {
         "shape": "repeat",
         "seed": 90,
-        "analyzeMs": 1.7536000000000058,
+        "analyzeMs": 5.51929999999993,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121481,7 +121481,7 @@
       {
         "shape": "repeat",
         "seed": 91,
-        "analyzeMs": 1.993800000000192,
+        "analyzeMs": 4.0033000000003085,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121493,7 +121493,7 @@
       {
         "shape": "repeat",
         "seed": 92,
-        "analyzeMs": 2.1774999999997817,
+        "analyzeMs": 4.392600000002858,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121505,7 +121505,7 @@
       {
         "shape": "repeat",
         "seed": 93,
-        "analyzeMs": 1.6638000000002648,
+        "analyzeMs": 3.6110999999982596,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121517,7 +121517,7 @@
       {
         "shape": "repeat",
         "seed": 94,
-        "analyzeMs": 1.4992999999994936,
+        "analyzeMs": 2.976200000000972,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121529,7 +121529,7 @@
       {
         "shape": "repeat",
         "seed": 95,
-        "analyzeMs": 1.6257999999997992,
+        "analyzeMs": 4.817399999999907,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121541,7 +121541,7 @@
       {
         "shape": "repeat",
         "seed": 96,
-        "analyzeMs": 1.5905000000002474,
+        "analyzeMs": 2.7400000000016007,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121553,7 +121553,7 @@
       {
         "shape": "repeat",
         "seed": 97,
-        "analyzeMs": 2.0002000000004045,
+        "analyzeMs": 3.3768999999992957,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121565,7 +121565,7 @@
       {
         "shape": "repeat",
         "seed": 98,
-        "analyzeMs": 1.9131000000015774,
+        "analyzeMs": 4.1886000000013155,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121577,7 +121577,7 @@
       {
         "shape": "repeat",
         "seed": 99,
-        "analyzeMs": 2.8945000000003347,
+        "analyzeMs": 5.673800000000483,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121589,7 +121589,7 @@
       {
         "shape": "repeat",
         "seed": 100,
-        "analyzeMs": 1.4025000000001455,
+        "analyzeMs": 2.7214999999996508,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121601,7 +121601,7 @@
       {
         "shape": "nested",
         "seed": 1,
-        "analyzeMs": 1.4808000000011816,
+        "analyzeMs": 3.4086000000024796,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121613,7 +121613,7 @@
       {
         "shape": "nested",
         "seed": 2,
-        "analyzeMs": 1.9097000000001572,
+        "analyzeMs": 4.227600000001985,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121625,7 +121625,7 @@
       {
         "shape": "nested",
         "seed": 3,
-        "analyzeMs": 1.603900000000067,
+        "analyzeMs": 3.762399999999616,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121637,7 +121637,7 @@
       {
         "shape": "nested",
         "seed": 4,
-        "analyzeMs": 1.7555000000011205,
+        "analyzeMs": 3.827900000000227,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121649,7 +121649,7 @@
       {
         "shape": "nested",
         "seed": 5,
-        "analyzeMs": 1.4413999999997031,
+        "analyzeMs": 3.2883999999976368,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121661,7 +121661,7 @@
       {
         "shape": "nested",
         "seed": 6,
-        "analyzeMs": 2.6550999999999476,
+        "analyzeMs": 4.839499999998225,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121673,7 +121673,7 @@
       {
         "shape": "nested",
         "seed": 7,
-        "analyzeMs": 1.5253000000011525,
+        "analyzeMs": 4.932300000000396,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121685,7 +121685,7 @@
       {
         "shape": "nested",
         "seed": 8,
-        "analyzeMs": 1.9164999999993597,
+        "analyzeMs": 6.125800000001618,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121697,7 +121697,7 @@
       {
         "shape": "nested",
         "seed": 9,
-        "analyzeMs": 1.5841999999993277,
+        "analyzeMs": 3.214700000000448,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121709,7 +121709,7 @@
       {
         "shape": "nested",
         "seed": 10,
-        "analyzeMs": 1.441499999998996,
+        "analyzeMs": 4.665099999998347,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121721,7 +121721,7 @@
       {
         "shape": "nested",
         "seed": 11,
-        "analyzeMs": 1.887299999998504,
+        "analyzeMs": 3.030800000000454,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121733,7 +121733,7 @@
       {
         "shape": "nested",
         "seed": 12,
-        "analyzeMs": 1.6764000000002852,
+        "analyzeMs": 3.155800000000454,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121745,7 +121745,7 @@
       {
         "shape": "nested",
         "seed": 13,
-        "analyzeMs": 0.9968000000008033,
+        "analyzeMs": 1.176100000000588,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121757,7 +121757,7 @@
       {
         "shape": "nested",
         "seed": 14,
-        "analyzeMs": 1.278599999999642,
+        "analyzeMs": 2.629400000001624,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121769,7 +121769,7 @@
       {
         "shape": "nested",
         "seed": 15,
-        "analyzeMs": 1.6468999999997322,
+        "analyzeMs": 3.0423999999984517,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121781,7 +121781,7 @@
       {
         "shape": "nested",
         "seed": 16,
-        "analyzeMs": 1.8441000000002532,
+        "analyzeMs": 1.8819000000003143,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121793,7 +121793,7 @@
       {
         "shape": "nested",
         "seed": 17,
-        "analyzeMs": 1.2146000000011554,
+        "analyzeMs": 1.8620000000009895,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121805,7 +121805,7 @@
       {
         "shape": "nested",
         "seed": 18,
-        "analyzeMs": 1.4053000000003522,
+        "analyzeMs": 3.1983000000000175,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121817,7 +121817,7 @@
       {
         "shape": "nested",
         "seed": 19,
-        "analyzeMs": 1.1509000000005472,
+        "analyzeMs": 2.266700000000128,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121829,7 +121829,7 @@
       {
         "shape": "nested",
         "seed": 20,
-        "analyzeMs": 1.5353000000013708,
+        "analyzeMs": 2.0614999999997963,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121841,7 +121841,7 @@
       {
         "shape": "nested",
         "seed": 21,
-        "analyzeMs": 1.854799999999159,
+        "analyzeMs": 2.4527000000016415,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121853,7 +121853,7 @@
       {
         "shape": "nested",
         "seed": 22,
-        "analyzeMs": 1.610500000000684,
+        "analyzeMs": 3.9223999999994703,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121865,7 +121865,7 @@
       {
         "shape": "nested",
         "seed": 23,
-        "analyzeMs": 1.0871999999999389,
+        "analyzeMs": 3.498200000001816,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121877,7 +121877,7 @@
       {
         "shape": "nested",
         "seed": 24,
-        "analyzeMs": 1.2444000000014057,
+        "analyzeMs": 3.1942999999992026,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121889,7 +121889,7 @@
       {
         "shape": "nested",
         "seed": 25,
-        "analyzeMs": 1.8413999999993393,
+        "analyzeMs": 3.597799999999552,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121901,7 +121901,7 @@
       {
         "shape": "nested",
         "seed": 26,
-        "analyzeMs": 1.648800000000847,
+        "analyzeMs": 3.3937000000005355,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121913,7 +121913,7 @@
       {
         "shape": "nested",
         "seed": 27,
-        "analyzeMs": 1.1828999999997905,
+        "analyzeMs": 2.665000000000873,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121925,7 +121925,7 @@
       {
         "shape": "nested",
         "seed": 28,
-        "analyzeMs": 1.3043999999990774,
+        "analyzeMs": 3.2930000000014843,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121937,7 +121937,7 @@
       {
         "shape": "nested",
         "seed": 29,
-        "analyzeMs": 1.1232999999992899,
+        "analyzeMs": 2.6155999999973574,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121949,7 +121949,7 @@
       {
         "shape": "nested",
         "seed": 30,
-        "analyzeMs": 1.5619000000006054,
+        "analyzeMs": 2.860100000001694,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121961,7 +121961,7 @@
       {
         "shape": "nested",
         "seed": 31,
-        "analyzeMs": 2.2980999999999767,
+        "analyzeMs": 7.940300000002026,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121973,7 +121973,7 @@
       {
         "shape": "nested",
         "seed": 32,
-        "analyzeMs": 2.1877999999996973,
+        "analyzeMs": 5.9363999999986845,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121985,7 +121985,7 @@
       {
         "shape": "nested",
         "seed": 33,
-        "analyzeMs": 1.572599999999511,
+        "analyzeMs": 5.482799999997951,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -121997,7 +121997,7 @@
       {
         "shape": "nested",
         "seed": 34,
-        "analyzeMs": 1.5315000000009604,
+        "analyzeMs": 5.961599999998725,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122009,7 +122009,7 @@
       {
         "shape": "nested",
         "seed": 35,
-        "analyzeMs": 1.4291999999986729,
+        "analyzeMs": 5.419499999999971,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122021,7 +122021,7 @@
       {
         "shape": "nested",
         "seed": 36,
-        "analyzeMs": 2.2942999999995664,
+        "analyzeMs": 4.006199999999808,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122033,7 +122033,7 @@
       {
         "shape": "nested",
         "seed": 37,
-        "analyzeMs": 1.5237000000015541,
+        "analyzeMs": 4.639800000000832,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122045,7 +122045,7 @@
       {
         "shape": "nested",
         "seed": 38,
-        "analyzeMs": 1.2404000000005908,
+        "analyzeMs": 4.398199999999633,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122057,7 +122057,7 @@
       {
         "shape": "nested",
         "seed": 39,
-        "analyzeMs": 1.4853000000002794,
+        "analyzeMs": 3.1710999999995693,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122069,7 +122069,7 @@
       {
         "shape": "nested",
         "seed": 40,
-        "analyzeMs": 1.5749000000014348,
+        "analyzeMs": 4.810299999997369,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122081,7 +122081,7 @@
       {
         "shape": "nested",
         "seed": 41,
-        "analyzeMs": 1.3690000000005966,
+        "analyzeMs": 4.3813999999983935,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122093,7 +122093,7 @@
       {
         "shape": "nested",
         "seed": 42,
-        "analyzeMs": 1.3542000000015832,
+        "analyzeMs": 2.2939000000005763,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122105,7 +122105,7 @@
       {
         "shape": "nested",
         "seed": 43,
-        "analyzeMs": 1.608700000000681,
+        "analyzeMs": 3.3985999999968044,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122117,7 +122117,7 @@
       {
         "shape": "nested",
         "seed": 44,
-        "analyzeMs": 1.3755000000001019,
+        "analyzeMs": 2.931300000000192,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122129,7 +122129,7 @@
       {
         "shape": "nested",
         "seed": 45,
-        "analyzeMs": 1.287899999999354,
+        "analyzeMs": 2.4112000000022817,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122141,7 +122141,7 @@
       {
         "shape": "nested",
         "seed": 46,
-        "analyzeMs": 1.1983999999993102,
+        "analyzeMs": 2.6661999999996624,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122153,7 +122153,7 @@
       {
         "shape": "nested",
         "seed": 47,
-        "analyzeMs": 1.091099999999642,
+        "analyzeMs": 2.410599999999249,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122165,7 +122165,7 @@
       {
         "shape": "nested",
         "seed": 48,
-        "analyzeMs": 1.8945999999996275,
+        "analyzeMs": 4.196700000000419,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122177,7 +122177,7 @@
       {
         "shape": "nested",
         "seed": 49,
-        "analyzeMs": 1.1728999999995722,
+        "analyzeMs": 3.9258999999983644,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122189,7 +122189,7 @@
       {
         "shape": "nested",
         "seed": 50,
-        "analyzeMs": 1.2277999999987514,
+        "analyzeMs": 5.532200000001467,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122201,7 +122201,7 @@
       {
         "shape": "nested",
         "seed": 51,
-        "analyzeMs": 1.451600000000326,
+        "analyzeMs": 4.461699999999837,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122213,7 +122213,7 @@
       {
         "shape": "nested",
         "seed": 52,
-        "analyzeMs": 1.4293999999990774,
+        "analyzeMs": 4.293499999999767,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122225,7 +122225,7 @@
       {
         "shape": "nested",
         "seed": 53,
-        "analyzeMs": 1.9007999999994354,
+        "analyzeMs": 3.4253000000026077,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122237,7 +122237,7 @@
       {
         "shape": "nested",
         "seed": 54,
-        "analyzeMs": 1.3125999999992928,
+        "analyzeMs": 4.588799999997718,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122249,7 +122249,7 @@
       {
         "shape": "nested",
         "seed": 55,
-        "analyzeMs": 1.6478000000006432,
+        "analyzeMs": 5.663300000000163,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122261,7 +122261,7 @@
       {
         "shape": "nested",
         "seed": 56,
-        "analyzeMs": 1.2417999999997846,
+        "analyzeMs": 1.532999999999447,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122273,7 +122273,7 @@
       {
         "shape": "nested",
         "seed": 57,
-        "analyzeMs": 1.4259000000001834,
+        "analyzeMs": 1.7370000000009895,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122285,7 +122285,7 @@
       {
         "shape": "nested",
         "seed": 58,
-        "analyzeMs": 1.030799999998635,
+        "analyzeMs": 2.128099999998085,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122297,7 +122297,7 @@
       {
         "shape": "nested",
         "seed": 59,
-        "analyzeMs": 1.727099999998245,
+        "analyzeMs": 3.0722999999998137,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122309,7 +122309,7 @@
       {
         "shape": "nested",
         "seed": 60,
-        "analyzeMs": 1.5745000000006257,
+        "analyzeMs": 5.847200000000157,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122321,7 +122321,7 @@
       {
         "shape": "nested",
         "seed": 61,
-        "analyzeMs": 1.3958000000002357,
+        "analyzeMs": 3.5472000000008848,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122333,7 +122333,7 @@
       {
         "shape": "nested",
         "seed": 62,
-        "analyzeMs": 1.217400000001362,
+        "analyzeMs": 1.870199999997567,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122345,7 +122345,7 @@
       {
         "shape": "nested",
         "seed": 63,
-        "analyzeMs": 1.2325999999993655,
+        "analyzeMs": 2.410200000002078,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122357,7 +122357,7 @@
       {
         "shape": "nested",
         "seed": 64,
-        "analyzeMs": 1.8536000000003696,
+        "analyzeMs": 3.9818000000013853,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122369,7 +122369,7 @@
       {
         "shape": "nested",
         "seed": 65,
-        "analyzeMs": 1.555000000000291,
+        "analyzeMs": 3.2850999999973283,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122381,7 +122381,7 @@
       {
         "shape": "nested",
         "seed": 66,
-        "analyzeMs": 1.4823000000014872,
+        "analyzeMs": 3.4752000000007683,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122393,7 +122393,7 @@
       {
         "shape": "nested",
         "seed": 67,
-        "analyzeMs": 1.2244000000009692,
+        "analyzeMs": 4.328099999998813,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122405,7 +122405,7 @@
       {
         "shape": "nested",
         "seed": 68,
-        "analyzeMs": 1.2011999999995169,
+        "analyzeMs": 2.85740000000078,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122417,7 +122417,7 @@
       {
         "shape": "nested",
         "seed": 69,
-        "analyzeMs": 1.4261999999998807,
+        "analyzeMs": 3.151900000000751,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122429,7 +122429,7 @@
       {
         "shape": "nested",
         "seed": 70,
-        "analyzeMs": 2.1455000000005384,
+        "analyzeMs": 4.513999999999214,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122441,7 +122441,7 @@
       {
         "shape": "nested",
         "seed": 71,
-        "analyzeMs": 1.367100000001301,
+        "analyzeMs": 3.0878999999986263,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122453,7 +122453,7 @@
       {
         "shape": "nested",
         "seed": 72,
-        "analyzeMs": 1.086299999999028,
+        "analyzeMs": 2.6609000000025844,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122465,7 +122465,7 @@
       {
         "shape": "nested",
         "seed": 73,
-        "analyzeMs": 1.1118999999998778,
+        "analyzeMs": 2.5380000000004657,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122477,7 +122477,7 @@
       {
         "shape": "nested",
         "seed": 74,
-        "analyzeMs": 1.4711999999999534,
+        "analyzeMs": 3.503499999998894,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122489,7 +122489,7 @@
       {
         "shape": "nested",
         "seed": 75,
-        "analyzeMs": 1.6149999999997817,
+        "analyzeMs": 1.9223000000019965,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122501,7 +122501,7 @@
       {
         "shape": "nested",
         "seed": 76,
-        "analyzeMs": 1.25879999999961,
+        "analyzeMs": 1.7409000000006927,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122513,7 +122513,7 @@
       {
         "shape": "nested",
         "seed": 77,
-        "analyzeMs": 1.4279999999998836,
+        "analyzeMs": 1.7537999999985914,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122525,7 +122525,7 @@
       {
         "shape": "nested",
         "seed": 78,
-        "analyzeMs": 1.2103000000006432,
+        "analyzeMs": 2.2189999999973224,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122537,7 +122537,7 @@
       {
         "shape": "nested",
         "seed": 79,
-        "analyzeMs": 1.5993000000016764,
+        "analyzeMs": 2.6422999999995227,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122549,7 +122549,7 @@
       {
         "shape": "nested",
         "seed": 80,
-        "analyzeMs": 1.2092000000011467,
+        "analyzeMs": 2.7471000000005006,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122561,7 +122561,7 @@
       {
         "shape": "nested",
         "seed": 81,
-        "analyzeMs": 2.105999999999767,
+        "analyzeMs": 4.054299999999785,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122573,7 +122573,7 @@
       {
         "shape": "nested",
         "seed": 82,
-        "analyzeMs": 1.4470000000001164,
+        "analyzeMs": 3.5015000000021246,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122585,7 +122585,7 @@
       {
         "shape": "nested",
         "seed": 83,
-        "analyzeMs": 0.9213999999992666,
+        "analyzeMs": 2.7921000000023923,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122597,7 +122597,7 @@
       {
         "shape": "nested",
         "seed": 84,
-        "analyzeMs": 1.203299999999217,
+        "analyzeMs": 4.216000000000349,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122609,7 +122609,7 @@
       {
         "shape": "nested",
         "seed": 85,
-        "analyzeMs": 1.2595999999994092,
+        "analyzeMs": 2.62670000000071,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122621,7 +122621,7 @@
       {
         "shape": "nested",
         "seed": 86,
-        "analyzeMs": 2.0703000000012253,
+        "analyzeMs": 4.091800000001967,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122633,7 +122633,7 @@
       {
         "shape": "nested",
         "seed": 87,
-        "analyzeMs": 1.1515999999992346,
+        "analyzeMs": 3.220000000001164,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122645,7 +122645,7 @@
       {
         "shape": "nested",
         "seed": 88,
-        "analyzeMs": 1.3207999999995081,
+        "analyzeMs": 3.1381000000001222,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122657,7 +122657,7 @@
       {
         "shape": "nested",
         "seed": 89,
-        "analyzeMs": 1.11659999999938,
+        "analyzeMs": 1.7443999999995867,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122669,7 +122669,7 @@
       {
         "shape": "nested",
         "seed": 90,
-        "analyzeMs": 1.6098999999994703,
+        "analyzeMs": 4.139100000000326,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122681,7 +122681,7 @@
       {
         "shape": "nested",
         "seed": 91,
-        "analyzeMs": 1.7021000000004278,
+        "analyzeMs": 3.2181000000018685,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122693,7 +122693,7 @@
       {
         "shape": "nested",
         "seed": 92,
-        "analyzeMs": 0.9323000000003958,
+        "analyzeMs": 1.540899999999965,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122705,7 +122705,7 @@
       {
         "shape": "nested",
         "seed": 93,
-        "analyzeMs": 1.0873000000010506,
+        "analyzeMs": 2.8663000000015018,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122717,7 +122717,7 @@
       {
         "shape": "nested",
         "seed": 94,
-        "analyzeMs": 1.8212000000003172,
+        "analyzeMs": 3.97190000000046,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122729,7 +122729,7 @@
       {
         "shape": "nested",
         "seed": 95,
-        "analyzeMs": 1.3495999999995547,
+        "analyzeMs": 2.6992000000027474,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122741,7 +122741,7 @@
       {
         "shape": "nested",
         "seed": 96,
-        "analyzeMs": 1.3235999999997148,
+        "analyzeMs": 4.327999999997701,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122753,7 +122753,7 @@
       {
         "shape": "nested",
         "seed": 97,
-        "analyzeMs": 1.8807999999989988,
+        "analyzeMs": 4.413799999998446,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122765,7 +122765,7 @@
       {
         "shape": "nested",
         "seed": 98,
-        "analyzeMs": 1.3125999999992928,
+        "analyzeMs": 3.5266999999985273,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122777,7 +122777,7 @@
       {
         "shape": "nested",
         "seed": 99,
-        "analyzeMs": 1.424699999999575,
+        "analyzeMs": 3.912500000002183,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122789,7 +122789,7 @@
       {
         "shape": "nested",
         "seed": 100,
-        "analyzeMs": 1.281699999999546,
+        "analyzeMs": 3.17699999999968,
         "changes": 5,
         "rolling": 4,
         "spanServiceChecks": 18,
@@ -122801,7 +122801,7 @@
       {
         "shape": "pool",
         "seed": 1,
-        "analyzeMs": 0.21789999999964493,
+        "analyzeMs": 0.7079999999987194,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122813,7 +122813,7 @@
       {
         "shape": "pool",
         "seed": 2,
-        "analyzeMs": 0.4274999999997817,
+        "analyzeMs": 1.4791999999979453,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122825,7 +122825,7 @@
       {
         "shape": "pool",
         "seed": 3,
-        "analyzeMs": 0.10460000000057335,
+        "analyzeMs": 0.33699999999953434,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122837,7 +122837,7 @@
       {
         "shape": "pool",
         "seed": 4,
-        "analyzeMs": 0.41529999999875145,
+        "analyzeMs": 1.4958999999980733,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122849,7 +122849,7 @@
       {
         "shape": "pool",
         "seed": 5,
-        "analyzeMs": 0.09970000000066648,
+        "analyzeMs": 0.33510000000023865,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122861,7 +122861,7 @@
       {
         "shape": "pool",
         "seed": 6,
-        "analyzeMs": 0.46639999999933934,
+        "analyzeMs": 1.4317000000010012,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122873,7 +122873,7 @@
       {
         "shape": "pool",
         "seed": 7,
-        "analyzeMs": 0.10050000000046566,
+        "analyzeMs": 0.32920000000012806,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122885,7 +122885,7 @@
       {
         "shape": "pool",
         "seed": 8,
-        "analyzeMs": 0.42770000000018626,
+        "analyzeMs": 1.4353999999984808,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122897,7 +122897,7 @@
       {
         "shape": "pool",
         "seed": 9,
-        "analyzeMs": 0.10429999999905704,
+        "analyzeMs": 0.31269999999858555,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122909,7 +122909,7 @@
       {
         "shape": "pool",
         "seed": 10,
-        "analyzeMs": 0.5649999999986903,
+        "analyzeMs": 1.5177000000003318,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122921,7 +122921,7 @@
       {
         "shape": "pool",
         "seed": 11,
-        "analyzeMs": 0.11180000000058499,
+        "analyzeMs": 0.3328000000001339,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122933,7 +122933,7 @@
       {
         "shape": "pool",
         "seed": 12,
-        "analyzeMs": 0.4533000000010361,
+        "analyzeMs": 1.4540999999990163,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122945,7 +122945,7 @@
       {
         "shape": "pool",
         "seed": 13,
-        "analyzeMs": 0.1010999999998603,
+        "analyzeMs": 0.3269000000000233,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122957,7 +122957,7 @@
       {
         "shape": "pool",
         "seed": 14,
-        "analyzeMs": 0.43139999999948486,
+        "analyzeMs": 1.4965999999985797,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122969,7 +122969,7 @@
       {
         "shape": "pool",
         "seed": 15,
-        "analyzeMs": 0.12080000000059954,
+        "analyzeMs": 0.33029999999780557,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122981,7 +122981,7 @@
       {
         "shape": "pool",
         "seed": 16,
-        "analyzeMs": 0.38370000000031723,
+        "analyzeMs": 1.5113000000019383,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -122993,7 +122993,7 @@
       {
         "shape": "pool",
         "seed": 17,
-        "analyzeMs": 0.09480000000075961,
+        "analyzeMs": 0.33299999999871943,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -123005,7 +123005,7 @@
       {
         "shape": "pool",
         "seed": 18,
-        "analyzeMs": 0.4078000000008615,
+        "analyzeMs": 1.5244999999995343,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -123017,7 +123017,7 @@
       {
         "shape": "pool",
         "seed": 19,
-        "analyzeMs": 0.09230000000025029,
+        "analyzeMs": 0.3147999999964668,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -123029,7 +123029,7 @@
       {
         "shape": "pool",
         "seed": 20,
-        "analyzeMs": 0.41970000000037544,
+        "analyzeMs": 1.2057999999997264,
         "changes": 3,
         "rolling": 3,
         "spanServiceChecks": 5,
@@ -123056,11 +123056,11 @@
         "checks": 1800,
         "analyzeMs": {
           "n": 100,
-          "mean": 1.869203999999918,
-          "p10": 1.437600000000748,
-          "p50": 1.8157000000010157,
-          "p90": 2.2400799999999443,
-          "p95": 2.553784999999425
+          "mean": 4.208802000000032,
+          "p10": 2.460040000002482,
+          "p50": 3.8796999999995023,
+          "p90": 6.464970000001631,
+          "p95": 7.109235000002079
         }
       },
       {
@@ -123069,11 +123069,11 @@
         "checks": 1800,
         "analyzeMs": {
           "n": 100,
-          "mean": 1.4828340000000388,
-          "p10": 1.1226299999992988,
-          "p50": 1.4292999999988751,
-          "p90": 1.8952199999996082,
-          "p95": 2.1079749999998056
+          "mean": 3.4616960000000834,
+          "p10": 1.9182600000018284,
+          "p50": 3.2867499999974825,
+          "p90": 4.848779999998443,
+          "p95": 5.672495000000162
         }
       },
       {
@@ -123082,11 +123082,11 @@
         "checks": 100,
         "analyzeMs": {
           "n": 20,
-          "mean": 0.2772800000000643,
-          "p10": 0.09921000000067579,
-          "p50": 0.3007999999999811,
-          "p90": 0.45461000000086643,
-          "p95": 0.47132999999930697
+          "mean": 0.9105999999992491,
+          "p10": 0.32568999999966763,
+          "p50": 0.9568999999992229,
+          "p90": 1.5119400000017778,
+          "p95": 1.5180400000002918
         }
       }
     ]
@@ -131441,8 +131441,8 @@
             "changes": 25,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 1.0030000000006112,
-            "proposeReslotMs": 3.315099999999802,
+            "analyzeMs": 1.33719999999812,
+            "proposeReslotMs": 6.75,
             "outages": 3,
             "moves": 4
           },
@@ -131451,8 +131451,8 @@
             "changes": 25,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 0.7893000000003667,
-            "proposeReslotMs": 8.519099999999526,
+            "analyzeMs": 1.5366999999969266,
+            "proposeReslotMs": 27.01510000000053,
             "outages": 3,
             "moves": 6
           },
@@ -131461,8 +131461,8 @@
             "changes": 25,
             "cis": 204,
             "services": 32,
-            "analyzeMs": 0.7660999999989144,
-            "proposeReslotMs": 3.9584000000013475,
+            "analyzeMs": 1.670799999999872,
+            "proposeReslotMs": 6.580399999998917,
             "outages": 3,
             "moves": 4
           },
@@ -131471,8 +131471,8 @@
             "changes": 25,
             "cis": 203,
             "services": 32,
-            "analyzeMs": 1.029500000000553,
-            "proposeReslotMs": 9.636999999998807,
+            "analyzeMs": 1.2165999999997439,
+            "proposeReslotMs": 26.720200000003388,
             "outages": 3,
             "moves": 5
           },
@@ -131481,8 +131481,8 @@
             "changes": 25,
             "cis": 201,
             "services": 32,
-            "analyzeMs": 1.203799999999319,
-            "proposeReslotMs": 8.794499999999971,
+            "analyzeMs": 2.7163000000000466,
+            "proposeReslotMs": 20.542099999998754,
             "outages": 4,
             "moves": 6
           },
@@ -131491,8 +131491,8 @@
             "changes": 25,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 0.9408000000003085,
-            "proposeReslotMs": 13.273400000000038,
+            "analyzeMs": 1.0239000000001397,
+            "proposeReslotMs": 26.44050000000061,
             "outages": 3,
             "moves": 6
           },
@@ -131501,8 +131501,8 @@
             "changes": 25,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 0.8024000000004889,
-            "proposeReslotMs": 13.656100000000151,
+            "analyzeMs": 1.554100000001199,
+            "proposeReslotMs": 23.6195000000007,
             "outages": 4,
             "moves": 7
           },
@@ -131511,8 +131511,8 @@
             "changes": 25,
             "cis": 200,
             "services": 32,
-            "analyzeMs": 0.8223999999991065,
-            "proposeReslotMs": 78.6931999999997,
+            "analyzeMs": 1.406699999999546,
+            "proposeReslotMs": 156.04260000000068,
             "outages": 2,
             "moves": 4
           },
@@ -131521,8 +131521,8 @@
             "changes": 25,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 0.6684000000004744,
-            "proposeReslotMs": 3.336300000000847,
+            "analyzeMs": 0.7443999999959487,
+            "proposeReslotMs": 5.978499999997439,
             "outages": 4,
             "moves": 5
           },
@@ -131531,8 +131531,8 @@
             "changes": 25,
             "cis": 207,
             "services": 32,
-            "analyzeMs": 1.08009999999922,
-            "proposeReslotMs": 8.327699999999822,
+            "analyzeMs": 1.5717999999978929,
+            "proposeReslotMs": 18.958800000000338,
             "outages": 3,
             "moves": 5
           },
@@ -131541,8 +131541,8 @@
             "changes": 25,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 0.6471000000001368,
-            "proposeReslotMs": 6.180199999998877,
+            "analyzeMs": 2.0438999999969383,
+            "proposeReslotMs": 13.236600000003818,
             "outages": 3,
             "moves": 5
           },
@@ -131551,8 +131551,8 @@
             "changes": 25,
             "cis": 215,
             "services": 32,
-            "analyzeMs": 1.1270999999997002,
-            "proposeReslotMs": 7.204299999999421,
+            "analyzeMs": 2.180800000001909,
+            "proposeReslotMs": 13.131999999997788,
             "outages": 3,
             "moves": 5
           },
@@ -131561,8 +131561,8 @@
             "changes": 25,
             "cis": 215,
             "services": 32,
-            "analyzeMs": 0.6942999999992026,
-            "proposeReslotMs": 36.32040000000052,
+            "analyzeMs": 1.3114999999961583,
+            "proposeReslotMs": 67.92820000000211,
             "outages": 2,
             "moves": 3
           },
@@ -131571,8 +131571,8 @@
             "changes": 25,
             "cis": 210,
             "services": 32,
-            "analyzeMs": 0.7828000000008615,
-            "proposeReslotMs": 6.865400000000591,
+            "analyzeMs": 1.184900000000198,
+            "proposeReslotMs": 7.535299999995914,
             "outages": 3,
             "moves": 6
           },
@@ -131581,8 +131581,8 @@
             "changes": 25,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 0.8637999999991735,
-            "proposeReslotMs": 12.466400000001158,
+            "analyzeMs": 2.0046999999976833,
+            "proposeReslotMs": 29.508300000001327,
             "outages": 3,
             "moves": 6
           },
@@ -131591,8 +131591,8 @@
             "changes": 25,
             "cis": 210,
             "services": 32,
-            "analyzeMs": 0.8188000000009197,
-            "proposeReslotMs": 7.868000000000393,
+            "analyzeMs": 1.9159999999974389,
+            "proposeReslotMs": 18.01770000000397,
             "outages": 4,
             "moves": 6
           },
@@ -131601,8 +131601,8 @@
             "changes": 25,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 0.7890000000006694,
-            "proposeReslotMs": 4.718899999999849,
+            "analyzeMs": 2.2635000000009313,
+            "proposeReslotMs": 6.902099999999336,
             "outages": 3,
             "moves": 4
           },
@@ -131611,8 +131611,8 @@
             "changes": 25,
             "cis": 209,
             "services": 32,
-            "analyzeMs": 0.6893999999992957,
-            "proposeReslotMs": 67.85770000000048,
+            "analyzeMs": 2.1981999999989057,
+            "proposeReslotMs": 184.08170000000246,
             "outages": 2,
             "moves": 5
           },
@@ -131621,8 +131621,8 @@
             "changes": 25,
             "cis": 207,
             "services": 32,
-            "analyzeMs": 0.8053999999992811,
-            "proposeReslotMs": 75.03349999999955,
+            "analyzeMs": 2.263299999998708,
+            "proposeReslotMs": 204.11589999999705,
             "outages": 2,
             "moves": 4
           },
@@ -131631,8 +131631,8 @@
             "changes": 25,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 0.8858000000000175,
-            "proposeReslotMs": 14.43080000000009,
+            "analyzeMs": 2.7682999999960884,
+            "proposeReslotMs": 41.28859999999986,
             "outages": 4,
             "moves": 7
           },
@@ -131641,8 +131641,8 @@
             "changes": 25,
             "cis": 220,
             "services": 32,
-            "analyzeMs": 0.7588999999989028,
-            "proposeReslotMs": 6.554000000000087,
+            "analyzeMs": 1.6827999999950407,
+            "proposeReslotMs": 14.606299999999464,
             "outages": 3,
             "moves": 5
           },
@@ -131651,8 +131651,8 @@
             "changes": 25,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 0.9316999999991822,
-            "proposeReslotMs": 76.85879999999997,
+            "analyzeMs": 1.5181000000011409,
+            "proposeReslotMs": 151.8793000000005,
             "outages": 2,
             "moves": 4
           },
@@ -131661,8 +131661,8 @@
             "changes": 25,
             "cis": 217,
             "services": 32,
-            "analyzeMs": 0.6226999999998952,
-            "proposeReslotMs": 5.843800000000556,
+            "analyzeMs": 1.3294000000023516,
+            "proposeReslotMs": 7.466099999997823,
             "outages": 3,
             "moves": 5
           },
@@ -131671,8 +131671,8 @@
             "changes": 25,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 0.7216000000007625,
-            "proposeReslotMs": 6.284200000000055,
+            "analyzeMs": 1.4645000000018626,
+            "proposeReslotMs": 14.397100000001956,
             "outages": 4,
             "moves": 6
           },
@@ -131681,8 +131681,8 @@
             "changes": 25,
             "cis": 211,
             "services": 32,
-            "analyzeMs": 0.6782999999995809,
-            "proposeReslotMs": 4.543400000000474,
+            "analyzeMs": 1.3672999999980675,
+            "proposeReslotMs": 12.197800000001735,
             "outages": 4,
             "moves": 6
           },
@@ -131691,8 +131691,8 @@
             "changes": 25,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 0.6775999999990745,
-            "proposeReslotMs": 8.099200000000565,
+            "analyzeMs": 2.6788000000015018,
+            "proposeReslotMs": 21.19210000000021,
             "outages": 4,
             "moves": 7
           },
@@ -131701,8 +131701,8 @@
             "changes": 25,
             "cis": 192,
             "services": 32,
-            "analyzeMs": 0.735499999998865,
-            "proposeReslotMs": 6.566100000000006,
+            "analyzeMs": 0.9351999999998952,
+            "proposeReslotMs": 12.502300000000105,
             "outages": 4,
             "moves": 6
           },
@@ -131711,8 +131711,8 @@
             "changes": 25,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 0.6908999999996013,
-            "proposeReslotMs": 3.4526999999998225,
+            "analyzeMs": 1.4593000000022585,
+            "proposeReslotMs": 9.16939999999886,
             "outages": 4,
             "moves": 5
           },
@@ -131721,8 +131721,8 @@
             "changes": 25,
             "cis": 217,
             "services": 32,
-            "analyzeMs": 0.7296999999998661,
-            "proposeReslotMs": 72.6854000000003,
+            "analyzeMs": 2.069100000000617,
+            "proposeReslotMs": 190.97439999999915,
             "outages": 2,
             "moves": 4
           },
@@ -131731,8 +131731,8 @@
             "changes": 25,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 0.7035999999989144,
-            "proposeReslotMs": 30.644099999999526,
+            "analyzeMs": 2.415099999998347,
+            "proposeReslotMs": 66.71880000000237,
             "outages": 2,
             "moves": 3
           }
@@ -131747,19 +131747,19 @@
         },
         "analyzeMs": {
           "n": 30,
-          "mean": 0.8153266666664422,
-          "p10": 0.6766799999992145,
-          "p50": 0.7859000000007654,
-          "p90": 1.0345600000004198,
-          "p95": 1.105949999999484
+          "mean": 1.7277733333325158,
+          "p10": 1.1688000000001921,
+          "p50": 1.562949999999546,
+          "p90": 2.4414699999986627,
+          "p95": 2.6994250000007014
         },
         "proposeReslotMs": {
           "n": 30,
-          "mean": 20.39960333333341,
-          "p10": 3.907830000001195,
-          "p50": 8.213450000000194,
-          "p90": 72.92021000000022,
-          "p95": 76.03741499999978
+          "mean": 46.84992333333357,
+          "p10": 6.886889999999402,
+          "p50": 19.750449999999546,
+          "p90": 158.8465100000009,
+          "p95": 187.87268500000062
         }
       },
       {
@@ -131770,8 +131770,8 @@
             "changes": 100,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 4.012300000000323,
-            "proposeReslotMs": 57.77310000000034,
+            "analyzeMs": 12.349699999998847,
+            "proposeReslotMs": 131.39830000000075,
             "outages": 6,
             "moves": 10
           },
@@ -131780,8 +131780,8 @@
             "changes": 100,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 2.980999999999767,
-            "proposeReslotMs": 72.31810000000041,
+            "analyzeMs": 11.166799999999057,
+            "proposeReslotMs": 187.85779999999795,
             "outages": 5,
             "moves": 12
           },
@@ -131790,8 +131790,8 @@
             "changes": 100,
             "cis": 204,
             "services": 32,
-            "analyzeMs": 3.8773000000001048,
-            "proposeReslotMs": 60.538800000000265,
+            "analyzeMs": 8.237199999995937,
+            "proposeReslotMs": 128.5497000000032,
             "outages": 8,
             "moves": 12
           },
@@ -131800,8 +131800,8 @@
             "changes": 100,
             "cis": 203,
             "services": 32,
-            "analyzeMs": 3.3624999999992724,
-            "proposeReslotMs": 85.3143,
+            "analyzeMs": 5.214199999994889,
+            "proposeReslotMs": 197.8536000000022,
             "outages": 7,
             "moves": 12
           },
@@ -131810,8 +131810,8 @@
             "changes": 100,
             "cis": 201,
             "services": 32,
-            "analyzeMs": 4.8148999999993976,
-            "proposeReslotMs": 95.67300000000068,
+            "analyzeMs": 8.746299999998882,
+            "proposeReslotMs": 224.65879999999743,
             "outages": 10,
             "moves": 12
           },
@@ -131820,8 +131820,8 @@
             "changes": 100,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 3.878899999999703,
-            "proposeReslotMs": 144.21069999999963,
+            "analyzeMs": 7.905500000000757,
+            "proposeReslotMs": 293.3510000000024,
             "outages": 9,
             "moves": 12
           },
@@ -131830,8 +131830,8 @@
             "changes": 100,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 2.6287999999985914,
-            "proposeReslotMs": 103.59380000000056,
+            "analyzeMs": 3.7445000000006985,
+            "proposeReslotMs": 206.31950000000506,
             "outages": 9,
             "moves": 12
           },
@@ -131840,8 +131840,8 @@
             "changes": 100,
             "cis": 200,
             "services": 32,
-            "analyzeMs": 4.185299999999188,
-            "proposeReslotMs": 51.73570000000109,
+            "analyzeMs": 10.51749999999447,
+            "proposeReslotMs": 118.89220000000205,
             "outages": 6,
             "moves": 8
           },
@@ -131850,8 +131850,8 @@
             "changes": 100,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 2.955600000001141,
-            "proposeReslotMs": 45.3140999999996,
+            "analyzeMs": 5.128499999998894,
+            "proposeReslotMs": 100.55250000000524,
             "outages": 8,
             "moves": 9
           },
@@ -131860,8 +131860,8 @@
             "changes": 100,
             "cis": 207,
             "services": 32,
-            "analyzeMs": 3.397100000000137,
-            "proposeReslotMs": 109.98009999999886,
+            "analyzeMs": 7.171299999994517,
+            "proposeReslotMs": 210.08780000000115,
             "outages": 8,
             "moves": 12
           },
@@ -131870,8 +131870,8 @@
             "changes": 100,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 4.171399999999267,
-            "proposeReslotMs": 74.65710000000036,
+            "analyzeMs": 8.85570000000007,
+            "proposeReslotMs": 186.8729999999996,
             "outages": 4,
             "moves": 12
           },
@@ -131880,8 +131880,8 @@
             "changes": 100,
             "cis": 215,
             "services": 32,
-            "analyzeMs": 4.9658999999992375,
-            "proposeReslotMs": 90.58339999999953,
+            "analyzeMs": 7.69090000000142,
+            "proposeReslotMs": 222.05589999999938,
             "outages": 10,
             "moves": 12
           },
@@ -131890,8 +131890,8 @@
             "changes": 100,
             "cis": 215,
             "services": 32,
-            "analyzeMs": 5.083599999999933,
-            "proposeReslotMs": 56.30129999999917,
+            "analyzeMs": 5.856599999999162,
+            "proposeReslotMs": 102.0431000000026,
             "outages": 7,
             "moves": 10
           },
@@ -131900,8 +131900,8 @@
             "changes": 100,
             "cis": 210,
             "services": 32,
-            "analyzeMs": 3.3621000000002823,
-            "proposeReslotMs": 86.95789999999943,
+            "analyzeMs": 10.790000000000873,
+            "proposeReslotMs": 190.50329999999667,
             "outages": 6,
             "moves": 12
           },
@@ -131910,8 +131910,8 @@
             "changes": 100,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 3.5401999999994587,
-            "proposeReslotMs": 109.24439999999959,
+            "analyzeMs": 10.08129999999801,
+            "proposeReslotMs": 255.13089999999647,
             "outages": 7,
             "moves": 12
           },
@@ -131920,8 +131920,8 @@
             "changes": 100,
             "cis": 210,
             "services": 32,
-            "analyzeMs": 3.183100000000195,
-            "proposeReslotMs": 79.52830000000176,
+            "analyzeMs": 8.776099999995495,
+            "proposeReslotMs": 165.8231999999989,
             "outages": 7,
             "moves": 12
           },
@@ -131930,8 +131930,8 @@
             "changes": 100,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 4.39100000000326,
-            "proposeReslotMs": 58.190999999998894,
+            "analyzeMs": 8.247300000002724,
+            "proposeReslotMs": 138.67169999999896,
             "outages": 8,
             "moves": 12
           },
@@ -131940,8 +131940,8 @@
             "changes": 100,
             "cis": 209,
             "services": 32,
-            "analyzeMs": 3.544499999999971,
-            "proposeReslotMs": 129.12249999999767,
+            "analyzeMs": 8.125699999996868,
+            "proposeReslotMs": 291.51870000000054,
             "outages": 5,
             "moves": 11
           },
@@ -131950,8 +131950,8 @@
             "changes": 100,
             "cis": 207,
             "services": 32,
-            "analyzeMs": 3.2616999999991094,
-            "proposeReslotMs": 72.31970000000001,
+            "analyzeMs": 5.30290000000241,
+            "proposeReslotMs": 179.5069999999978,
             "outages": 8,
             "moves": 12
           },
@@ -131960,8 +131960,8 @@
             "changes": 100,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 3.4804999999978463,
-            "proposeReslotMs": 80.3773000000001,
+            "analyzeMs": 7.488099999995029,
+            "proposeReslotMs": 184.37880000000587,
             "outages": 10,
             "moves": 12
           },
@@ -131970,8 +131970,8 @@
             "changes": 100,
             "cis": 220,
             "services": 32,
-            "analyzeMs": 3.8894000000000233,
-            "proposeReslotMs": 254.4132000000027,
+            "analyzeMs": 6.39089999999851,
+            "proposeReslotMs": 548.6502000000037,
             "outages": 6,
             "moves": 12
           },
@@ -131980,8 +131980,8 @@
             "changes": 100,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 3.7628999999978987,
-            "proposeReslotMs": 60.83209999999963,
+            "analyzeMs": 9.341300000000047,
+            "proposeReslotMs": 112.1820000000007,
             "outages": 4,
             "moves": 8
           },
@@ -131990,8 +131990,8 @@
             "changes": 100,
             "cis": 217,
             "services": 32,
-            "analyzeMs": 4.04859999999826,
-            "proposeReslotMs": 89.27920000000086,
+            "analyzeMs": 7.502099999997881,
+            "proposeReslotMs": 176.32110000000102,
             "outages": 6,
             "moves": 12
           },
@@ -132000,8 +132000,8 @@
             "changes": 100,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 5.645500000002357,
-            "proposeReslotMs": 115.97839999999997,
+            "analyzeMs": 14.513399999996182,
+            "proposeReslotMs": 251.90120000000024,
             "outages": 8,
             "moves": 11
           },
@@ -132010,8 +132010,8 @@
             "changes": 100,
             "cis": 211,
             "services": 32,
-            "analyzeMs": 4.904900000001362,
-            "proposeReslotMs": 100.53899999999703,
+            "analyzeMs": 5.099099999999453,
+            "proposeReslotMs": 224.2670999999973,
             "outages": 10,
             "moves": 12
           },
@@ -132020,8 +132020,8 @@
             "changes": 100,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 4.01680000000124,
-            "proposeReslotMs": 151.8892999999989,
+            "analyzeMs": 6.40679999999702,
+            "proposeReslotMs": 345.6030000000028,
             "outages": 8,
             "moves": 12
           },
@@ -132030,8 +132030,8 @@
             "changes": 100,
             "cis": 192,
             "services": 32,
-            "analyzeMs": 2.9954000000034284,
-            "proposeReslotMs": 74.01949999999852,
+            "analyzeMs": 5.8703999999997905,
+            "proposeReslotMs": 145.88739999999962,
             "outages": 11,
             "moves": 12
           },
@@ -132040,8 +132040,8 @@
             "changes": 100,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 3.6889999999984866,
-            "proposeReslotMs": 49.6906999999992,
+            "analyzeMs": 6.654099999999744,
+            "proposeReslotMs": 113.89349999999831,
             "outages": 7,
             "moves": 10
           },
@@ -132050,8 +132050,8 @@
             "changes": 100,
             "cis": 217,
             "services": 32,
-            "analyzeMs": 3.0777000000016415,
-            "proposeReslotMs": 62.76349999999729,
+            "analyzeMs": 8.04330000000482,
+            "proposeReslotMs": 126.26499999999942,
             "outages": 5,
             "moves": 10
           },
@@ -132060,8 +132060,8 @@
             "changes": 100,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 2.715299999999843,
-            "proposeReslotMs": 54.06869999999981,
+            "analyzeMs": 5.814899999997579,
+            "proposeReslotMs": 99.01170000000275,
             "outages": 7,
             "moves": 11
           }
@@ -132076,19 +132076,19 @@
         },
         "analyzeMs": {
           "n": 30,
-          "mean": 3.794106666666691,
-          "p10": 2.9784599999999046,
-          "p50": 3.7259499999981927,
-          "p90": 4.91100000000115,
-          "p95": 5.03063499999962
+          "mean": 7.901079999998668,
+          "p10": 5.20562999999529,
+          "p50": 7.7982000000010885,
+          "p90": 10.827680000000692,
+          "p95": 11.817394999998939
         },
         "proposeReslotMs": {
           "n": 30,
-          "mean": 89.24027333333306,
-          "p10": 53.835399999999936,
-          "p50": 79.95280000000093,
-          "p90": 130.63131999999788,
-          "p95": 148.4339299999992
+          "mean": 195.333633333334,
+          "p10": 111.1681100000009,
+          "p50": 185.62590000000273,
+          "p90": 291.70193000000074,
+          "p95": 322.08960000000246
         }
       },
       {
@@ -132099,8 +132099,8 @@
             "changes": 250,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 16.472899999997026,
-            "proposeReslotMs": 649.691700000003,
+            "analyzeMs": 32.12410000000091,
+            "proposeReslotMs": 1300.9591,
             "outages": 28,
             "moves": 12
           },
@@ -132109,8 +132109,8 @@
             "changes": 250,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 16.26879999999801,
-            "proposeReslotMs": 431.7297000000035,
+            "analyzeMs": 24.41019999999844,
+            "proposeReslotMs": 884.3921999999948,
             "outages": 33,
             "moves": 12
           },
@@ -132119,8 +132119,8 @@
             "changes": 250,
             "cis": 204,
             "services": 32,
-            "analyzeMs": 17.002199999998993,
-            "proposeReslotMs": 884.6362999999983,
+            "analyzeMs": 40.752400000004855,
+            "proposeReslotMs": 1850.210699999996,
             "outages": 34,
             "moves": 12
           },
@@ -132129,8 +132129,8 @@
             "changes": 250,
             "cis": 203,
             "services": 32,
-            "analyzeMs": 20.912900000002992,
-            "proposeReslotMs": 423.6349999999984,
+            "analyzeMs": 50.38409999999567,
+            "proposeReslotMs": 1054.1782999999996,
             "outages": 33,
             "moves": 12
           },
@@ -132139,8 +132139,8 @@
             "changes": 250,
             "cis": 201,
             "services": 32,
-            "analyzeMs": 23.04780000000028,
-            "proposeReslotMs": 464.98779999999897,
+            "analyzeMs": 44.57170000000042,
+            "proposeReslotMs": 982.6684000000023,
             "outages": 26,
             "moves": 12
           },
@@ -132149,8 +132149,8 @@
             "changes": 250,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 15.979599999998754,
-            "proposeReslotMs": 298.3581000000013,
+            "analyzeMs": 37.47989999999845,
+            "proposeReslotMs": 670.0952000000034,
             "outages": 29,
             "moves": 12
           },
@@ -132159,8 +132159,8 @@
             "changes": 250,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 14.868200000000797,
-            "proposeReslotMs": 488.01130000000194,
+            "analyzeMs": 29.193200000001525,
+            "proposeReslotMs": 1083.0963000000047,
             "outages": 27,
             "moves": 12
           },
@@ -132169,8 +132169,8 @@
             "changes": 250,
             "cis": 200,
             "services": 32,
-            "analyzeMs": 14.983500000002095,
-            "proposeReslotMs": 583.5980999999992,
+            "analyzeMs": 24.0141999999978,
+            "proposeReslotMs": 1281.104600000006,
             "outages": 33,
             "moves": 12
           },
@@ -132179,8 +132179,8 @@
             "changes": 250,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 15.866900000000896,
-            "proposeReslotMs": 686.5545999999995,
+            "analyzeMs": 52.542600000000675,
+            "proposeReslotMs": 1491.1129,
             "outages": 35,
             "moves": 12
           },
@@ -132189,8 +132189,8 @@
             "changes": 250,
             "cis": 207,
             "services": 32,
-            "analyzeMs": 14.048499999997148,
-            "proposeReslotMs": 624.0389000000032,
+            "analyzeMs": 25.409400000004098,
+            "proposeReslotMs": 1392.8320999999996,
             "outages": 30,
             "moves": 12
           },
@@ -132199,8 +132199,8 @@
             "changes": 250,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 16.249400000000605,
-            "proposeReslotMs": 1048.3551000000007,
+            "analyzeMs": 31.02100000000064,
+            "proposeReslotMs": 2264.5831000000035,
             "outages": 34,
             "moves": 12
           },
@@ -132209,8 +132209,8 @@
             "changes": 250,
             "cis": 215,
             "services": 32,
-            "analyzeMs": 21.35900000000038,
-            "proposeReslotMs": 561.7174999999988,
+            "analyzeMs": 32.76120000000083,
+            "proposeReslotMs": 1226.9717999999993,
             "outages": 29,
             "moves": 12
           },
@@ -132219,8 +132219,8 @@
             "changes": 250,
             "cis": 215,
             "services": 32,
-            "analyzeMs": 20.297200000000885,
-            "proposeReslotMs": 475.43559999999707,
+            "analyzeMs": 55.56359999999404,
+            "proposeReslotMs": 1161.7661000000007,
             "outages": 42,
             "moves": 12
           },
@@ -132229,8 +132229,8 @@
             "changes": 250,
             "cis": 210,
             "services": 32,
-            "analyzeMs": 14.550500000001193,
-            "proposeReslotMs": 600.6924999999974,
+            "analyzeMs": 37.9120000000039,
+            "proposeReslotMs": 1400.6547999999966,
             "outages": 29,
             "moves": 12
           },
@@ -132239,8 +132239,8 @@
             "changes": 250,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 16.933100000002014,
-            "proposeReslotMs": 550.2248999999974,
+            "analyzeMs": 39.45980000000418,
+            "proposeReslotMs": 1710.9162999999971,
             "outages": 38,
             "moves": 12
           },
@@ -132249,8 +132249,8 @@
             "changes": 250,
             "cis": 210,
             "services": 32,
-            "analyzeMs": 14.837900000002264,
-            "proposeReslotMs": 518.181700000001,
+            "analyzeMs": 48.57600000000093,
+            "proposeReslotMs": 1430.4536000000007,
             "outages": 26,
             "moves": 12
           },
@@ -132259,8 +132259,8 @@
             "changes": 250,
             "cis": 214,
             "services": 32,
-            "analyzeMs": 14.707299999998213,
-            "proposeReslotMs": 659.0751000000018,
+            "analyzeMs": 28.40849999999773,
+            "proposeReslotMs": 1357.8208000000013,
             "outages": 27,
             "moves": 12
           },
@@ -132269,8 +132269,8 @@
             "changes": 250,
             "cis": 209,
             "services": 32,
-            "analyzeMs": 20.195700000000215,
-            "proposeReslotMs": 620.9864000000016,
+            "analyzeMs": 44.48410000000149,
+            "proposeReslotMs": 1326.8858000000037,
             "outages": 34,
             "moves": 12
           },
@@ -132279,8 +132279,8 @@
             "changes": 250,
             "cis": 207,
             "services": 32,
-            "analyzeMs": 14.086999999999534,
-            "proposeReslotMs": 422.7528999999995,
+            "analyzeMs": 24.698600000003353,
+            "proposeReslotMs": 792.5619999999908,
             "outages": 33,
             "moves": 12
           },
@@ -132289,8 +132289,8 @@
             "changes": 250,
             "cis": 202,
             "services": 32,
-            "analyzeMs": 16.029200000000856,
-            "proposeReslotMs": 751.0050999999985,
+            "analyzeMs": 33.115200000000186,
+            "proposeReslotMs": 1490.5092999999906,
             "outages": 32,
             "moves": 12
           },
@@ -132299,8 +132299,8 @@
             "changes": 250,
             "cis": 220,
             "services": 32,
-            "analyzeMs": 18.053899999998976,
-            "proposeReslotMs": 507.59560000000056,
+            "analyzeMs": 42.331099999995786,
+            "proposeReslotMs": 1044.3858000000037,
             "outages": 31,
             "moves": 12
           },
@@ -132309,8 +132309,8 @@
             "changes": 250,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 14.151499999999942,
-            "proposeReslotMs": 233.95270000000164,
+            "analyzeMs": 20.85130000000936,
+            "proposeReslotMs": 448.53199999999197,
             "outages": 31,
             "moves": 12
           },
@@ -132319,8 +132319,8 @@
             "changes": 250,
             "cis": 217,
             "services": 32,
-            "analyzeMs": 16.393099999997503,
-            "proposeReslotMs": 892.5787000000018,
+            "analyzeMs": 40.14439999999013,
+            "proposeReslotMs": 1760.0002999999997,
             "outages": 28,
             "moves": 12
           },
@@ -132329,8 +132329,8 @@
             "changes": 250,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 14.72700000000259,
-            "proposeReslotMs": 792.8040999999976,
+            "analyzeMs": 25.131999999997788,
+            "proposeReslotMs": 1529.270399999994,
             "outages": 30,
             "moves": 12
           },
@@ -132339,8 +132339,8 @@
             "changes": 250,
             "cis": 211,
             "services": 32,
-            "analyzeMs": 16.539600000000064,
-            "proposeReslotMs": 543.6427999999978,
+            "analyzeMs": 34.94670000000042,
+            "proposeReslotMs": 973.4321999999956,
             "outages": 38,
             "moves": 12
           },
@@ -132349,8 +132349,8 @@
             "changes": 250,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 16.42819999999483,
-            "proposeReslotMs": 546.0084000000061,
+            "analyzeMs": 27.848400000002584,
+            "proposeReslotMs": 939.940300000002,
             "outages": 37,
             "moves": 12
           },
@@ -132359,8 +132359,8 @@
             "changes": 250,
             "cis": 192,
             "services": 32,
-            "analyzeMs": 15.747599999995145,
-            "proposeReslotMs": 780.8441999999995,
+            "analyzeMs": 34.83490000000165,
+            "proposeReslotMs": 1448.9208999999973,
             "outages": 35,
             "moves": 12
           },
@@ -132369,8 +132369,8 @@
             "changes": 250,
             "cis": 205,
             "services": 32,
-            "analyzeMs": 15.826600000000326,
-            "proposeReslotMs": 494.2160999999978,
+            "analyzeMs": 43.57159999999567,
+            "proposeReslotMs": 859.7857999999978,
             "outages": 36,
             "moves": 12
           },
@@ -132379,8 +132379,8 @@
             "changes": 250,
             "cis": 217,
             "services": 32,
-            "analyzeMs": 15.120199999997567,
-            "proposeReslotMs": 532.7427000000025,
+            "analyzeMs": 37.17919999999867,
+            "proposeReslotMs": 958.5250000000087,
             "outages": 23,
             "moves": 12
           },
@@ -132389,8 +132389,8 @@
             "changes": 250,
             "cis": 212,
             "services": 32,
-            "analyzeMs": 12.486699999994016,
-            "proposeReslotMs": 520.438900000001,
+            "analyzeMs": 20.849500000011176,
+            "proposeReslotMs": 978.5432999999903,
             "outages": 35,
             "moves": 12
           }
@@ -132405,19 +132405,19 @@
         },
         "analyzeMs": {
           "n": 30,
-          "mean": 16.47239999999947,
-          "p10": 14.145049999999902,
-          "p50": 16.004399999999805,
-          "p90": 20.358770000001098,
-          "p95": 21.158255000001553
+          "mean": 35.48569666666711,
+          "p10": 24.370599999998376,
+          "p50": 34.890800000001036,
+          "p90": 48.75681000000041,
+          "p95": 51.571274999998415
         },
         "proposeReslotMs": {
           "n": 30,
-          "mean": 586.2830833333336,
-          "p10": 423.5467899999985,
-          "p50": 548.1166500000018,
-          "p90": 801.9873199999978,
-          "p95": 889.0046200000003
+          "mean": 1236.5036466666656,
+          "p10": 853.0634199999971,
+          "p50": 1254.0382000000027,
+          "p90": 1715.8246999999974,
+          "p95": 1809.6160199999974
         }
       }
     ],
@@ -132430,28 +132430,6 @@
       {
         "state": "outage-joint",
         "keys": [
-          "D03",
-          "D04"
-        ],
-        "service": "Customer login (SSO)",
-        "minutes": 360,
-        "hourly": 30000,
-        "amount": 180000
-      },
-      {
-        "state": "outage-joint",
-        "keys": [
-          "D03",
-          "D04"
-        ],
-        "service": "HR portal",
-        "minutes": 360,
-        "hourly": 600,
-        "amount": 3600
-      },
-      {
-        "state": "outage-joint",
-        "keys": [
           "D05",
           "D06",
           "D07"
@@ -132460,6 +132438,30 @@
         "minutes": 80,
         "hourly": 45000,
         "amount": 60000
+      },
+      {
+        "state": "outage-joint",
+        "keys": [
+          "D03",
+          "D04"
+        ],
+        "service": "Customer login (SSO)",
+        "minutes": 70,
+        "unfixed": true,
+        "hourly": 30000,
+        "amount": 35000
+      },
+      {
+        "state": "outage-joint",
+        "keys": [
+          "D03",
+          "D04"
+        ],
+        "service": "HR portal",
+        "minutes": 70,
+        "unfixed": true,
+        "hourly": 600,
+        "amount": 700
       },
       {
         "state": "outage-joint",
@@ -132516,7 +132518,7 @@
         "amount": 0
       }
     ],
-    "jointCost": 249600,
+    "jointCost": 101700,
     "pass": true,
     "originalBookings": {
       "warnings": 28,

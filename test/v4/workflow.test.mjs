@@ -109,6 +109,40 @@ site('Workflow · status and label changes only track issues that pass the whole
   assert.equal(property(b), undefined);
 });
 
+site('Workflow · unrelated projects and non-matches exit after one id probe, before a claim or schedule scan', async (t) => {
+  await basic({ ...config, jql: 'project = OPS AND labels = last-path ORDER BY created' });
+  const outside = jira.createIssue('OTHER', 'Other project', ['last-path']);
+  const noLabel = jira.createIssue('OPS', 'Same project, different work');
+  const scans = t.mock.method(memory, 'keys');
+  const writes = t.mock.method(memory, 'set');
+  const client = api.asApp();
+  const probes = [];
+  t.mock.method(api, 'asApp', () => ({ requestJira(path, opts) {
+    probes.push(JSON.parse(opts.body));
+    return client.requestJira(path, opts);
+  } }));
+  await edit(outside);
+  await edit(noLabel, 'labels');
+  assert.deepEqual(probes.map((body) => body.reconcileIssues), [[+outside.id], [+noLabel.id]]);
+  assert.ok(probes.every((p) => /^id = \d+ AND \(project = OPS AND labels = last-path\)$/.test(p.jql)));
+  assert.equal(jira.log.length, 2);
+  assert.equal(scans.mock.callCount(), 0);
+  assert.equal(writes.mock.callCount(), 0);
+});
+
+site('Workflow · a failed admission lookup is retried from live Jira data', async () => {
+  await basic();
+  const incoming = item('a');
+  jira.searchError = 'Unavailable';
+  await edit(incoming);
+  assert.equal(stored(incoming), undefined);
+  assert.ok(memory.has('workflow:retry:' + incoming.id));
+  delete jira.searchError;
+  await handlers.hourlySync();
+  assert.equal(stored(incoming).key, incoming.key);
+  assert.equal(memory.has('workflow:retry:' + incoming.id), false);
+});
+
 site('Workflow · a burst publishes once, changes the same internal note, then clears it in place', async () => {
   const { a, b } = await basic();
   await Promise.all([edit(b, ci), edit(b, from), edit(b, to), edit(b, 'labels')]);

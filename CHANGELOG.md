@@ -1,7 +1,18 @@
 # Changelog
 
-Last Path was built for Codegeist 2026, from 20 to 22 December 2026. The public repository is published as squashed
-snapshots; this log keeps the dates (UTC-5) of each version that reached production.
+Last Path was built for Codegeist 2026. The public repository uses squashed snapshots. Dates use UTC−5.
+[Forge production versions](https://developer.atlassian.com/platform/forge/versions/) count deployments to
+production, with the major number increasing for changes such as adding or removing permission scopes.
+
+## Version 4.1 · 21-Dec-2026 (Forge production 3.3.0)
+- Start with direct links from business services to items in Assets. Confirm suggested redundancy groups in
+  Last Path or keep every item required. Map item type and location, preview the effect and refresh up to
+  2,000 objects. A failed read leaves the saved map in place. Added an [Assets starter schema](docs/assets-starter-schema.md).
+- See Jira Service Management’s **Affected services** in the sidebar. Map health counts visible tracked
+  changes that still need the individual items they take down.
+- CAB Prep and [MCP clients](docs/mcp.md) can search for a safe start and check map health. MCP clients can
+  also propose a re-slot. Each tool returns a text explanation followed by JSON. Applying a plan still needs
+  confirmation on the board or in Rovo. No new scopes.
 
 ## Version 4.0 · 21-Dec-2026 (Forge production 3.0.0 to 3.2.0, new read-only Assets scopes)
 - Assets setup suggests number attributes by name and keeps each selector on its own row. Preview compares
@@ -10,7 +21,7 @@ snapshots; this log keeps the dates (UTC-5) of each version that reached product
 - The demo books both SSO reboots for Saturday 00:00–05:30, leaving 30 minutes for rollback before 06:00.
   One outage card explains both declarations together. Two of six moves set exact 40-minute slots.
   [Benchmark E](bench/RESULTS.md#e-demo-service-impact) checks the original 28 warnings and three outages.
-  The current demo has 38 warnings, three joint outages and an estimated $249,600 at risk.
+  The 4.0 demo had 38 warnings, three joint outages and an estimated $249,600 at risk.
 - Added the [public maintenance study](docs/statuspage-study/REPORT.md), [simulated maps on real calendars](bench/real-calendars/)
   and [CAB Prep automation guide](docs/automation-rovo-agent.md).
 - Rolling changes can take down a count or percentage of the listed items in each batch.
@@ -39,26 +50,26 @@ snapshots; this log keeps the dates (UTC-5) of each version that reached product
 - Benchmark rerun on the shipped code, with two post-registration addenda for multi-item and rolling changes.
 - Stable releases of the Forge UI packages (`@forge/react` 12.6.2, `@forge/bridge` 7.5.1); package version 3.2.0.
 
-## Version 3.1 · 21-Dec-2026 05:53 (Forge production 2.10.0)
+## Version 3.1 · 21-Dec-2026 (Forge production 2.10.0)
 - A change whose work item carries the label `last-path-pinned` never moves.
 - The re-slot plan has one checkbox per move; "Apply N moves" applies only the ticked ones.
 - The Jira search runs every hour (scheduled trigger), so verdicts stay fresh without opening the board.
 - CAB Prep names every change in a finding exactly ("ITC-1 + ITC-2") and answers a window check in four points.
 - The board shows the estimated cost at risk.
 
-## Version 3 · 21-Dec-2026 05:06 (Forge production 2.9.0)
+## Version 3 · 21-Dec-2026 (Forge production 2.9.0)
 - Reads changes from Jira: a JQL search, Planned start and Planned end, and the field that names the items each change
   takes down. Applying a re-slot writes the new dates back into Jira as the user.
 - Weekly maintenance windows, dated freezes and a rollback time per site or per change.
 - Up to 1,000 tracked changes.
 - Three replays of the scheduled form of public post-mortem patterns (`samples/real-world`).
 
-## Version 2 · 21-Dec-2026 01:32 (Forge production 2.4.0)
+## Version 2 · 21-Dec-2026 (Forge production 2.4.0)
 - Fixes from four independent review rounds; redesigned board, sidebar, setup and plan screens.
 
-## Version 1 · 20-Dec-2026 22:19 (Forge production 2.1.0)
+## Version 1 · 20-Dec-2026 (Forge production 2.1.0)
 - First version in production: the exact engine, change board, sidebar verdict, JQL fields, CAB pack, the Rovo agent
   CAB Prep with seven actions, four MCP tools and the benchmark against brute force.
 
-## Start · 20-Dec-2026 18:07
+## Start · 20-Dec-2026
 - Forge app created with `forge create` (UI Kit issue panel template); work on the engine begins.

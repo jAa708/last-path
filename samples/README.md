@@ -3,8 +3,9 @@
 - `riverside-map.csv`: the whole demo company (Riverside Retail: 45 CIs, 19 redundancy groups, 8 services), exported
   from [the demo](../src/engine/demo.js). The CSV supplies the map and rates. The [demo tour](../README.md)
   uses two SSO reboots booked for 00:00–05:30 on Saturday, leaving 30 minutes for rollback.
-  The [demo results](../bench/RESULTS.md#e-demo-service-impact) show 38 warnings, three joint outages and $249,600
-  at risk. Two of the [six moves](../test/v4/demo.test.mjs) set exact 40-minute slots.
+  The [demo results](../bench/RESULTS.md#e-demo-service-impact) show 38 warnings, three joint outages and up to $101,700
+  at risk. The SSO outage can last up to 70 minutes including rollback, or up to $35,700 for Customer login and HR portal.
+  Two of the [six moves](../test/v4/demo.test.mjs) set exact 40-minute slots.
 - `tiny-map.csv`: a 15-line web shop. The import report lists `g-db` as a group whose k you still need to confirm,
   and suggests `app-1` + `app-2` as a redundant pair.
 

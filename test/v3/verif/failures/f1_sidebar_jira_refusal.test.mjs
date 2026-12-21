@@ -17,7 +17,7 @@ const render = (view) => {
 
 site('F1a: after Jira refuses a field, the data handed to the sidebar can still be rendered', async () => {
   const i = item();
-  i.blocked = [from]; // Planned start is not on the edit screen (the case CONTRATO §1 names)
+  i.blocked = [from]; // Planned start is not on the edit screen.
   await enable();
   const res = await call(i);
   assert.equal(res.ok, true); // wrap() reports success, so call() resolves and the Editor calls onSaved(res.data)

@@ -3,6 +3,7 @@ import Resolver from '@forge/resolver';
 import * as svc from './backend/service.js';
 import * as feat from './backend/features.js';
 import * as assets from './backend/assetsSync.js';
+import { toolAction } from './backend/toolReport.js';
 import { cabDestination, cabTypes, saveCabDestination } from './backend/cabSettings.js';
 import { handleIssue, retryWorkflow, saveWorkflow } from './backend/workflow.js';
 
@@ -46,8 +47,8 @@ export const changeCheck = handleIssue;
 
 // This entry point is only bound to the hourly trigger, never to a UI resolver.
 export const hourlySync = async () => {
-  const deadline = Date.now() + 22_000;
-  await svc.scheduledMaintenance();
+  const deadline = Date.now() + 50_000;
+  await svc.scheduledMaintenance(deadline);
   await retryWorkflow(deadline);
 };
 
@@ -56,6 +57,7 @@ const admin = new Resolver();
 admin.define('demoMaintenance', wrap(() => svc.demoMaintenance()));
 admin.define('setup', wrap(() => svc.setup()));
 admin.define('saveWorkflow', wrap(({ payload }) => saveWorkflow(payload || {})));
+admin.define('savePlanning', wrap(({ payload }) => svc.savePlanning(payload || {})));
 admin.define('projects', wrap(() => svc.projects()));
 admin.define('cabDestination', wrap(() => cabDestination()));
 admin.define('cabTypes', wrap(({ payload }) => cabTypes(payload || {})));
@@ -100,7 +102,7 @@ export const issueContextStatus = async (payload) => {
 // Rovo agent actions (some also exposed as MCP tools). Inputs are extracted by the model and may be missing or
 // invented, so they are validated and never used for authorization; identity comes from the invocation context.
 const issueKeyFrom = (raw) => {
-  const m = String(raw || '').toUpperCase().match(/[A-Z][A-Z0-9_]+-\d+/);
+  const m = String(raw || '').trim().toUpperCase().match(/^[A-Z][A-Z0-9_]+-\d+$/);
   return m ? m[0] : null;
 };
 // Identity comes only from the invocation context Forge provides, never from the payload the model filled in.
@@ -112,22 +114,29 @@ const actionText = (fn) => async (payload, context) => {
     return svc.boundedText(`Last Path could not do that: ${(e && e.message) || 'unexpected error'}`);
   }
 };
-export const actListCollisions = actionText((payload) => svc.collisionsText(payload.scope));
-export const actExplainChange = actionText((payload) => {
+export const actListCollisions = toolAction('list-collisions', (payload, _, report) => svc.collisionsText(payload.scope, report));
+export const actExplainChange = toolAction('explain-change', (payload, _, report) => {
   const key = issueKeyFrom(payload.issueKey || (payload.context && payload.context.jira && payload.context.jira.issueKey));
   if (!key) return 'Tell me which work item (for example KAN-12) you want explained.';
-  return svc.changeText(key);
+  return svc.changeText(key, report);
 });
-export const actProposeReslot = actionText((payload, context) => svc.proposeText({ accountId: accountOf(payload, context) }));
+export const actProposeReslot = toolAction('propose-reslot', (payload, context, report) =>
+  svc.proposeText({ accountId: accountOf(payload, context) }, report));
 export const actApplyReslot = actionText((payload, context) => {
   const planId = String(payload.planId || '').trim();
   if (!/^plan-[a-z0-9]+$/.test(planId)) return 'I need the plan id from propose-reslot (it starts with "plan-"), and the user must confirm first.';
   return svc.applyText({ accountId: accountOf(payload, context) }, planId, payload.moveIds);
 });
-export const actCheckWindow = actionText((payload) => feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes, rolling: payload.rolling, batchSize: payload.batchSize }));
-export const actWhatIfMove = actionText((payload) => {
+export const actCheckWindow = toolAction('check-window', (payload, _, report) =>
+  feat.checkWindowText({ cis: payload.configurationItems, start: payload.start, durationMinutes: payload.durationMinutes,
+    rolling: payload.rolling, batchSize: payload.batchSize }, report));
+export const actSuggestSafeStart = toolAction('suggest-safe-start', (payload, _, report) =>
+  feat.suggestSafeStartText({ cis: payload.configurationItems, start: payload.earliestStart,
+    durationMinutes: payload.durationMinutes, batchSize: payload.batchSize }, report));
+export const actMapHealth = toolAction('map-health', (payload, _, report) => feat.mapHealthText(payload.service, report));
+export const actWhatIfMove = toolAction('what-if-move', (payload, _, report) => {
   const key = issueKeyFrom(payload.issueKey);
   if (!key) return 'Tell me which work item (for example KAN-12) to try at another time, and the new start.';
-  return feat.whatIfMoveText({ issueKey: key, newStart: payload.newStart });
+  return feat.whatIfMoveText({ issueKey: key, newStart: payload.newStart }, report);
 });
 export const actCabPack = actionText((payload, context) => feat.cabPackText({ accountId: accountOf(payload, context) }, payload.window));

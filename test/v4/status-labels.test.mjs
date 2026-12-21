@@ -111,9 +111,22 @@ site('Demo shows the SSO outage once on Saturday and explains both exact-time st
   const card = (await mount('board', 'Collision', sso))();
   assert.doesNotMatch(card.text, /counts it once|needs only/);
   assert.equal(card.text.match(/each need only 40 minutes/g)?.length, 1);
+  assert.match(card.text, /up to 70 min · times inside the booking are not fixed yet/);
+  const timeline = (await mount('parts', 'Timeline', saturday.child('Timeline')))();
+  const lanes = timeline.nodes.filter((n) => n.type === 'Lane').map((n) => n.props);
+  const band = lanes.find((row) => row.name === 'Possible overlap');
+  assert.equal(band.parts[0].pct, 100);
+  const booked = band.parts[0].bg;
+  assert.equal(booked, 'color.background.accent.blue.subtle');
+  assert.ok(lanes.find((row) => row.name === 'Outage').parts.every((part) => part.pct < 100));
+  for (const c of sso.ev.changes) {
+    assert.equal(lanes.find((row) => row.name.startsWith(c.key + ' · ')).parts[1].bg, booked);
+  }
+  assert.match((await mount('parts', 'Legend', timeline.child('Legend')))().text, /Booked · time not fixed/);
   const plan = await svc.propose(context);
   const proposal = await mount('board', 'Plan', { plan });
-  const rows = proposal().child('DynamicTable').rows;
+  const rows = proposal().child('DynamicTable').rows.filter((_, i) => plan.moves[i].kind === 'exact');
+  assert.equal(rows.length, 2);
   for (const [i, slot, effect] of [
     [0, '00:00 – 00:40', 'Partial improvement'], [1, '01:10 – 01:50', 'Removes an outage'],
   ]) {

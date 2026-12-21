@@ -7,7 +7,7 @@ import { showFlag } from '@forge/bridge';
 import { call, appLinks, goTo, money, plural, MODULES } from './api';
 import { Failure, Loading, Rich } from './parts';
 import { BusinessHours } from './businessHours';
-import { BufferSetting, ChangeSource, Steps, WindowsEditor } from './connect';
+import { BufferSetting, ChangeSource, PlanningSettings, Steps, WindowsEditor } from './connect';
 import { AssetsPicker } from './assetsPicker';
 import { MapEditor } from './mapEditor';
 import { WorkflowSetting } from './workflow';
@@ -23,6 +23,7 @@ const prose = xcss({ maxWidth: '980px' });
 const TYPE = { software: 'software', service_desk: 'service management', business: 'business' };
 const keepDemoItems = 'If you keep the work items, Last Path removes last-path-downtime-40m from the demo SSO reboots with your edit permission. Other labels stay in Jira.';
 const MAX_BYTES = 450 * 1024; // the platform refuses requests over 500 KB; leave room for the rest of the call
+const GROUP_PAGE = 8;
 const bytes = (s) => {
   try { return new TextEncoder().encode(s).length; } catch (e) { return unescape(encodeURIComponent(s)).length; }
 };
@@ -37,7 +38,7 @@ function verdictLine({ before, after, same, limited, timedOut, empty }) {
     plural(t.collisions, 'outage'), `${plural(t.exposures, 'combination')} with no redundancy left`,
     plural(t.alone, 'planned outage'),
     t.covered && `${plural(t.covered, 'joint outage')} during planned downtime`,
-    t.unchecked && `${plural(t.unchecked, 'change')} with unmapped items`,
+    t.unchecked && `${plural(t.unchecked, 'change')} with missing or unmapped items`,
   ].filter(Boolean).join(', ');
   const current = counts(before);
   const next = counts(after);
@@ -53,15 +54,18 @@ function MapImport({ onReplaced, demoMap, locked, onBusy, onOpen, tz, topology, 
   const [mode, setMode] = useState(assets || topology?.services.length ? 'summary' : 'csv');
   const [preview, setPreview] = useState(null);
   const [accept, setAccept] = useState([]);
+  const [groupPage, setGroupPage] = useState(0);
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
   const [orphansOk, setOrphansOk] = useState(false);
   const sending = useRef(false);
   const revision = useRef(0);
+  const reviewedGroups = useRef(null);
   const disabled = !!(busy || locked);
   const clear = () => {
     revision.current++;
-    setPreview(null); setAccept([]); setOrphansOk(false); setErr(null);
+    reviewedGroups.current = null;
+    setPreview(null); setAccept([]); setGroupPage(0); setOrphansOk(false); setErr(null);
   };
   // UI Kit may deliver queued control events after the write started.
   const edit = () => {
@@ -88,15 +92,38 @@ function MapImport({ onReplaced, demoMap, locked, onBusy, onOpen, tz, topology, 
   });
   const payloadBytes = (t) => bytes(JSON.stringify({ text: t, accept }));
   const tooBig = text && payloadBytes(text) > MAX_BYTES;
-  const check = (payload) => run('preview', async () => {
+  const check = (payload, page = 0) => run('preview', async () => {
     if (assets && !payload.config) return;
+    // The picker and Read again still hold the original settings. Reusing
+    // either preview button must preserve the pending minimums. An edit
+    // to the schema, bindings or references clears them via edit().
+    if (payload.config && reviewedGroups.current) {
+      payload = { config: { ...payload.config, overrides: reviewedGroups.current } };
+    }
     clear();
     if (payload.text && payloadBytes(payload.text) > MAX_BYTES) {
       throw new Error(`This map is ${Math.round(payloadBytes(payload.text) / 1024)} KB. Reduce it to ${Math.round(MAX_BYTES / 1024)} KB or less before previewing.`);
     }
+    if (payload.config && bytes(JSON.stringify(payload)) > MAX_BYTES) {
+      throw new Error('Too many Assets settings to send. Narrow the selection and preview again.');
+    }
     const result = await call(payload.config ? 'assetsPreview' : 'importPreview', payload);
+    reviewedGroups.current = payload.config?.overrides || null;
+    if (page && result.suggestions?.length > page * GROUP_PAGE) setGroupPage(page);
     setPreview({ ...result, payload, revision: revision.current });
   });
+  // Changing a minimum can change both the verdicts and the orphan set.
+  // Invalidate the old button, including queued clicks. Review any number
+  // of groups locally, then get one fresh, server-built preview for all.
+  const groupChoices = preview?.format === 'assets' ? preview.suggestions || [] : [];
+  const chooseMinimum = (id, k) => {
+    if (sending.current || locked || preview?.revision !== revision.current) return;
+    const suggestions = groupChoices.map((g) => g.id === id ? { ...g, k: k || null } : g);
+    reviewedGroups.current = suggestions.filter((g) => g.k).map((g) => ({ id: g.id, k: g.k }));
+    revision.current++;
+    setOrphansOk(false);
+    setPreview({ format: 'assets', groupsEdited: true, suggestions, payload: preview.payload, revision: revision.current });
+  };
   const disconnect = () => run('disconnect', async () => {
     if (!assets || mode !== 'disconnect') return;
     clear();
@@ -112,7 +139,7 @@ function MapImport({ onReplaced, demoMap, locked, onBusy, onOpen, tz, topology, 
     const r = payload.config
       ? await call('assetsApply', { config: payload.config, ...confirmation })
       : await call('importApply', { text: payload.text, accept, ...confirmation });
-    await onReplaced(`Service map replaced: ${plural(r.cis, 'configuration item')}, ${plural(r.groups, 'redundancy group')}, ${plural(r.services, 'business service')}.${r.rewired ? ` ${plural(r.rewired, 'service dependency', 'service dependencies')} now use the redundancy you confirmed.` : ''}${r.windowsAdded ? ' Added two night maintenance windows next weekend so Last Path has somewhere to re-slot changes.' : ''}${r.orphans ? ` ${plural(r.orphans, 'tracked change')} take down items that are not in the new map: Last Path marks them “Not checked” until you fix them.` : ''}`);
+    await onReplaced(`Service map replaced: ${plural(r.cis, 'configuration item')}, ${plural(r.groups, 'redundancy group')}, ${plural(r.services, 'business service')}.${r.rewired ? ` ${plural(r.rewired, 'service dependency', 'service dependencies')} now use the redundancy you confirmed.` : ''}${r.windowsAdded ? ' Added two night maintenance windows next weekend so Last Path has somewhere to re-slot changes.' : ''}${r.orphans ? ` Last Path marks ${plural(r.orphans, 'tracked change')} with missing or unmapped items as “Not checked”.` : ''}`);
   });
   const rep = preview?.report;
   const diff = preview?.diff && [['cis', 'Items'], ['groups', 'Groups'], ['services', 'Services']]
@@ -181,9 +208,49 @@ function MapImport({ onReplaced, demoMap, locked, onBusy, onOpen, tz, topology, 
         ) : null}
         {busy === 'replace' ? <Loading text="Saving the service map…" /> : null}
         {err ? <Failure error={err} /> : null}
+        {groupChoices.length ? (
+          <Stack space="space.100">
+            <Heading size="small">Suggested redundancy groups</Heading>
+            <Text>These items have the same Assets object type and link directly to the service. Only group items that can cover for one another. Without confirmation the service needs all of them.</Text>
+            <Box><Small>Choose a minimum, update the preview, then replace the map to confirm. Last Path keeps the choices for each read. Nothing is written to Assets.</Small></Box>
+            {groupChoices.slice(groupPage * GROUP_PAGE, (groupPage + 1) * GROUP_PAGE).map((group) => {
+              const n = group.items.length;
+              const options = [{ label: 'Require all (no group)', value: 0 },
+                ...group.items.map((_, i) => ({ label: `${i + 1} of ${n}`, value: i + 1 }))];
+              const label = `${group.name} (${group.service})`;
+              return (
+                <Stack key={group.id} space="space.050">
+                  <Text weight="bold">{`${group.serviceName} (${group.service})${n > 12 ? ` · ${n} ${group.typeLabel}` : ''}`}</Text>
+                  {n > 12 ? <TextArea aria-label={`Items for ${label}`} isReadOnly minimumRows={3} resize="vertical" value={group.items.join(', ')} />
+                    : <Text>{`${group.items.join(', ')} · ${n} ${group.typeLabel}`}</Text>}
+                  <Label labelFor={group.id}>Minimum running</Label>
+                  <Select id={group.id} aria-label={`Minimum running for ${label}`} isDisabled={disabled} isSearchable={n > 12}
+                    options={options} value={options[group.k || 0]} onChange={(o) => chooseMinimum(group.id, o?.value)} />
+                </Stack>
+              );
+            })}
+            {groupChoices.length > GROUP_PAGE ? (
+              <Inline space="space.100" alignBlock="center">
+                <Button isDisabled={disabled || !groupPage} onClick={() => setGroupPage(groupPage - 1)}>Previous suggestions</Button>
+                <Text>{`${groupPage * GROUP_PAGE + 1}–${Math.min((groupPage + 1) * GROUP_PAGE, groupChoices.length)} of ${groupChoices.length}`}</Text>
+                <Button isDisabled={disabled || (groupPage + 1) * GROUP_PAGE >= groupChoices.length} onClick={() => setGroupPage(groupPage + 1)}>Next suggestions</Button>
+              </Inline>
+            ) : null}
+            {preview.groupsEdited ? (
+              <Inline><Button appearance="primary" isDisabled={disabled}
+                onClick={() => preview.revision === revision.current && check(preview.payload, groupPage)}>Update preview</Button></Inline>
+            ) : null}
+          </Stack>
+        ) : null}
         {rep ? (
           <Stack space="space.100">
             <Text>{`Read ${plural(rep.cis, 'configuration item')}, ${plural(rep.groups, 'redundancy group')} and ${plural(rep.services, 'business service')}.`}</Text>
+            {preview.notRead?.length ? (
+              <Stack space="space.050">
+                {preview.notRead.map((label) => <Box key={label}><Small>{`${label} · not read from Assets`}</Small></Box>)}
+                <Box><Small>Unmapped fields do not carry over. Item text stays blank, missing user counts and regular rates use zero, and missing off-hours rates use the regular rate.</Small></Box>
+              </Stack>
+            ) : null}
             {rep.errors.length ? <SectionMessage appearance="error" title="Fix these before importing"><Stack space="space.050">{rep.errors.slice(0, 12).map((x, i) => <Box key={`e${i}`}><Text>{x}</Text></Box>)}</Stack></SectionMessage> : null}
             {rep.warnings.length ? <SectionMessage appearance="warning" title="Worth a look"><Stack space="space.050">{rep.warnings.slice(0, 12).map((x, i) => <Box key={`w${i}`}><Text>{x}</Text></Box>)}</Stack></SectionMessage> : null}
             {rep.errors.length > 12 ? <TextArea aria-label="More errors" isReadOnly minimumRows={3} resize="vertical" value={rep.errors.slice(12).join('\n')} /> : null}
@@ -213,7 +280,7 @@ function MapImport({ onReplaced, demoMap, locked, onBusy, onOpen, tz, topology, 
             {preview.ok && preview.orphans ? (
               <SectionMessage appearance="warning" title={`${plural(preview.orphans, 'tracked change')} would not be checked`}>
                 <Stack space="space.100">
-                  <Text>{`${preview.orphans === 1 ? 'It takes' : 'They take'} down items that are not in this map, so Last Path would mark ${preview.orphans === 1 ? 'it' : 'them'} “Not checked” until the changes are fixed.`}</Text>
+                  <Text>Last Path marks changes with missing or unmapped items as “Not checked”. Add the items each change takes down and check that they appear in this map.</Text>
                   <Checkbox label="I understand: replace the map anyway" isDisabled={disabled} isChecked={orphansOk} onChange={() => setOrphansOk(!orphansOk)} />
                 </Stack>
               </SectionMessage>
@@ -233,8 +300,8 @@ function MapImport({ onReplaced, demoMap, locked, onBusy, onOpen, tz, topology, 
 // What the map says before any change is scheduled: single points of failure, what each item takes with it, and
 // groups whose members share one fate (same data centre, same storage).
 function MapHealth({ health }) {
-  if (!health || health.empty) return null;
-  const top = health.blastRadius.slice(0, 8);
+  if (!health || (health.empty && health.servicesOnlyCount === 0)) return null;
+  const top = (health.blastRadius || []).slice(0, 8);
   const rows = top.map((b) => ({
     key: b.ci,
     cells: [
@@ -247,11 +314,16 @@ function MapHealth({ health }) {
     <Box xcss={card}>
       <Stack space="space.150">
         <Inline space="space.100" alignBlock="center"><Icon glyph="shield" color="color.icon.brand" label="" /><Heading size="small">Map health</Heading></Inline>
+        {health.servicesOnlyCount === null ? <Text>Jira could not verify which changes you can see. The count of changes with only affected services is unavailable.</Text>
+          : health.servicesOnlyCount ? <SectionMessage appearance="warning">
+            <Text weight="bold">{`${plural(health.servicesOnlyCount, 'change')} Last Path cannot check yet`}</Text>
+            <Text>These visible changes name affected services only. List the items each change takes down in the item field set below.</Text>
+          </SectionMessage> : null}
         {health.shortened ? <SectionMessage appearance="warning"><Text>This map is large. Some health findings are omitted. Review the exported map for all dependencies.</Text></SectionMessage> : null}
-        {health.singlePoints.length
+        {health.empty ? null : health.singlePoints.length
           ? <SectionMessage appearance="warning" title="Single points of failure today"><Text>{health.singlePoints.map((x) => `${x.serviceName} (${x.cis.join(', ')})`).join(' · ')}</Text></SectionMessage>
           : !health.shortened ? <Text>No business service depends on a single item.</Text> : null}
-        {health.sharedFate.map((f) => <Text key={f.groupId}>{`Shared fate: ${f.reason}`}</Text>)}
+        {(health.sharedFate || []).map((f) => <Text key={f.groupId}>{`Shared fate: ${f.reason}`}</Text>)}
         {rows.length ? (
           <Stack space="space.050">
             <Text weight="bold">Biggest blast radius when one item goes down</Text>
@@ -284,7 +356,11 @@ const App = () => {
   const [confirmPending, setConfirmPending] = useState(null); // 'recover' | 'cancel'
   const request = useRef(0);
 
-  const loadHealth = () => call('mapHealth').then(setHealth).catch(() => setHealth(null));
+  const loadHealth = async () => {
+    const n = request.current;
+    const health = await call('mapHealth').catch(() => null);
+    if (n === request.current) setHealth(health);
+  };
   const loadProjects = async () => {
     setProjects({ status: 'loading', list: [] });
     try { setProjects({ status: 'ok', list: await call('projects') }); } catch (e) { setProjects({ status: 'failed', list: [], error: e.message }); }
@@ -342,7 +418,7 @@ const App = () => {
     setConfirmReset(false);
     const r = await call('reset', { confirmDrops: (setup && setup.settings.resetDrops) || 0 });
     await load();
-    setMsg({ where: 'demo', tone: r.warning ? 'warning' : 'success', text: `Demo reset: original service map, redundancy and planned times.${r.untracked ? ` ${plural(r.untracked, 'change')} you added ${r.untracked === 1 ? 'was' : 'were'} taken off the schedule (their work items are untouched).` : ''}${r.missingDemo ? ` ${plural(r.missingDemo, 'demo work item')} no longer ${r.missingDemo === 1 ? 'has' : 'have'} a stored reference and ${r.missingDemo === 1 ? 'was' : 'were'} left out.` : ''}${r.warning ? ` ${r.warning}` : ''} Comments, links and CAB packs from earlier tries stay in Jira.` });
+    setMsg({ where: 'demo', tone: r.warning ? 'warning' : 'success', text: `Demo reset: original service map, redundancy and planned times.${r.warning ? '' : ' Removed last-path-moved from demo work items.'}${r.untracked ? ` ${plural(r.untracked, 'change')} you added ${r.untracked === 1 ? 'was' : 'were'} taken off the schedule (their work items are untouched).` : ''}${r.missingDemo ? ` ${plural(r.missingDemo, 'demo work item')} no longer ${r.missingDemo === 1 ? 'has' : 'have'} a stored reference and ${r.missingDemo === 1 ? 'was' : 'were'} left out.` : ''}${r.warning ? ` ${r.warning}` : ''} Comments, links and CAB packs from earlier tries stay in Jira.` });
     loadHealth();
   }, true);
   const remove = (deleteIssues) => run(deleteIssues ? 'delete' : 'remove', 'demo', async () => {
@@ -616,6 +692,8 @@ const App = () => {
         </Stack>
       ) : null}
       <ChangeSource key={`source-${generation}`} demo={s.seeded} tz={s.tz} locked={!!busy || importing || !!removal || resetting} onChanged={refreshSummary} />
+      <PlanningSettings key={`planning-${generation}-${s.preferExact}-${s.projectAdminsOnly}`} preferExact={s.preferExact} projectAdminsOnly={s.projectAdminsOnly}
+        locked={!!busy || importing || !!removal || resetting || !!pending} onSaved={refreshSummary} />
       <WorkflowSetting key={`workflow-${generation}-${s.workflowComments}`} enabled={s.workflowComments} demo={s.seeded}
         locked={!!busy || importing || !!removal || resetting || !!pending} onSaved={refreshSummary} />
       <Box xcss={card}>

@@ -134,6 +134,7 @@ export function Diagrams({ list, compact }) {
 const track = xcss({ width: '100%', backgroundColor: 'color.background.neutral', borderRadius: 'radius.small' });
 export const BAR = {
   red: 'color.background.danger.bold',
+  booked: 'color.background.accent.blue.subtle',
   amber: 'color.background.warning.bold',
   planned: 'color.background.discovery.bold',
   green: 'color.background.success.bold',
@@ -141,13 +142,13 @@ export const BAR = {
   done: 'color.background.accent.gray.subtler',
 };
 const BUFFER = 'color.background.neutral.hovered';
-const BAND = { collision: BAR.red, exposure: BAR.amber, alone: BAR.planned, freeze: 'color.background.neutral.bold' };
+const BAND = { collision: BAR.red, booked: BAR.booked, exposure: BAR.amber, alone: BAR.planned, freeze: 'color.background.neutral.bold' };
 const seg = (pct, bg) => xcss({ width: `${Math.max(0, Math.min(100, pct))}%`, height: '12px', ...(bg ? { backgroundColor: bg } : {}) });
 const label = xcss({ width: '24%' });
 const lane = xcss({ width: '72%' });
 const swatch = (bg) => xcss({ width: '12px', height: '12px', borderRadius: 'radius.small', backgroundColor: bg });
 const SWATCH = {
-  red: swatch(BAR.red), amber: swatch(BAR.amber), planned: swatch(BAR.planned), green: swatch(BAR.green),
+  red: swatch(BAR.red), booked: swatch(BAR.booked), amber: swatch(BAR.amber), planned: swatch(BAR.planned), green: swatch(BAR.green),
   buffer: swatch(BUFFER), freeze: swatch(BAND.freeze), unchecked: swatch(BAR.unchecked), done: swatch(BAR.done),
 };
 
@@ -183,8 +184,9 @@ function Axis({ ticks }) {
   );
 }
 
-function Legend({ bands, unchecked, done }) {
+function Legend({ bands, unchecked, done, booked }) {
   const items = [['red', 'Outage'], ['amber', 'No redundancy left'], ['planned', 'Planned outage'], ['green', 'Safe'], ['buffer', 'Rollback buffer']];
+  if (booked || bands.booked) items.push(['booked', 'Booked · time not fixed']);
   if (unchecked) items.push(['unchecked', 'Not checked']);
   if (done) items.push(['done', 'Done']);
   if (bands.freeze) items.push(['freeze', 'Freeze']);
@@ -235,22 +237,23 @@ export function Timeline({ t, names = {}, highlight = [] }) {
     }
     return parts;
   };
-  const NAMES = { collision: 'Outage', exposure: 'No redundancy left', alone: 'Planned outage', freeze: 'Freeze' };
+  const NAMES = { collision: 'Outage', booked: 'Possible overlap', exposure: 'No redundancy left', alone: 'Planned outage', freeze: 'Freeze' };
+  const booked = (r) => r.unfixed && r.status !== 'done' && r.status !== 'unchecked';
   return (
     <Stack space="space.075">
       <Axis ticks={t.ticks} />
-      {['collision', 'exposure', 'alone', 'freeze'].filter((k) => bandLanes[k]).map((k) => (
+      {['collision', 'booked', 'exposure', 'alone', 'freeze'].filter((k) => bandLanes[k]).map((k) => (
         <Lane key={k} name={NAMES[k]} strong parts={toParts(bandLanes[k])} />
       ))}
       {shown.map((r, i) => (
         <Lane
           key={`${r.key}-${r.leftPct}-${i}`}
           name={rowName(r, names)}
-          parts={[{ pct: r.leftPct }, { pct: r.widthPct, bg: BAR[r.status] || BAR.unchecked }, ...(r.bufferPct ? [{ pct: r.bufferPct, bg: BUFFER }] : [])]}
+          parts={[{ pct: r.leftPct }, { pct: r.widthPct, bg: booked(r) ? BAR.booked : BAR[r.status] || BAR.unchecked }, ...(r.bufferPct ? [{ pct: r.bufferPct, bg: BUFFER }] : [])]}
         />
       ))}
       <Inline space="space.200" alignBlock="center" spread="space-between" shouldWrap>
-        <Legend bands={bandLanes} unchecked={shown.some((r) => r.status === 'unchecked')} done={shown.some((r) => r.status === 'done')} />
+        <Legend bands={bandLanes} booked={shown.some(booked)} unchecked={shown.some((r) => r.status === 'unchecked')} done={shown.some((r) => r.status === 'done')} />
         {toggle}
       </Inline>
     </Stack>

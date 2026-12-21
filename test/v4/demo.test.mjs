@@ -44,7 +44,7 @@ for (const mode of ['labels', 'text', 'local']) {
     const plan = await svc.propose(context);
     const exact = plan.moves.filter((m) => m.kind === 'exact');
     assert.equal(plan.moves.length, 6);
-    assert.equal(plan.before.costAtRisk, 249600);
+    assert.equal(plan.before.costAtRisk, 101700);
     assert.deepEqual(exact.map((m) => m.key).sort(), jobs.map((job) => job.key).sort());
     for (const [i, move] of exact.entries()) {
       const start = saturday + i * 70 * minute;
@@ -55,10 +55,17 @@ for (const mode of ['labels', 'text', 'local']) {
     assert.deepEqual(result.failed, []);
     assert.equal(result.applied.length, 6);
     assert.equal(result.after.costAtRisk, 0);
+    const moved = [...jira.issues.values()].filter((job) => job.labels.includes('last-path-moved'));
+    assert.equal(moved.length, result.applied.length);
+    const comments = structuredClone(moved.map((job) => job.comments));
     const { totals: after, changes } = await svc.board();
     assert.deepEqual([after.naive, after.collisions, after.exposures, after.alone, after.downtimeCost], [25, 0, 0, 1, 1500]);
     for (const job of jobs) {
       const row = stored(job);
+      const partner = jobs.find((other) => other !== job);
+      const note = JSON.stringify(job.comments);
+      assert.ok(note.includes(`Together with ${partner.key}'s exact time, this clears the outage on Customer login (SSO) and HR portal.`), note);
+      assert.doesNotMatch(note, /risk remains/i);
       assert.equal(row.end - row.start, 40 * minute);
       assert.equal(row.downtimeMin, undefined);
       assert.match(row.labelWarning, /shorter than/); // unchanged internal stale-plan checks
@@ -68,14 +75,18 @@ for (const mode of ['labels', 'text', 'local']) {
       if (mode !== 'local') assert.deepEqual([Date.parse(job.fields[from]), Date.parse(job.fields[to])], [row.start, row.end]);
       job.labels = [...job.labels.filter((l) => l !== label), 'keep-this'];
     }
+    const other = jira.createIssue('OPS', 'Not one of the recorded demo slots', ['last-path-demo', 'last-path-moved']);
     assert.equal((await svc.resetDemo()).warning, null);
+    assert.ok(moved.every((job) => !job.labels.includes('last-path-moved')));
+    assert.deepEqual(moved.map((job) => job.comments), comments);
+    assert.deepEqual(other.labels, ['last-path-demo', 'last-path-moved']);
     for (const job of jobs) {
       assert.deepEqual([stored(job).start, stored(job).end, stored(job).downtimeMin], [saturday, saturday + 330 * minute, 40]);
       assert.ok(job.labels.includes('keep-this'));
       assert.equal(job.labels.filter((l) => l === label).length, 1);
     }
     const reset = await svc.board();
-    assert.equal(reset.totals.costAtRisk, 249600);
+    assert.equal(reset.totals.costAtRisk, 101700);
     assert.equal(reset.windows.some((w) => w.id === 'other'), false);
     // A user-created work item with both labels is never a receipt.
     const stranger = jira.createIssue('OPS', 'Other reboot', ['last-path-demo', label]);
@@ -88,6 +99,38 @@ for (const mode of ['labels', 'text', 'local']) {
     assert.deepEqual(stranger.labels, ['last-path-demo', label]);
     assert.deepEqual(edits().map((r) => r.who), ['admin', 'admin']);
     assert.equal((await store.listChanges()).length, 0);
+  });
+}
+
+for (const partial of ['not selected', 'refused by Jira']) {
+  site(`Demo · a partner ${partial} cannot earn a clearance in a move comment`, async () => {
+    const jobs = await seed('text');
+    const plan = await svc.propose(context);
+    const exact = plan.moves.filter((m) => m.kind === 'exact');
+    const [first, second] = exact.map((m) => jobs.find((job) => job.key === m.key));
+    const refuse = partial === 'refused by Jira';
+    if (refuse) second.blocked = [from];
+    const result = await svc.apply(context, plan.id, (refuse ? exact : exact.slice(0, 1)).map((m) => m.id));
+    assert.equal(result.applied.length, 1);
+    assert.equal(result.failed.length, Number(refuse));
+    assert.equal(result.after.collisions, 3);
+    assert.match(JSON.stringify(first.comments), /outage risk remains for Customer login \(SSO\) and HR portal/);
+    assert.doesNotMatch(JSON.stringify(first.comments), /clears the outage/);
+    assert.deepEqual(second.comments, []);
+  });
+}
+
+for (const mode of ['text', 'local']) {
+  site(`Demo · ${mode} reset reports an ignored move label edit and can be retried`, async () => {
+    const [first] = await seed(mode);
+    first.labels.push('last-path-moved', 'other');
+    first.ignoreField = 'labels';
+    assert.match((await svc.resetDemo()).warning, /last-path-moved/);
+    assert.ok(first.labels.includes('last-path-moved'));
+    delete first.ignoreField;
+    assert.equal((await svc.resetDemo()).warning, null);
+    assert.ok(!first.labels.includes('last-path-moved'));
+    assert.ok(first.labels.includes('other'));
   });
 }
 
@@ -139,9 +182,10 @@ site('Demo · reset upgrades the former 06:00 bookings and removes their real ro
   await svc.syncNow();
   const before = await svc.board();
   const spill = before.windows.find((w) => w.id === 'other');
-  assert.equal(before.totals.costAtRisk, 264900);
+  assert.equal(before.totals.costAtRisk, 101700);
   assert.equal(spill.totals.costAtRisk, 15300);
-  assert.equal(spill.collisions[0].id, before.windows[0].collisions[0].id);
+  const sso = before.windows[0].collisions.find((c) => c.changes.some((change) => change.key === jobs[0].key));
+  assert.equal(spill.collisions[0].id, sso.id);
   assert.equal((await svc.resetDemo()).warning, null);
   await svc.syncNow();
   for (const job of jobs) {
@@ -151,7 +195,7 @@ site('Demo · reset upgrades the former 06:00 bookings and removes their real ro
   assert.equal(jira.issues.size, 25);
   const after = await svc.board();
   assert.equal(after.windows.some((w) => w.id === 'other'), false);
-  assert.equal(after.totals.costAtRisk, 249600);
+  assert.equal(after.totals.costAtRisk, 101700);
 });
 
 site('Demo · resetting an older Jira week upgrades both short bookings without recreating the tickets', async (_, advance) => {
@@ -179,7 +223,7 @@ site('Demo · resetting an older Jira week upgrades both short bookings without 
     assert.ok(job.labels.includes(label));
   }
   const after = (await svc.board()).totals;
-  assert.deepEqual([after.naive, after.costAtRisk], [38, 249600]);
+  assert.deepEqual([after.naive, after.costAtRisk], [38, 101700]);
 });
 
 site('Demo · a Jira administrator without project edit rights cannot restore labels during a week rollover', async (_, advance) => {

@@ -191,9 +191,10 @@ const packText = adfText(pack.description);
 check('the CAB pack is created', !!r.key, r);
 check('the CAB pack never names a confidential change', !packText.includes(conf2.key), packText.slice(0, 300));
 check('the CAB pack does not link a confidential change', !pack.links.includes(conf2.key), pack.links);
+pack.fields.status = { statusCategory: { key: 'done' } }; // Next request must create a fresh pack.
 J.user = 'nolink';
 r = await feat.cabPack(ctx('nolink'));
-check('without link permission the pack is created but not linked', r.key && r.links === 0 && r.linkPermission === false, r);
+check('without link permission the pack is created but not linked', r.key && r.key !== pack.key && r.links === 0 && r.linkPermission === false, r);
 
 // ---------------------------------------------------------------- 7. reset and remove
 reset();
@@ -340,7 +341,8 @@ r = await feat.cabPack(ctx('alice'));
 const bigPack = [...J.issues.values()].find((i) => i.key === r.key);
 check('the CAB pack fits the description limit', JSON.stringify(bigPack.description).length <= 32767, JSON.stringify(bigPack.description).length);
 r = await tryIt(() => feat.cabPack(ctx('alice')));
-check('a second pack within a minute is refused', r.error && /just created/.test(r.error), r);
+check('a second request within a minute refreshes only the same pack', r.updated && r.key === bigPack.key &&
+  [...J.issues.values()].filter((i) => i.labels.includes('last-path-cab-pack')).length === 1, r);
 
 // A small map whose groups depend on each other in a chain is refused before it can slow the board down.
 const chain = ['type,id,name,extra', 'service,s,Shop,users=10;costPerHour=100'];

@@ -83,3 +83,65 @@ export async function configuredCab(deadline) {
     throw new Error(`Could not use the configured CAB destination. ${e.message}`);
   }
 }
+
+// Remember a recent write across Jira's indexing delay. The version also
+// invalidates deferred link jobs when a newer pack replaces their contents.
+export const recentPack = (period) => kvs.get('cab:recent:' + period);
+export const rememberPack = (period, data) => kvs.set('cab:recent:' + period, data, { ttl: { value: 1, unit: 'DAYS' } });
+
+// Earlier releases wrote the dates into the title, followed by a preparation
+// timestamp. Search all open packs in this project, newest first. Use the app
+// for discovery only. A hidden or uneditable match must not cause another
+// creation or disclose its key. Recheck the actual issue as the caller.
+export async function openCabPack(projectKey, projectId, heading, recent, deadline) {
+  if (!/^[A-Z][A-Z0-9_]*$/i.test(projectKey)) throw new Error('Invalid CAB project key.');
+  const jql = `project = "${projectKey}" AND labels = "last-path-cab-pack" AND statusCategory != Done ORDER BY created DESC, key DESC`;
+  const prefix = heading + ' (prepared ';
+  const matches = (f) => f.summary?.startsWith(prefix) && f.labels?.includes('last-path-cab-pack') &&
+    /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} UTC(?:[+-]\d{2}:\d{2})?\)$/.test(f.summary.slice(prefix.length));
+  const reconcileIssues = recent?.id ? [Number(recent.id)] : undefined;
+  const readOpen = async (id) => {
+    const issue = await jira.issueFields(id,
+      ['project', 'summary', 'labels', 'status', 'issuetype', 'issuelinks', 'description'], deadline).catch(() => {
+      throw new Error('Could not open the CAB pack for this period. Check your Jira access and try again.');
+    });
+    const f = issue.fields;
+    if (f.project?.key !== projectKey || (projectId && String(f.project.id) !== projectId) || !matches(f)) {
+      throw new Error('The CAB pack changed. Check Jira and try again.');
+    }
+    const status = f.status?.statusCategory?.key;
+    if (status === 'done') return null;
+    if (!['new', 'indeterminate'].includes(status)) throw new Error('Jira could not confirm whether the CAB pack is open.');
+    return issue;
+  };
+  const seen = new Set();
+  let checkedRecent = false;
+  let token;
+  do {
+    const page = await jira.searchIssues(jql, ['summary', 'labels'], token, deadline, { reconcileIssues }).catch(() => {
+      throw new Error('Jira could not check for an open CAB pack. Try again before creating one.');
+    });
+    for (const candidate of page.issues) {
+      if (!Array.isArray(candidate.fields.labels) || typeof candidate.fields.summary !== 'string') {
+        throw new Error('Jira returned incomplete CAB pack details.');
+      }
+      if (!matches(candidate.fields)) continue;
+      if (candidate.id === recent?.id) checkedRecent = true;
+      const issue = await readOpen(candidate.id);
+      if (issue) return issue;
+    }
+    token = page.token;
+    if (token && seen.has(token)) throw new Error('Jira could not finish looking up open CAB packs.');
+    seen.add(token);
+  } while (token);
+  // A fresh creation may not yet appear in search. Confirm its current
+  // identity and status directly before allowing a second creation.
+  if (recent?.id && !checkedRecent) {
+    const found = await jira.getIssueBasics(recent.id, { asUserIdentity: false, deadline }).catch((e) => {
+      if (e.status === 404) return null;
+      throw new Error('Could not verify the last CAB pack. Check Jira and try again.');
+    });
+    if (found && matches(found)) return readOpen(recent.id);
+  }
+  return null;
+}

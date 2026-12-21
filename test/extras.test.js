@@ -107,7 +107,8 @@ test('sensitivity on the flat-rate demo: plain facts, sorted by cost, k kept wit
   // Store database needing both paths: SAN-A firmware and the store-db-2 rebuild each take two services down.
   assert.equal(facts[0].groupId, 'g-store-db');
   assert.deepEqual(facts[0].delta, { outages: 2, exposures: 0, costAtRisk: 345000 });
-  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, 190625);
+  // The full 75-minute core outage can occur separately from either reboot.
+  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, 235625);
   assert.equal(facts[0].sentence, 'If the group "Store database (primary / replica)" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $345,000 more downtime cost.');
   // The web farm going 1-of-4 turns the triple collision into a period with no redundancy left.
   const web = facts.find((f) => f.groupId === 'g-web' && f.direction === 'looser');
@@ -519,9 +520,12 @@ test('timeline on the demo Saturday window uses the analysis events as they come
   // The SSO bookings fill the lane only when rollback is included.
   assert.deepEqual(t.rows.filter((r) => ['D03', 'D04'].includes(r.key)).map((r) => [r.widthPct, r.bufferPct]),
     [[91.7, 8.3], [91.7, 8.3]]);
+  assert.deepEqual(t.rows.filter((r) => r.unfixed).map((r) => r.key), ['D03', 'D04']);
   assert.deepEqual(t.bands, [
-    { type: 'collision', leftPct: 0, widthPct: 100, label: 'Customer login (SSO), HR portal, Payroll, Online store' },
+    { type: 'booked', leftPct: 0, widthPct: 100, label: 'Customer login (SSO), HR portal' },
+    { type: 'collision', leftPct: 25, widthPct: 25, label: 'Payroll' },
     { type: 'exposure', leftPct: 58.3, widthPct: 16.7, label: 'Payroll, Email' },
+    { type: 'collision', leftPct: 69.4, widthPct: 22.3, label: 'Online store' },
   ]);
 });
 

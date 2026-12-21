@@ -1018,7 +1018,8 @@ function timeline({ window: win, changes = [], events = [], bufferMin = 30, free
     .map((c) => {
       const left = pos(c.start);
       const end = pos(c.end);
-      return { key: c.key, leftPct: left, widthPct: r(end - left), bufferPct: r(pos(E.changeEnd(c, bufferMin)) - end), status: c.status == null ? null : c.status };
+      return { key: c.key, leftPct: left, widthPct: r(end - left), bufferPct: r(pos(E.changeEnd(c, bufferMin)) - end),
+        status: c.status == null ? null : c.status, ...(E.unfixedBooking(c) && { unfixed: true }) };
     });
 
   // An event's outer bounds may contain gaps. Clip each real interval and merge on the time axis, before rounding
@@ -1032,7 +1033,13 @@ function timeline({ window: win, changes = [], events = [], bufferMin = 30, free
   for (const e of events || []) {
     if (!e) continue;
     if (e.services?.length && e.services.every((s) => Array.isArray(s?.intervals))) {
-      for (const s of e.services) for (const [from, to] of s.intervals) add(e.type, from, to, [s.name || s.id]);
+      for (const s of e.services) {
+        // A fixed alternative can take over part of an unfixed outage.
+        // The clipped board retains the sweep slices for that hand-off.
+        if (s.unfixed && s.slices) {
+          for (const p of s.slices) add(p.unfixed ? 'booked' : e.type, p.start, p.end, [s.name || s.id]);
+        } else for (const [from, to] of s.intervals) add(s.unfixed ? 'booked' : e.type, from, to, [s.name || s.id]);
+      }
       continue;
     }
     const names = (e.services || []).map((s) => (typeof s === 'string' ? s : s && s.name)).filter(Boolean);
@@ -1078,7 +1085,7 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
   }
   const key = candidate.key || 'WHAT-IF';
   const cand = { key, rolling: candidate.rolling == null ? undefined : candidate.rolling === true,
-    batchSize: candidate.batchSize, summary: candidate.summary || 'What-if change',
+    batchSize: candidate.batchSize, downtimeMin: candidate.downtimeMin, summary: candidate.summary || 'What-if change',
     cis: [...candidate.cis], start: candidate.start, end: candidate.end, bufferMin: candidate.bufferMin };
   const others = (changes || []).filter((c) => c && c.key !== key);
   const list = [...others, cand];
@@ -1203,6 +1210,15 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
         }
         for (const span of spans) {
           if (now != null && span.end <= now) continue;
+          // An unrelated fixed cause may cover the service throughout
+          // this span. The candidate's own causes can still be unfixed.
+          const flexible = (keys) => keys.some((k) => E.unfixedBooking(byKey.get(k)));
+          if (ev.type === 'collision' && (s.unfixed || E.unfixedBooking(cand) ||
+            (span.alternatives || [span.with]).some(flexible))) {
+            const start = Math.max(span.start, candidateSpan[0][0]);
+            const focus = E.clipEvent({ ...ev, services: [s] }, [[start, span.end]], now, key);
+            if (focus?.unfixed) Object.assign(span, E.unfixedSummary([focus]));
+          }
           const id = JSON.stringify(span);
           if (!rows.has(id)) rows.set(id, { ...span, services: [] });
           rows.get(id).services.push(s.name);
@@ -1219,6 +1235,7 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
   result.exposures = findings(exposures, [...before.exposures, ...before.runUps]);
   if (newOutages.length) {
     result.costAtRisk = E.collisionCost(newOutages);
+    Object.assign(result, E.unfixedSummary(newOutages));
     const basis = E.costBasis(newOutages);
     if (basis) result.costBasis = basis;
   }

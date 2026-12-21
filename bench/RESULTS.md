@@ -1,9 +1,9 @@
 # Last Path benchmark · full run
 
-Ran `node bench\run_bench.js` on 2026-12-21T18:44:49.392Z with Node v26.15.1 (win32 x64).
-Source commit `f1e11f776cc6642eff9fb1a96db11df9b379c6ef`. Match the measured files by the SHA-256
+Ran `node bench\run_bench.js` on 2026-12-21T20:04:01.715Z with Node v26.15.1 (win32 x64).
+Source commit `3f8b0dfa177fac37fe9f6f85e32842346b34a327`. Match the measured files by the SHA-256
 hashes in `results.json` (computed with LF line endings, as the repository serves them).
-Measurement time was 35.92 s. The rollback buffer was 30 min.
+Measurement time was 78.48 s. The rollback buffer was 30 min.
 
 | Question | Result | Criterion | Verdict |
 |:--|:--|:--|:--|
@@ -11,7 +11,7 @@ Measurement time was 35.92 s. The rollback buffer was 30 min.
 | B. Planned calendar warnings per joint outage | 4.50 (2.20–9.00) median (p10–p90) | Descriptive | — |
 | B. Calendar warnings per joint outage with 30 min rollback | 5.75 (3.00–11.25) median (p10–p90) | Descriptive | — |
 | C. Planner clearance where bounded search succeeds | 99.14% (231/233) | Descriptive | — |
-| D. analyze p95 with 250 changes | 0.02116 s | < 2 s | Pass |
+| D. analyze p95 with 250 changes | 0.05157 s | < 2 s | Pass |
 | E. Demo as registered (SSO reboots at 02:00 and 02:20) | 28 warnings, 3 joint outages | 28 and 3 respectively | Pass |
 | Shipped demo (both SSO reboots booked 00:00–05:30, 40 minutes declared each) | 38 warnings, 3 joint outages | Descriptive | — |
 
@@ -49,9 +49,9 @@ A covered cause is checked during planned downtime without adding minutes. Each 
 
 | Shape | Cases | Span × service checks | analyze p50 (ms) | analyze p95 (ms) |
 |:--|--:|--:|--:|--:|
-| repeat | 100 | 1,800 | 1.816 | 2.554 |
-| nested | 100 | 1,800 | 1.429 | 2.108 |
-| pool | 20 | 100 | 0.301 | 0.471 |
+| repeat | 100 | 1,800 | 3.880 | 7.109 |
+| nested | 100 | 1,800 | 3.287 | 5.672 |
+| pool | 20 | 100 | 0.957 | 1.518 |
 
 ## B. What the calendar flags
 
@@ -109,26 +109,26 @@ Times include compilation. Machine load and the available slots affect these num
 
 | Changes | Median CIs | analyze p50 (ms) | analyze p95 (ms) | proposeReslot p50 (ms) | proposeReslot p95 (ms) |
 |--:|--:|--:|--:|--:|--:|
-| 25 | 208.0 | 0.786 | 1.106 | 8.213 | 76.037 |
-| 100 | 208.0 | 3.726 | 5.031 | 79.953 | 148.434 |
-| 250 | 208.0 | 16.004 | 21.158 | 548.117 | 889.005 |
+| 25 | 208.0 | 1.563 | 2.699 | 19.750 | 187.873 |
+| 100 | 208.0 | 7.798 | 11.817 | 185.626 | 322.090 |
+| 250 | 208.0 | 34.891 | 51.571 | 1,254.038 | 1,809.616 |
 
 ## E. Demo service impact
 
 E was registered for the demo as it was then: two 40-minute SSO reboots booked at 02:00 and 02:20.
 Its criterion is checked on that demo: 28 warnings, 3 joint outages and 91,500 at risk.
-In the shipped demo, both reboots book 00:00–05:30 on Saturday and declare 40 minutes of downtime each. The 30-minute rollback ends at 06:00, when the maintenance window closes.
+In the shipped demo, both reboots book 00:00–05:30 on Saturday. Including rollback, overlap is possible through 06:00. Each declares 40 minutes of downtime plus 30 minutes of rollback. The joint outage can last up to 70 minutes while the times are unfixed.
 The shipped demo is described below. It is not a registered result.
 
 Saturday starts at 2027-01-02T05:00:00.000Z. For the shipped demo the engine reports 38 calendar warnings and 3 joint outages.
-Rounded joint outage cost totals 249,600 illustrative currency units.
+Rounded joint outage cost is up to 101,700 illustrative currency units.
 All demo outages fall outside business hours in America/Bogota. The amount is the illustrative off-hours rate times downtime minutes divided by sixty. Exposure minutes carry no downtime cost. Only affected services appear.
 
 | State | Changes | Service | Minutes | Off-hours rate / h | Amount |
 |:--|:--|:--|--:|--:|--:|
-| outage-joint | D03 + D04 | Customer login (SSO) | 360 | 30,000 | 180,000.00 |
-| outage-joint | D03 + D04 | HR portal | 360 | 600 | 3,600.00 |
 | outage-joint | D05 + D06 + D07 | Online store | 80 | 45,000 | 60,000.00 |
+| outage-joint | D03 + D04 | Customer login (SSO) | up to 70 | 30,000 | up to 35,000.00 |
+| outage-joint | D03 + D04 | HR portal | up to 70 | 600 | up to 700.00 |
 | outage-joint | D01 + D02 | Payroll | 90 | 4,000 | 6,000.00 |
 | outage-alone | D23 | Reporting | 150 | 600 | 1,500.00 |
 | no-redundancy-joint | D08 + D09 | Payroll | 60 | 4,000 | 0.00 |

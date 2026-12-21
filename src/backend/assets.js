@@ -2,9 +2,16 @@
 // bodies to a resolver, logs or storage: they can include unrelated fields.
 import api, { route } from '@forge/api';
 import { send } from './jira.js';
-import { buildMap, MAX_OBJECTS, tooMany } from './assetsMap.js';
+import { LIMITS } from '../engine/extras.js';
+import { buildMap, groupChoices, late, MAX_OBJECTS, tooMany } from './assetsMap.js';
 
 const PAGE = 25;
+const BATCH = 100;
+const PARALLEL = 4;
+const NUMBER_FIELDS = ['minimum', 'users', 'costPerHour', 'offHoursCostPerHour'];
+const TEXT_FIELDS = ['itemType', 'location'];
+const fieldLabels = { itemType: 'Item types', location: 'Data centres', minimum: 'Minimum running',
+  users: 'Users', costPerHour: 'Cost per hour', offHoursCostPerHour: 'Off-hours cost per hour' };
 const id = (value) => {
   if (!['string', 'number'].includes(typeof value) || !/^\d+$/.test(String(value))) {
     throw new Error('Assets needs a valid schema, object type and attribute selection. Open the settings again.');
@@ -12,7 +19,6 @@ const id = (value) => {
   return String(value);
 };
 const incomplete = () => new Error('Assets returned an incomplete or inconsistent page. Read again.');
-const late = () => new Error('The Assets read timed out. Narrow the service query or try again.');
 const messages = {
   400: 'Check the AQL and the selected schema.',
   401: 'Authorize Last Path to read Assets.',
@@ -28,8 +34,9 @@ export function configuration(input = {}) {
   if (!aql && !input.typeId) throw new Error('Choose the business service type or enter an AQL filter.');
   if (input.excluded != null && !Array.isArray(input.excluded)) throw new Error('Check the Assets reference selection.');
   const config = { schemaId, typeId: aql ? '' : id(input.typeId), aql };
-  for (const field of ['minimum', 'users', 'costPerHour', 'offHoursCostPerHour']) config[field] = input[field] ? id(input[field]) : '';
+  for (const field of [...NUMBER_FIELDS, ...TEXT_FIELDS]) config[field] = input[field] ? id(input[field]) : '';
   config.excluded = [...new Set((input.excluded || []).map(id))].sort();
+  config.overrides = groupChoices(input.overrides);
   return config;
 }
 
@@ -57,7 +64,8 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
   }
 
   // The recorded page has hasMoreResults=false while isLast=false and
-  // total=72. Use the actual offset, total and last flag, never that hint.
+  // total=72. Use actual offsets, total and the last flags. Never accept a
+  // capped total as a complete map if Assets reports more results.
   async function pages(fetch, collect, checkTotal) {
     let startAt = 0;
     let total;
@@ -68,9 +76,14 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
       total = page.total;
       checkTotal?.(total, page.values[0]?.objectKey);
       startAt += page.values.length;
-      if (startAt > total || (startAt < total && !page.values.length)
-        || [page.isLast, page.last].some((flag) => flag != null && flag !== (startAt === total))) throw incomplete();
+      const last = startAt === total;
+      if (startAt > total || (!last && !page.values.length)
+        || [page.isLast, page.last].some((flag) => flag != null && flag !== last && flag !== String(last))) throw incomplete();
+      if (last && (page.hasMoreResults === true || page.hasMoreResults === 'true')) {
+        throw new Error('Assets returned an incomplete total. Narrow the service query or untick references.');
+      }
       for (const value of page.values) collect(value);
+      if (Date.now() >= deadline) throw late();
     } while (startAt < total);
   }
 
@@ -92,11 +105,12 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
     if (!Array.isArray(raw)) throw incomplete();
     const types = raw.map((t) => ({ id: id(t.id), name: t.name }));
     const numbers = [];
+    const texts = [];
     const references = [];
     // Bound parallel calls as well as the wall clock. Attributes on a
     // parent can appear on several types with the same attribute id.
-    for (let offset = 0; offset < types.length; offset += 4) {
-      const chunk = types.slice(offset, offset + 4);
+    for (let offset = 0; offset < types.length; offset += PARALLEL) {
+      const chunk = types.slice(offset, offset + PARALLEL);
       const replies = await Promise.all(chunk.map((type) => read(route`/jsm/assets/workspace/${ws}/v1/objecttype/${type.id}/attributes`)));
       for (const [i, rows] of replies.entries()) {
         if (!Array.isArray(rows)) throw incomplete();
@@ -107,11 +121,13 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
             if (targetSchema == null || String(targetSchema) === schemaId) references.push(item);
           } else if (!attr.system && attr.type === 0 && /^(integer|float|double|number|decimal)$/i.test(attr.defaultType?.name)) {
             numbers.push(item);
+          } else if (!attr.system && attr.type === 0 && /^text(\s*area)?$/i.test(attr.defaultType?.name)) {
+            texts.push(item);
           }
         }
       }
     }
-    return { types, numbers, references };
+    return { types, numbers, texts, references };
   }
 
   async function map(input) {
@@ -122,10 +138,18 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
     const catalog = await options(schemaId);
     const type = catalog.types.find((t) => t.id === typeId);
     if (!aql && !type) throw new Error('The Assets business service type was not found. Choose it again.');
-    for (const field of ['minimum', 'users', 'costPerHour', 'offHoursCostPerHour']) {
+    for (const field of NUMBER_FIELDS) {
       if (config[field] && !catalog.numbers.some((n) => n.id === config[field] && (!typeId || field === 'minimum' || n.typeId === typeId))) {
         throw new Error(`Assets number attribute ${config[field]} is missing. Check the field selection.`);
       }
+    }
+    const textTypes = {};
+    const unmapped = { itemType: new Set(), location: new Set() };
+    const missingText = { itemType: 0, location: 0 };
+    for (const field of TEXT_FIELDS) {
+      if (!config[field]) continue;
+      textTypes[field] = new Set(catalog.texts.filter((a) => a.id === config[field] && a.typeId !== typeId).map((a) => a.typeId));
+      if (!textTypes[field].size) throw new Error(`Assets text attribute ${config[field]} is missing. Check the field selection.`);
     }
     const excluded = new Set(config.excluded);
     const references = new Set(catalog.references.map((r) => r.id));
@@ -135,6 +159,7 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
     const nodes = new Map();
     const wanted = new Map();
     const warnings = [];
+    const typeNames = new Map(catalog.types.map((t) => [t.id, t.name]));
     function collect(obj, service) {
       const key = obj.objectKey;
       const objectId = id(obj.id);
@@ -170,6 +195,25 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
         }
         return n;
       };
+      const text = (field) => {
+        if (!textTypes[field]) return '';
+        if (!textTypes[field].has(objectType)) {
+          unmapped[field].add(key);
+          return '';
+        }
+        const selected = config[field];
+        const values = attrs.get(selected);
+        if (!values?.length || (values.length === 1 && values[0].value == null)) {
+          missingText[field]++;
+          return '';
+        }
+        if (values.length !== 1 || typeof values[0].value !== 'string') {
+          throw new Error(`Assets object ${key} needs one text value for attribute ${selected}.`);
+        }
+        const value = values[0].value.trim();
+        if (!value) missingText[field]++;
+        return value;
+      };
       const refs = [];
       for (const [attrId, values] of attrs) {
         if (excluded.has(attrId)) continue;
@@ -190,32 +234,59 @@ export function assetsReader({ scheduled = false, deadline = Date.now() + 14000 
           if (wanted.size > MAX_OBJECTS) throw tooMany(ref.objectKey);
         }
       }
-      nodes.set(objectId, { key, name, typeName: obj.objectType.name, refs, service,
+      const minimum = service ? undefined : number('minimum');
+      nodes.set(objectId, { key, name, typeId: objectType, typeName: typeNames.get(objectType) || obj.objectType.name, refs, service,
         ...(service ? { users: number('users'), costPerHour: number('costPerHour'), offHoursCostPerHour: number('offHoursCostPerHour') }
-          : { minimum: number('minimum') }) });
+          : minimum != null ? { minimum } : { itemType: text('itemType'), location: text('location') }) });
     }
 
-    const query = (predicate, service) => {
-      const initialCount = nodes.size;
+    let stopped = false;
+    const query = (predicate, batch) => {
       const ql = `objectSchemaId = ${schemaId} AND (${predicate})`;
-      return pages((start) => read(route`/jsm/assets/workspace/${ws}/v1/object/aql?startAt=${start}&maxResults=${PAGE}&includeAttributes=true`, ql),
-        (obj) => collect(obj, service), (total, key) => {
-          if (initialCount + total > MAX_OBJECTS) throw tooMany(key || schema.name);
-        });
+      const limit = batch ? BATCH : PAGE;
+      return pages((start) => {
+        if (stopped) throw incomplete();
+        return read(route`/jsm/assets/workspace/${ws}/v1/object/aql?startAt=${start}&maxResults=${limit}&includeAttributes=true`, ql);
+      }, (obj) => {
+        if (batch && !batch.has(String(obj.id))) throw incomplete();
+        collect(obj, !batch);
+      }, (total, key) => {
+        if (total > MAX_OBJECTS) throw tooMany(key || schema.name);
+        if (!batch && total > LIMITS.services) throw new Error(`Assets returned more than ${LIMITS.services} business services. Narrow the service query.`);
+        if (batch && total > batch.size) throw incomplete();
+      });
     };
-    // Only fetch objects reachable from the service set. Group outstanding
-    // ids in a single numeric AQL filter per level, then page its results.
-    await query(aql || `objectType = ${JSON.stringify(type.name)}`, true);
+    // Only fetch reachable objects. Each disjoint numeric filter has a
+    // small, known upper bound even when the whole graph has 2,000 nodes.
+    // The site may return fewer than requested: page each filter separately.
+    await query(aql || `objectType = ${JSON.stringify(type.name)}`);
     for (;;) {
       const pending = [...wanted.keys()].filter((key) => !nodes.has(key));
       if (!pending.length) break;
       if (nodes.size + pending.length > MAX_OBJECTS) throw tooMany(wanted.get(pending.at(-1)));
-      await query(`objectId IN (${pending.join(',')})`, false);
+      for (let i = 0; i < pending.length; i += BATCH * PARALLEL) {
+        const reads = [];
+        for (let j = i; j < Math.min(pending.length, i + BATCH * PARALLEL); j += BATCH) {
+          const chunk = pending.slice(j, j + BATCH);
+          reads.push(query(`objectId IN (${chunk.join(',')})`, new Set(chunk)));
+        }
+        try { await Promise.all(reads); }
+        catch (error) { stopped = true; throw error; }
+      }
       const missing = pending.find((key) => !nodes.has(key));
       if (missing) throw new Error(`Assets could not read referenced object ${wanted.get(missing)}. Check its permissions.`);
     }
-    const built = buildMap([...nodes.values()]);
-    return { topology: built.topology, warnings: [...built.warnings, ...warnings.sort()], config, schemaName: schema.name };
+    for (const field of TEXT_FIELDS) {
+      if (missingText[field]) warnings.push(`${fieldLabels[field]} · ${missingText[field]} blank in Assets.`);
+    }
+    const built = buildMap([...nodes.values()], config.overrides, deadline);
+    if (Date.now() >= deadline) throw late();
+    const notRead = Object.entries(fieldLabels).filter(([field]) => !config[field]).map(([, label]) => label);
+    for (const field of TEXT_FIELDS) {
+      const n = unmapped[field].size;
+      if (n) notRead.push(`${fieldLabels[field]} · ${n} ${n === 1 ? 'item' : 'items'}`);
+    }
+    return { ...built, warnings: [...built.warnings, ...warnings.sort()], config, schemaName: schema.name, notRead, unmapped };
   }
   return { schemas, options, map };
 }

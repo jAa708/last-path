@@ -227,7 +227,11 @@ E checks the registered 28 warnings and three joint outages on
 also measure the [current demo](RESULTS.md#e-demo-service-impact) separately.
 Both reboots book 00:00–05:30 on Saturday and declare 40 minutes each.
 Their 330 booked minutes plus 30 minutes of rollback fill the 360-minute
-maintenance window. The [real-calendar study](real-calendars/) is independent of E.
+maintenance window. A joint outage is possible anywhere in it, for at
+most 40 + 30 = 70 minutes. The two affected services cost up to
+(30,000 + 600) × 70 / 60 = 35,700, so the joint total is at most
+60,000 + 35,700 + 6,000 = 101,700. Rows with this limit have
+`unfixed: true`. The [real-calendar study](real-calendars/) is independent of E.
 
 ## Auditing the JSON
 

@@ -55,7 +55,11 @@ export function riverside() {
   }
   for (const c of cis) {
     const ci = refs.get(c.id);
-    data.push({ ...ci, attributes: depends.has(ci.id) ? [attr(257, depends.get(ci.id))] : [] });
+    // Complete the unrecorded items with the same text fields as the
+    // captured pay-db-1 and san-a. The two captured rows still win below.
+    const attributes = [attr(255, c.type), attr(256, c.dc)];
+    if (depends.has(ci.id)) attributes.push(attr(257, depends.get(ci.id)));
+    data.push({ ...ci, attributes });
   }
   // Prefer the recorded service, group and CI payloads wherever available.
   const rows = data.map((v) => captures.find((c) => c.id === v.id) || v);

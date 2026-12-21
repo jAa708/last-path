@@ -60,6 +60,155 @@ test('Boundaries split the exact duration, including rollback and sub-minute cli
   assert.equal(engine.clipEvent(fine, [[open - 2250, open + 1250]]).costAtRisk, 17);
 });
 
+test('A declaration limits the price once across slices and clips to the available minutes at each rate', () => {
+  const input = schedule(open - 90 * MINUTE, open + 5 * MINUTE, { bufferMin: 5 });
+  input.changes[0].downtimeMin = 20;
+  input.changes.push(job('X', 'other', open - 45 * MINUTE, open - 30 * MINUTE));
+  const result = engine.analyze(input);
+  const [event] = result.collisions;
+  const [s] = event.services;
+  assert.equal(event.end - event.start, 100 * MINUTE);
+  assert.equal(s.minutes, 25);
+  assert.equal(s.unfixed, true);
+  assert.equal(event.unfixedMinutes, 25);
+  assert.deepEqual([s.businessMs, s.offHoursMs], [10 * MINUTE, 15 * MINUTE]);
+  assert.equal(result.totals.costAtRisk, (10 * 600 + 15 * 120) / 60);
+  assert.equal(result.totals.downtimeCost, result.totals.costAtRisk);
+  const view = engine.clipEvent(event, [[open - 20 * MINUTE, open - 15 * MINUTE], [open, open + 2.5 * MINUTE]]);
+  assert.equal(view.unfixedMinutes, 7.5);
+  assert.equal(view.costAtRisk, (5 * 120 + 2.5 * 600) / 60);
+  assert.equal(engine.collisionCost([view]), view.costAtRisk);
+  // If the night costs more, use that rate first. Never fabricate a
+  // timestamp by assuming the reboot must start at the booking edge.
+  input.topology = { services: [{ ...service, offHoursCostPerHour: 1200 }] };
+  assert.equal(engine.analyze(input).totals.costAtRisk, 25 * 1200 / 60);
+});
+
+test('A fixed alternative keeps its own minutes and a focused sidebar reprices its own cause', () => {
+  const input = schedule(open, open + 2 * HOUR);
+  input.changes[0].downtimeMin = 15;
+  input.changes.push(job('C', 'a', open + HOUR, open + 90 * MINUTE));
+  const [event] = engine.analyze(input).collisions;
+  assert.equal(event.services[0].minutes, 30 + 15);
+  assert.equal(event.costAtRisk, 450);
+  const periods = [[event.start, event.end]];
+  const focused = engine.clipEvent(event, periods, null, 'A');
+  assert.equal(focused.unfixedMinutes, 15);
+  assert.equal(focused.costAtRisk, 150);
+  const fixed = engine.clipEvent(event, periods, null, 'C');
+  assert.equal(fixed.unfixed, undefined);
+  assert.equal(fixed.services[0].unfixed, undefined);
+  assert.equal(fixed.costAtRisk, 300);
+  const timeline = extras.timeline({ window: event, changes: input.changes, events: [event], bufferMin: 0 });
+  assert.deepEqual(timeline.bands.map((b) => [b.type, b.widthPct]), [['booked', 50], ['collision', 25], ['booked', 25]]);
+});
+
+test('A limited list of causes cannot hide a sufficient fixed alternative when pricing the outage', () => {
+  const input = schedule(open, open + 2 * HOUR);
+  input.changes = ['A1', 'B1', 'A2', 'A3', 'A4', 'A5', 'A6', 'B2'].map((key) => ({
+    ...job(key, key[0].toLowerCase(), open, open + 2 * HOUR),
+    ...(key.endsWith('1') && { downtimeMin: 5 }),
+  }));
+  const [event] = engine.analyze(input).collisions;
+  assert.equal(event.alternativesComplete, false);
+  assert.equal(event.unfixed, undefined);
+  assert.equal(event.costAtRisk, 2 * 600); // A2 + B2 can cover both hours.
+  const focused = engine.clipEvent(event, [[open, open + 2 * HOUR]], null, 'A1');
+  assert.equal(focused.unfixedMinutes, 5);
+  assert.equal(focused.costAtRisk, 50);
+  // With only one possible provider of b, even an incomplete search
+  // can prove that the booking for B1 limits every cause.
+  input.changes.at(-1).cis = ['a'];
+  assert.equal(engine.analyze(input).totals.costAtRisk, 50);
+});
+
+test('Two outage cards sharing one declaration charge the service only once', () => {
+  const input = schedule(open, open + 3 * HOUR);
+  input.changes[0].downtimeMin = 20;
+  input.changes[1].end = open + HOUR;
+  input.changes.push(job('C', 'b', open + 2 * HOUR, open + 3 * HOUR));
+  for (const includeSlices of [false, true]) {
+    const result = engine.analyze({ ...input, includeSlices });
+    assert.deepEqual(result.collisions.map((event) => event.costAtRisk), [200, 200]);
+    assert.equal(result.totals.costAtRisk, 200);
+    assert.equal(result.totals.downtimeCost, 200);
+    assert.equal(engine.collisionCost(result.collisions), 200);
+  }
+  input.changes[1].downtimeMin = 10;
+  input.changes[2].downtimeMin = 20;
+  const different = engine.analyze(input);
+  assert.deepEqual(different.collisions.map((event) => event.costAtRisk), [200, 100]);
+  assert.equal(different.totals.costAtRisk, 200);
+  assert.equal(different.totals.downtimeCost, 200);
+  input.changes.push(...['a', 'b'].map((ci) => ({
+    ...job('later-' + ci, ci, open + 4 * HOUR, open + 5 * HOUR), downtimeMin: 15,
+  })));
+  assert.equal(engine.analyze(input).totals.costAtRisk, 200 + 150);
+});
+
+test('A hand-off cannot transfer unused declared minutes between unrelated partners', () => {
+  const input = schedule(open, open + 2 * HOUR);
+  Object.assign(input.changes[0], { start: open - HOUR, end: open + 10 * MINUTE, downtimeMin: 60 });
+  input.changes.push({ ...job('C', 'a', open + 10 * MINUTE, open + 2 * HOUR), downtimeMin: 5 });
+  const result = engine.analyze(input);
+  assert.equal(result.collisions.length, 1);
+  assert.equal(result.collisions[0].unfixedMinutes, 10 + 5);
+  assert.equal(result.totals.costAtRisk, (10 + 5) * 600 / 60);
+  // Even when b has its own declaration, the 60-minute partner on a
+  // can contribute only in the first ten minutes of this overlap.
+  input.changes[1].downtimeMin = 75;
+  assert.equal(engine.analyze(input).totals.costAtRisk, (10 + 5) * 600 / 60);
+});
+
+test('An outage with four alternative pairs is limited by the shorter side of the service', () => {
+  const input = schedule(open, open + 2 * HOUR);
+  input.changes = [['A1', 10], ['A2', 40], ['B1', 30], ['B2', 50]].map(([key, downtimeMin]) => ({
+    ...job(key, key[0].toLowerCase(), open, open + 2 * HOUR), downtimeMin,
+  }));
+  const result = engine.analyze(input);
+  assert.equal(result.collisions[0].alternatives.length, 4);
+  assert.equal(result.collisions[0].unfixedMinutes, Math.min(10 + 40, 30 + 50));
+  assert.equal(result.totals.costAtRisk, 50 * 600 / 60);
+});
+
+test('A declared rolling reboot uses one budget for mutually exclusive services, also in what-if', () => {
+  const input = schedule(open - HOUR, open + HOUR);
+  const other = { ...service, id: 'payment', name: 'Payment', structure: pair('c', 'b'), users: 30, costPerHour: 400, offHoursCostPerHour: 360 };
+  input.topology.services.push(other);
+  const candidate = Object.assign(input.changes[0], { rolling: true, cis: ['a', 'c'], downtimeMin: 20 });
+  const result = engine.analyze(input);
+  const [event] = result.collisions;
+  assert.equal(event.rollingAlternatives, true);
+  assert.equal(event.usersAffected, 20);
+  assert.equal(event.costAtRisk, 20 * 600 / 60);
+  assert.equal(result.totals.costAtRisk, event.costAtRisk);
+  assert.equal(result.totals.downtimeCost, event.costAtRisk);
+  const before = engine.clipEvent(event, [[open - HOUR, open]]);
+  assert.equal(before.costAtRisk, 20 * 360 / 60);
+  assert.equal(before.usersAffected, 30);
+  const what = extras.whatIf({ ...input, candidate });
+  assert.equal(what.unfixedMinutes, 20);
+  assert.equal(what.collisions[0].unfixedMinutes, 20);
+  assert.equal(what.costAtRisk, event.costAtRisk);
+});
+
+test('What-if prices only the live part of the candidate cause, even beside a fixed alternative', () => {
+  const input = schedule(open, open + HOUR);
+  input.changes[0].downtimeMin = 20;
+  const candidate = input.changes.pop();
+  const live = extras.whatIf({ ...input, candidate, now: open + 55 * MINUTE });
+  assert.equal(live.collisions[0].unfixedMinutes, 5);
+  assert.equal(live.unfixedMinutes, 5);
+  assert.equal(live.costAtRisk, 50);
+  input.topology.services = [{ ...service, structure: { all: [pair('a', 'b'), pair('c', 'd')] } }];
+  input.changes.push(job('C', 'c', open, open + HOUR), job('D', 'd', open, open + HOUR));
+  const covered = extras.whatIf({ ...input, candidate, includeExisting: true });
+  assert.equal(covered.collisions[0].already, true);
+  assert.equal(covered.collisions[0].unfixedMinutes, 20);
+  assert.equal(covered.costAtRisk, undefined);
+  assert.equal(covered.existingOutages[0].costAtRisk, 600);
+});
+
 test('A whole weekend and a local midnight use the correct weekday, including overnight shifts', () => {
   const friday = Date.parse('2026-12-18T22:30:00Z'); // Fri 17:30 to Mon 08:30.
   assert.equal(cost(friday, open + 30 * MINUTE), 600 + 62 * 120);
@@ -280,26 +429,26 @@ test('CSV and JSON preserve a zero rate, a fractional rate and an omitted rate t
   }
 });
 
-test('Riverside counts the SSO bookings plus rollback at both off-hours and flat rates until exact times are applied', () => {
+test('Riverside limits the SSO joint outage to 40 minutes plus rollback at both off-hours and flat rates', () => {
   const sat = Date.parse('2026-12-26T05:00:00Z');
   const input = { ...local, topology: demo.topology(), changes: demo.changes(sat).map((c) => ({ ...c, key: c.ref })) };
   assert.ok(input.topology.services.every((s) => s.offHoursCostPerHour >= 0 && s.offHoursCostPerHour < s.costPerHour));
   const current = engine.analyze(input);
   assert.equal(current.naiveCount, 38);
-  assert.deepEqual(current.collisions.map((e) => e.costAtRisk), [(30000 + 600) * 360 / 60, 45000 * 80 / 60, 4000 * 90 / 60]);
-  assert.equal(current.totals.costAtRisk, 249600);
-  assert.equal(current.totals.downtimeCost, 249600 + 600 * 150 / 60);
+  assert.deepEqual(current.collisions.map((e) => e.costAtRisk), [45000 * 80 / 60, (30000 + 600) * 70 / 60, 4000 * 90 / 60]);
+  assert.equal(current.totals.costAtRisk, 101700);
+  assert.equal(current.totals.downtimeCost, 101700 + 600 * 150 / 60);
   const { facts } = extras.sensitivity(input);
   assert.equal(facts[0].delta.costAtRisk, (45000 + 36000) * 3);
   assert.match(facts[0].sentence, /\$243,000 more downtime cost \(outside business hours, rates by service\)/);
-  // The core switch's rollback runs to 06:15. Its final 15 minutes
-  // would now add downtime for both SSO-dependent services.
-  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, 118400);
+  // The entire core switch outage can miss the two reboot slots.
+  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, 149000);
   const web = facts.find((f) => f.groupId === 'g-web' && f.direction === 'looser');
   assert.equal(web.effect.extraCost, -60000);
   assert.equal(web.effect.costBasis, 'outside business hours, $45,000/h');
   for (const s of input.topology.services) delete s.offHoursCostPerHour;
   const original = engine.analyze(input);
-  assert.deepEqual(original.totals, { collisions: 3, exposures: 1, alone: 1, costAtRisk: 383667, downtimeCost: 387417 });
+  assert.deepEqual(original.totals, { collisions: 3, exposures: 1, alone: 1, costAtRisk: 166167, downtimeCost: 169917,
+    unfixed: true, unfixedMinutes: 70 });
   assert.deepEqual(current.perChange, original.perChange);
 });

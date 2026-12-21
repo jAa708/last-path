@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Box, Button, Checkbox, DatePicker, Inline, Label, LinkButton, LoadingButton, SectionMessage, SectionMessageAction, Select, Stack, Text,
   Textfield, TimePicker, xcss,
 } from '@forge/react';
-import { batchName, rateNote, acceptSave, replacementEnd, rollingMessage } from './forms';
+import { batchName, impactMinutes, rateNote, riskAmount, acceptSave, replacementEnd, rollingMessage } from './forms';
 import { money, call, appLinks, goTo, verdictOf, MODULES, SETUP_PATH } from './api';
 import { Changes, Diagrams, Failure, Loading, Rich, useRovo, AskCabPrep } from './parts';
 import { StatusLabel } from './statusLabel';
@@ -18,6 +18,28 @@ const durLabel = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h
 // Every quarter hour of the day: maintenance windows are at night, and the picker's default list is office hours.
 const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+// Affected services describe intent. Keep them separate from the services
+// the engine can prove depend on the listed items.
+function affectedDetails(view) {
+  const services = view.affectedServices || [];
+  if (!services.length && !view.affectedServicesOmitted && !view.servicesOnly) return null;
+  return (
+    <Stack space="space.050">
+      {services.length || view.affectedServicesOmitted ? <Text weight="bold">Affected services in Jira</Text> : null}
+      {services.map((s, i) => {
+        const name = s.name || s.id || 'Unidentified service';
+        const match = s.mapId ? `matched to ${s.mapName} (${s.mapId})` : 'no unique match in the service map';
+        return <Text key={i}>{name === s.mapName ? `${name} (${s.mapId}) · in the map` : `${name} · ${match}`}</Text>;
+      })}
+      {view.affectedServicesOmitted ? <Text size="small">{`See Jira for the remaining affected services (${view.affectedServicesOmitted}).`}</Text> : null}
+      {view.servicesOnly ? <SectionMessage appearance="warning">
+        <Text>{view.servicesOnlyWarning}</Text>
+        <Text>{view.servicesOnlyFix}</Text>
+      </SectionMessage> : null}
+    </Stack>
+  );
+}
 
 function Editor({ view: opened, onSaved, onCancel }) {
   // A late refresh must not attach a newer Jira or schedule revision (or
@@ -37,7 +59,7 @@ function Editor({ view: opened, onSaved, onCancel }) {
   const jira = fromJira(view);
   const fixedWindow = view.pinned && view.tracked;
   const known = new Set(view.cis.map((c) => c.id));
-  const initial = (view.change && view.change.cis) || view.initialCis || [];
+  const initial = view.servicesOnly ? [] : (view.change && view.change.cis) || view.initialCis || [];
   const [cis, setCis] = useState(jira ? initial.filter((id) => known.has(id)) : initial);
   const [rolling, setRolling] = useState(view.manualRolling ?? !!view.rolling);
   const [buffer, setBuffer] = useState(view.bufferOverride == null ? DEFAULT_BUFFER : view.bufferOverride);
@@ -199,11 +221,12 @@ function Verdict({ view, rovo, links }) {
         <Text>{`${ch.when}${ch.past ? ' · already happened' : ''}`}</Text>
       </Inline>
       {fromJira(view) ? <Text size="small" color="color.text.subtle">{`From Jira: ${view.fromFields.start} and ${view.fromFields.end}${view.fromFields.ci ? ` · ${view.fromFields.ci}` : ''}${view.bufferOverride != null ? ` · ${view.bufferMin}-minute rollback time` : ''}.`}</Text> : null}
+      {affectedDetails(view)}
       {view.assets ? <Box><Text>Items come from the Assets field. Edit them in Jira.</Text></Box> : null}
-      <Rich>{batchName(view) ? batchName(view) + ' · ' : ''}{ch.cis.length ? 'Takes down ' : ''}<Text as="strong">{ch.cis.join(', ') || 'No items listed'}</Text>{` · services depending on it: ${view.servicesTouched.join(', ') || 'none'}`}</Rich>
+      {!view.servicesOnly ? <Rich>{batchName(view) ? batchName(view) + ' · ' : ''}{ch.cis.length ? 'Takes down ' : ''}<Text as="strong">{ch.cis.join(', ') || 'No items listed'}</Text>{` · services depending on it: ${view.servicesTouched.join(', ') || 'none'}`}</Rich> : null}
       {view.labelWarning ? <Text color="color.text.warning">{view.labelWarning}</Text> : null}
-      {view.downtimeMin ? <Text>{`Declared downtime · ${view.downtimeMin} min. The full booking counts until an exact time is set.`}</Text> : null}
-      {ch.unknownCis && ch.unknownCis.length ? (
+      {view.downtimeMin ? <Text>{`Declared downtime · ${view.downtimeMin} min. The verdict checks for overlaps anywhere in the booking.`}</Text> : null}
+      {!view.servicesOnly && ch.unknownCis && ch.unknownCis.length ? (
         <SectionMessage appearance="warning" title="Not checked">
           <Text>{`Not in the current service map, so Last Path cannot check ${ch.unknownCis.length === 1 ? 'it' : 'them'}: ${ch.unknownCis.join(', ')}.`}</Text>
         </SectionMessage>
@@ -214,7 +237,7 @@ function Verdict({ view, rovo, links }) {
       {!alone.completed && alone.services && alone.services.length ? <Rich>On its own: <Text as="strong">{view.rolling && alone.services.length > 1
         ? `can take down ${alone.services.join(', ')} depending on the batch`
         : `takes ${alone.services.join(', ')} down`}</Text> (a planned outage).</Rich> : null}
-      {!alone.completed && !alone.safe && alone.unchecked && !(alone.services && alone.services.length) ? <Rich>On its own: <Text as="strong">not checked</Text>, because part of it is outside the service map.</Rich> : null}
+      {!view.servicesOnly && !alone.completed && !alone.safe && alone.unchecked && !(alone.services && alone.services.length) ? <Rich>On its own: <Text as="strong">not checked</Text>, because part of it is outside the service map.</Rich> : null}
       {(view.lastPaths || []).map((p, i) => <Box key={i}><Text>{p.text}</Text></Box>)}
       {view.lastPathsOmitted ? <Box><Text size="small">{`${view.lastPathsOmitted} more last-path ${view.lastPathsOmitted === 1 ? 'note' : 'notes'} omitted due to length.`}</Text></Box> : null}
       {view.collisions.map((c) => (
@@ -222,7 +245,8 @@ function Verdict({ view, rovo, links }) {
           <Stack space="space.100">
             <Changes list={others(c, view.key)} />
             <AltLines c={c} />
-            {!c.coveredByPlanned && c.costAtRisk != null ? <Text>{`About ${money(c.costAtRisk)} at risk${rateNote(c)}, from illustrative service rates.`}</Text> : null}
+            {c.unfixed ? <Text>{c.services.map((s) => `${s.name} · ${impactMinutes(s)}`).join(' · ')}</Text> : null}
+            {!c.coveredByPlanned && c.costAtRisk != null ? <Text>{`${riskAmount(c, money, 'About ')} at risk${rateNote(c)}, from illustrative service rates.`}</Text> : null}
             {c.downtimeText ? <Text>{c.downtimeText}</Text> : null}
             {c.rollingFallback ? <Box><Text color="color.text.warning">{rollingMessage(c)}</Text></Box> : null}
             <Text>{c.rollingCuts ? `${c.when}. ${c.rollingCuts}` : c.lastPath && c.lastPath.length
@@ -319,11 +343,12 @@ const App = () => {
   }
 
   if (!view.tracked) {
-    if (!view.cis.length) return <Text>{`Last Path has no service map yet. A Jira administrator can load the demo in ${SETUP_PATH}.`}</Text>;
+    if (!view.cis.length) return <Stack space="space.100">{affectedDetails(view)}<Text>{`Last Path has no service map yet. A Jira administrator can load the demo in ${SETUP_PATH}.`}</Text></Stack>;
     return (
       <Stack space="space.150">
         {pin}
         {warning}
+        {affectedDetails(view)}
         {view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null}
         {view.sourceHint === 'missing-dates' ? <SectionMessage appearance="information"><Text>{view.pinned
           ? 'Complete the missing planned dates in Jira to include this change.'

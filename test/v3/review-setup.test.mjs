@@ -49,7 +49,8 @@ site('F4 · failed searches qualify CAB and both what-if tools without exposing 
   const i = item('a');
   await enable();
   advance(121000);
-  jira.searchError = 'internal reference OPS-987';
+  // The tracked source search failed. The separate CAB lookup still works.
+  jira.searchError = (jql) => !jql.includes('last-path-cab-pack') && 'internal reference OPS-987';
   const proposals = [
     await features.checkWindowText({ cis: 'a', start: time(start) }),
     await features.whatIfMoveText({ issueKey: i.key, newStart: time(start) }),

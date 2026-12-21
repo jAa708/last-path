@@ -3,6 +3,48 @@
 // label edit, *after* its KVS transaction. Never replay a lost response.
 import * as jira from './jira.js';
 import { range } from './time.js';
+import { stillAffected } from '../engine/index.js';
+
+const list = new Intl.ListFormat('en-US');
+
+// A proposal explains each prefix because the user can select a subset.
+// A permanent comment must describe the actual receipts, including a
+// partner's refusal. Check each original service separately: another
+// outage on an unrelated service says nothing about this move.
+function outcome(move, moves, before, after, name) {
+  if (!after || after.rollingFallback) return 'The final risk could not be confirmed. Check the schedule on the board.';
+  const notes = [];
+  for (const outage of [true, false]) {
+    const events = outage ? before.collisions : before.exposures;
+    const remaining = (outage ? [...after.collisions, ...after.coveredCollisions]
+      : [...after.exposures, ...after.runUps]).filter((e) => !e.past);
+    for (const event of events) {
+      if (event.past || !event.changes.includes(move.id)) continue;
+      const services = event.services.filter((s) => !s.alternativesComplete || s.alternatives.some((a) => a.includes(move.id)));
+      if (!services.length) continue;
+      const cleared = [], open = [];
+      for (const service of services) {
+        const remains = stillAffected({ ...event, services: [service] }, remaining);
+        (remains ? open : cleared).push(service.name);
+      }
+      const partners = moves.filter((m) => m.id !== move.id && event.changes.includes(m.id));
+      const exact = move.kind === 'exact' && partners.length === 1 && partners[0].kind === 'exact';
+      const subject = exact ? `Together with ${name(partners[0].id)}'s exact time, this` : 'The applied plan';
+      if (cleared.length) {
+        notes.push(`${subject} ${outage ? 'clears the outage on' : 'restores redundancy for'} ${list.format(cleared)}.`);
+      }
+      if (open.length) notes.push(`Some ${outage ? 'outage' : 'loss of redundancy'} risk remains for ${list.format(open)}.`);
+      if (!exact) notes.push(`Changes in the original finding · ${event.changes.map(name).join(', ')}.`);
+      if (notes.join(' ').length > 1800) return 'See the board for the full result of the applied moves.';
+    }
+  }
+  if (notes.length) return notes.join(' ');
+  // A prerequisite may have no finding of its own. Only identify the
+  // intended beneficiary when Jira also confirmed that move.
+  const freed = moves.find((m) => m.id === move.freesFor);
+  if (freed) return `Frees the slot for ${name(freed.id)}. The plan applied both moves.`;
+  return 'This move made room in the schedule. See the board for the result of the applied moves.';
+}
 
 function approvalRequest(ownerIds, actor) {
   const owners = new Set(ownerIds.filter((id) => typeof id === 'string' && id.trim() && id !== actor));
@@ -15,7 +57,7 @@ function approvalRequest(ownerIds, actor) {
   return parts;
 }
 
-export async function moveComments(moves, latest, tz, accountId, deadline, receipts, ownersAgreed) {
+export async function moveComments(moves, latest, tz, accountId, deadline, receipts, ownersAgreed, before, after) {
   const applied = moves.map(({ key, kind, toLabel }, i) => ({
     key, toLabel, ...(kind === 'exact' ? { kind } : {}), labelled: false, ...receipts[i], commented: false, commentUnconfirmed: false,
   }));
@@ -27,7 +69,6 @@ export async function moveComments(moves, latest, tz, accountId, deadline, recei
     jira.visibleIssues(latest.map((c) => c.id), { asUserIdentity: false, deadline }).catch(() => ({})),
   ]);
   const visible = { ...others, ...moved };
-  const byKey = new Map(Object.values(facts).map((f) => [f.key, f]));
   for (let i = 0; i < moves.length && Date.now() + 1500 < deadline; i += 5) {
     await Promise.all(moves.slice(i, i + 5).map(async (m, j) => {
       const issue = moved[m.id];
@@ -45,11 +86,11 @@ export async function moveComments(moves, latest, tz, accountId, deadline, recei
         if (!perm.ADD_COMMENTS) return;
         // This comment may be shared. Both Jira identities must still
         // see a related change as unrestricted in this exact project.
-        const why = m.reason.replace(/[A-Z][A-Z0-9_]*-\d+|a work item you cannot see/g, (key) => {
-          const item = byKey.get(key);
-          const userItem = item && visible[item.id];
+        const why = outcome(m, moves, before, after, (id) => {
+          const item = facts[id];
+          const userItem = visible[id];
           return item?.restricted === false && item.projectKey === projectKey && userItem?.restricted === false
-            && userItem.projectKey === projectKey && userItem.key === key ? key : 'a restricted change';
+            && userItem.projectKey === projectKey && userItem.key === item.key ? item.key : 'a restricted change';
         });
         // The board applies only checked rows. Rovo confirms a selection
         // by text, so it cannot attest to a checkbox on the board.

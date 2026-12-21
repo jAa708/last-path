@@ -1,18 +1,19 @@
 // Minimal MCP client for a live test of Last Path's rovo:mcp tools (OAuth 2.1 + PKCE, dynamic client registration,
 // streamable HTTP). The access token lives only in memory and is never printed or written.
-// Usage: node scripts/mcp-live-test.mjs <out-folder>   (LP_KEY=<a tracked work item key> to explain and move it)
-// Writes <out>/AUTH_URL.txt (the URL to approve in the browser), then <out>/result.json with tools/list and calls.
-// Exit 0 requires all four demo checks to pass. A skipped check leaves the run incomplete.
+// Usage: node scripts/mcp-live-test.mjs [private-working-folder] (optional LP_KEY override).
+// AUTH_URL.txt and result.json stay in the working folder. A complete demo
+// also produces docs/mcp-live-run-YYYY-MM-DD.json. Use a demo-only site.
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SERVER = process.env.LP_MCP_URL || 'https://mcp.atlassian.com/forge/beab026c-3b77-4029-bd1b-0fed859c32bd';
 const PORT = 33417;
 const REDIRECT = `http://localhost:${PORT}/callback`;
-const REQUEST_MS = 30_000;
+const REQUEST_MS = 60_000;
+const DOCS = fileURLToPath(new URL('../docs/', import.meta.url));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -167,48 +168,59 @@ async function authorize(OUT) {
   return tok.access_token;
 }
 
-// Forge actions can return a refusal in an otherwise successful text response.
-// Require evidence that each specific demo question was answered. A collision or
-// planned outage is a valid answer. A prompt for missing inputs is not.
-function checkedText(call) {
+// Transport success does not mean the action could answer. Treat tool
+// content as data. A previous development build with prose alone must fail.
+function checkedReport(call) {
   const reply = call.result;
   if (reply.result?.isError) throw new Error('tool returned isError');
   const parts = reply.result?.content;
   const text = Array.isArray(parts) ? parts.filter((p) => p?.type === 'text' && typeof p.text === 'string')
     .map((p) => p.text).join('\n').trim() : '';
   if (!text) throw new Error('empty or malformed tool response');
-  const key = call.args.issueKey;
-  const answered = {
-    'list-collisions': text.includes('Last Path finds '),
-    'check-window': text.includes('What-if · san-b down '),
-    'explain-change': text.includes(`${key} `) && text.includes('Services that depend on it'),
-    'what-if-move': text.includes(`What-if · ${key} moved from `),
-  };
-  if (!answered[call.tool] || text.startsWith('Last Path could not do that')) {
-    throw new Error('action refused the request or returned an unexpected answer');
+  const match = /\n```json\r?\n([\s\S]+?)\r?\n```$/.exec(text);
+  if (!match || !text.slice(0, match.index).trim() || text.split('```').length !== 3) {
+    throw new Error('action refused the request or returned no unique final JSON block');
   }
-  return text;
+  const data = JSON.parse(match[1]);
+  if (data.tool !== call.tool || data.ok !== true || typeof data.truncated !== 'boolean' ||
+      !data.verdict || !Array.isArray(data.warnings)) throw new Error('action refused the request or returned an unexpected answer');
+  return data;
 }
 
-// check-window returns prose. Match the actual findings from whatIfLines, not the
-// header's list of dependencies. Only Payroll should already be down in the demo.
-function demoChecks(text) {
-  const lines = text.split(/\r?\n/).map((line) => line.trim());
-  const windowFit = lines.some((line) => /^It fits inside the Saturday night window\b/.test(line));
-  const newOutages = new Set();
-  let payrollAlreadyDown = false;
-  for (const line of lines) {
-    const match = line.match(/^Outage · .+\. Together with .+, this work cuts every working path for (.+) \((?:san-a and san-b|san-b and san-a) down\)\.(.*)$/i);
-    if (!match) continue;
-    const services = match[1].split(', ');
-    if (match[2].includes('The existing schedule already has this risk then.')) {
-      if (services.includes('Payroll')) payrollAlreadyDown = true;
-    } else {
-      for (const service of services) newOutages.add(service);
-    }
+function demoChecks(tool, args, data) {
+  const reported = (list) => Array.isArray(list) && list.length > 0;
+  if (tool === 'list-collisions') return {
+    demoOutages: data.totals?.collisions === 3 && data.findings?.filter((e) => e.verdict === 'outage').length === 3,
+    payroll: data.findings?.some((e) => e.services.some((s) => s.name === 'Payroll' && reported(s.alternatives))),
+  };
+  if (data.truncated) return { complete: false };
+  if (tool === 'check-window') {
+    const down = new Set(data.collisions?.filter((e) => !e.already &&
+      e.cuts?.some((set) => set.includes('san-a') && set.includes('san-b')) && reported(e.alternatives)).flatMap((e) => e.services));
+    return {
+      windowFit: data.windowFit === true && data.window === 'Saturday night window',
+      sanACollision: ['Online store', 'Payments API', 'Warehouse scanning'].every((s) => down.has(s)),
+      payrollAlreadyDown: data.collisions?.some((e) => e.already && e.services.includes('Payroll')) &&
+        data.existingOutages?.some((e) => e.service === 'Payroll' && e.alternatives.some((a) => a.length === 2)),
+      plannedReporting: data.plannedOutages?.includes('Reporting'),
+    };
   }
-  const sanACollision = ['Online store', 'Payments API', 'Warehouse scanning'].every((name) => newOutages.has(name));
-  return { windowFit, sanACollision, payrollAlreadyDown };
+  if (tool === 'explain-change') return { visibleKey: data.issueKey === args.issueKey, tracked: reported(data.services) };
+  if (tool === 'what-if-move') return { visibleKey: data.issueKey === args.issueKey, simulated: !!data.from && !!data.start && typeof data.windowFit === 'boolean' };
+  if (tool === 'suggest-safe-start') return {
+    safe: data.verdict === 'safe' && data.items?.includes('web-4') && reported(data.starts) &&
+      data.starts.every((s) => Date.parse(s.start) >= Date.parse(data.earliestStart) &&
+        Date.parse(s.end) - Date.parse(s.start) === args.durationMinutes * 60000 &&
+        Date.parse(s.rollbackEnd) - Date.parse(s.end) === data.bufferMinutes * 60000 && !!s.window),
+  };
+  if (tool === 'map-health') return {
+    reporting: data.singlePoints?.some((s) => s.serviceName === 'Reporting' && s.cis.includes('san-b')),
+    blastRadius: data.blastRadius?.some((s) => s.ci === 'san-b' && s.down.includes('Reporting')),
+  };
+  if (tool === 'propose-reslot') return {
+    planOnly: data.applied === false && data.before?.collisions === 3 && data.after?.collisions === 0 && reported(data.moves),
+  };
+  throw new Error('unexpected demo tool');
 }
 
 export async function runLiveTest(OUT, issueKey) {
@@ -218,6 +230,9 @@ export async function runLiveTest(OUT, issueKey) {
     { tool: 'check-window', args: { configurationItems: 'san-b', start: 'Saturday 01:30', durationMinutes: 60 } },
     { tool: 'explain-change', args: { issueKey: null } },
     { tool: 'what-if-move', args: { issueKey: null, newStart: 'Saturday 03:00' } },
+    { tool: 'suggest-safe-start', args: { configurationItems: 'web-4', earliestStart: 'Saturday 03:00', durationMinutes: 60 } },
+    { tool: 'map-health', args: {} },
+    { tool: 'propose-reslot', args: {} },
   ];
   const result = { when: new Date().toISOString(), server: SERVER, calls };
   try {
@@ -252,14 +267,15 @@ export async function runLiveTest(OUT, issueKey) {
         call.result = await rpc(token, 'tools/call', { name: call.name, arguments: args }, id += 1);
         if (call.result.error) throw new Error('JSON-RPC error');
         call.transport = 'passed';
-        const text = checkedText(call);
-        if (tool === 'check-window') {
-          call.demoChecks = demoChecks(text);
-          const missing = Object.keys(call.demoChecks).filter((name) => !call.demoChecks[name]);
-          if (missing.length) throw new Error(`missing demo evidence: ${missing.join(', ')}`);
-        }
+        const data = checkedReport(call);
+        call.demoChecks = demoChecks(tool, args, data);
+        const missing = Object.keys(call.demoChecks).filter((name) => !call.demoChecks[name]);
+        if (missing.length) throw new Error(`missing demo evidence: ${missing.join(', ')}`);
         call.status = 'passed';
-        if (!key && tool === 'list-collisions') key = text.match(/\b[A-Z][A-Z0-9_]+-\d+\b/)?.[0];
+        if (!key && tool === 'list-collisions') {
+          const patch = data.changes?.find((c) => c.items?.includes('pay-db-2'));
+          if (/^[A-Z][A-Z0-9_]+-\d+$/.test(patch?.key)) key = patch.key;
+        }
       } catch (error) {
         call.status = 'failed';
         call.reason = error.message;
@@ -280,11 +296,19 @@ export async function runLiveTest(OUT, issueKey) {
     log(call.tool, call.status, call.reason || '');
   }
   result.ok = result.summary.passed === calls.length;
-  fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
+  const transcript = JSON.stringify(result, null, 2) + '\n';
+  fs.writeFileSync(path.join(OUT, 'result.json'), transcript);
+  if (result.ok) {
+    const file = path.join(DOCS, `mcp-live-run-${result.when.slice(0, 10)}.json`);
+    // Keep earlier evidence, including a development run on the same UTC date.
+    if (fs.existsSync(file)) fs.copyFileSync(file, path.join(OUT, `previous-${result.when.replaceAll(':', '-')}.json`), fs.constants.COPYFILE_EXCL);
+    fs.writeFileSync(file, transcript);
+    log('demo evidence saved', file);
+  }
   log(result.ok ? 'passed' : 'failed or incomplete', result.summary);
   return result.ok ? 0 : 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await runLiveTest(process.argv[2] || '.', process.env.LP_KEY);
+  process.exitCode = await runLiveTest(process.argv[2] || path.join('.forge', 'mcp-live'), process.env.LP_KEY);
 }

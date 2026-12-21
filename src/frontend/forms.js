@@ -39,7 +39,7 @@ export function sourceProblem(form, fields) {
   return null;
 }
 
-export { batchName, basis as rateNote } from '../backend/work.js';
+export { batchName, basis as rateNote, impactMinutes, bookingNote, riskAmount } from '../backend/work.js';
 export const rollingWarning = 'Rolling work checked as all items down: too many rolling combinations.';
 export const rollingMessage = (event) => event.rollingTimedOut
   ? 'Rolling work checked as all items down because the time limit was reached.' : rollingWarning;

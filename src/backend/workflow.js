@@ -52,7 +52,7 @@ function relevant(event, s) {
   // Jira's standard field names can differ from their changelog ids.
   // Custom fields can arrive by id, display name or both.
   const watched = new Set(['labels', 'status', 'resolution', ...audienceFields]);
-  for (const field of [s.startField, s.endField, s.ciField]) {
+  for (const field of [s.startField, s.endField, s.ciField, s.affectedServicesField]) {
     if (!field) continue;
     watched.add(field.id.toLowerCase());
     if (field.name) watched.add(field.name.toLowerCase());
@@ -67,12 +67,15 @@ function timeLeft(deadline) {
 // Probe only the changed id, with read-after-write reconciliation. Do this
 // before loading up to 1,000 rows for an unrelated issue. The same Jira
 // helper that confirms the pin predicate validates id, paging and token.
-async function refresh(id, deadline) {
+async function refresh(id, deadline, admitted) {
   const [settings, before] = await Promise.all([store.getSettings(), store.getChange(id)]);
   if (paused(settings, id)) return;
   const s = settings.source;
   const candidate = s.mode === 'jira' && (!settings.demoSource || settings.demoIds?.includes(id));
-  const matched = candidate && (await jira.pinMatches(jira.sourceJql(s), [id], deadline)).has(id);
+  // Never reuse the admission check after a source change or for a row
+  // that another worker has since tracked. Those may require removal.
+  const matched = candidate && ((!before && admitted && admitted.sourceVersion === settings.sourceVersion &&
+    admitted.demoSource === settings.demoSource) || (await jira.pinMatches(jira.sourceJql(s), [id], deadline)).has(id));
   if (!matched && !before) return;
   timeLeft(deadline);
   let state = await store.readState();
@@ -280,10 +283,10 @@ async function updateNote(row, check, deadline, current, existingOnly = false) {
   });
 }
 
-async function checkIssue(id, deadline, current, existingOnly = false) {
+async function checkIssue(id, deadline, current, existingOnly = false, admitted) {
   let checked;
   try {
-    checked = await store.withClaim('edit:' + id, () => refresh(id, deadline - 1400));
+    checked = await store.withClaim('edit:' + id, () => refresh(id, deadline - 1400, admitted));
   } catch {
     // The existing source flag makes even the next immediate board load
     // refresh Jira. The retry key also covers a manual row or a busy writer.
@@ -312,10 +315,10 @@ async function checkIssue(id, deadline, current, existingOnly = false) {
   return checked.pending;
 }
 
-async function run(id, deadline, current, existingOnly = false) {
+async function run(id, deadline, current, existingOnly = false, admitted) {
   try {
     if (!await current()) return;
-    const pending = await checkIssue(id, deadline, current, existingOnly);
+    const pending = await checkIssue(id, deadline, current, existingOnly, admitted);
     if (pending) throw new Error('Workflow publication deferred.');
     if (await current()) await kvs.delete(RETRY + id);
   } catch {
@@ -332,21 +335,34 @@ export async function handleIssue(event) {
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return;
   const settings = await store.getSettings();
   if (!relevant(event, settings.source) || paused(settings, id)) return;
-  if ((settings.source.mode !== 'jira' || settings.demoSource && !settings.demoIds?.includes(id)) &&
-      !await store.getChange(id)) return;
+  const tracked = await store.getChange(id);
+  if (!tracked) {
+    if (settings.source.mode !== 'jira' || settings.demoSource && !settings.demoIds?.includes(id)) return;
+    // Most site events are unrelated. Let Jira evaluate the full predicate
+    // (including OR, project aliases and security) for just this id before
+    // any debounce, claim, schedule scan or analysis. A failed probe is
+    // inconclusive: defer it, never treat it as evidence of removal.
+    try {
+      if (!(await jira.pinMatches(jira.sourceJql(settings.source), [id], deadline)).has(id)) return;
+    } catch {
+      await source.requestRecheck().catch(() => {});
+      await kvs.set(RETRY + id, { at: Date.now(), existingOnly: false }, { ttl: day });
+      return;
+    }
+  }
   // Security can change without changing any mapped field, so no schedule
   // revision is guaranteed. Invalidate existing notes before coalescing
   // this delivery with a later edit. The hourly sweep covers any neighbour
   // we cannot revisit within the event budget.
-  if (Array.isArray(event.changelog?.items) && changedField(event, audienceFields) && await store.getChange(id)) {
+  if (tracked && Array.isArray(event.changelog?.items) && changedField(event, audienceFields)) {
     await kvs.set(AUDIENCE, randomUUID());
   }
   // The last delivery in a burst owns the check, even across separate
   // Forge workers. Out-of-order deliveries are harmless: read Jira now.
   const token = randomUUID();
   await kvs.set(latest(id), token, { ttl: { value: 1, unit: 'MINUTES' } });
-  await new Promise((resolve) => { setTimeout(resolve, WAIT); });
-  await run(id, deadline, async () => await kvs.get(latest(id)) === token);
+  if (tracked) await new Promise((resolve) => { setTimeout(resolve, WAIT); });
+  await run(id, deadline, async () => await kvs.get(latest(id)) === token, false, tracked ? undefined : settings);
 }
 
 // Retry only deferred events or existing notes after schedule changes.

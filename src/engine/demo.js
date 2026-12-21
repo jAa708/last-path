@@ -115,10 +115,8 @@ function changes(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
   return CHANGES.map(([summary, cis, startHour, durMin, day, downtimeMin], i) => {
     const start = localAt(day, startHour);
     const end = downtimeMin ? localAt(day, startHour + durMin / 60) : start + durMin * MIN;
-    // These two bookings prefer exact times on Saturday over moving a
-    // whole booking to Sunday. This preference is separate from the label.
     return { ref: `D${String(i + 1).padStart(2, '0')}`, summary, cis, start, end,
-      ...(downtimeMin ? { downtimeMin, preferExact: true } : {}) };
+      ...(downtimeMin ? { downtimeMin } : {}) };
   });
 }
 

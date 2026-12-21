@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Box, Button, Checkbox, Code, DynamicTable, EmptyState, Heading, Icon, Inline, Link, LinkButton, LoadingButton,
   SectionMessage, SectionMessageAction, Stack, Text, xcss,
 } from '@forge/react';
-import { batchName, rateNote, moveNotice, rollingMessage, syncLine, syncTone } from './forms';
+import { batchName, bookingNote, impactMinutes, rateNote, riskAmount, moveNotice, rollingMessage, syncLine, syncTone } from './forms';
 import { call, appLinks, goTo, money, plural, verdictOf, MODULES, SETUP_PATH } from './api';
 import { Changes, Diagrams, Failure, Item, Loading, Rich, StatusIcon, Timeline, useRovo, AskCabPrep } from './parts';
 import { StatusLabel } from './statusLabel';
@@ -81,8 +81,8 @@ function Collision({ ev, rovo, repeated }) {
         {ev.coveredByPlanned ? <Small>A single change can take this service down at this time. These changes can also take it down together. The minutes and cost are counted once, under the planned outage.</Small> : null}
         {ev.rollingAlternatives ? <Small>Minutes and users are shown per service. The cost reflects the worst single scenario.</Small> : null}
         <Inline space="space.100" alignBlock="center" shouldWrap>
-          <Text>{ev.services.map((s) => `${s.name}: ${s.minutes} min, ${s.users.toLocaleString('en-US')} users`).join(' · ')}</Text>
-          {ev.coveredByPlanned ? <StatusLabel appearance="new">counted under the planned outage</StatusLabel> : <StatusLabel appearance="removed">{`about ${money(ev.costAtRisk)} at risk`}</StatusLabel>}
+          <Text>{ev.services.map((s) => `${s.name} · ${s.users.toLocaleString('en-US')} users · ${impactMinutes(s)}`).join(' · ')}</Text>
+          {ev.coveredByPlanned ? <StatusLabel appearance="new">counted under the planned outage</StatusLabel> : <StatusLabel appearance="removed">{`${riskAmount(ev, money, 'about ')} at risk`}</StatusLabel>}
         </Inline>
         {ev.costBasis && !ev.coveredByPlanned ? <Small>{ev.costBasis}</Small> : null}
         <Changes list={ev.changes} />
@@ -225,9 +225,11 @@ function Plan({ plan, onApply, onDiscard, onReplan, applying, boardExposures }) 
         {selected !== n ? <Box><Text>These estimates cover the full plan. Last Path will recalculate the outcome for the moves you apply.</Text></Box> : null}
         <Inline space="space.300" alignBlock="center" shouldWrap>
           <Delta label="Outages" from={plan.before.collisions} to={plan.after.collisions} good={plan.after.collisions < plan.before.collisions} />
-          <Delta label="At risk" from={money(plan.before.costAtRisk)} to={money(plan.after.costAtRisk)} good={plan.after.costAtRisk < plan.before.costAtRisk} />
+          <Delta label="At risk" from={riskAmount(plan.before, money)} to={riskAmount(plan.after, money)} good={plan.after.costAtRisk < plan.before.costAtRisk} />
           <Delta label="Combinations with no redundancy left" from={plan.before.exposures} to={plan.after.exposures} good={plan.after.exposures < plan.before.exposures} />
         </Inline>
+        {plan.before.unfixed ? <Small>{`Before · ${bookingNote(plan.before)}`}</Small> : null}
+        {plan.after.unfixed ? <Small>{`After · ${bookingNote(plan.after)}`}</Small> : null}
         {plan.before.costBasis || plan.after.costBasis ? <Small>{[
           'Estimated from illustrative service rates.', plan.before.costBasis && 'Before · ' + plan.before.costBasis,
           plan.after.costBasis && 'After · ' + plan.after.costBasis,
@@ -365,14 +367,17 @@ function PackMessage({ pack }) {
   const pending = Number(pack.linksPending || 0);
   const actions = pack.key ? [<SectionMessageAction key="open" href={`/browse/${pack.key}`}>{`Open ${pack.key}`}</SectionMessageAction>] : undefined;
   const lines = [];
-  lines.push(`Created ${pack.key}${pack.issueType ? ` (${pack.issueType})` : ''}${pack.windows ? ` for ${plural(pack.windows, 'maintenance window')}` : ''}, with the outages, the combinations with no redundancy left, the planned outages and the facts to verify${pack.shortened ? ' (long tables shortened; the board has the rest)' : ''}.`);
-  if (pack.linkPermission === false) lines.push('It is not linked to the changes because you cannot link work items in that project.');
+  lines.push(`${pack.updated ? 'Updated the open pack' : 'Created'} ${pack.key}${pack.issueType ? ` (${pack.issueType})` : ''}${pack.windows ? ` for ${plural(pack.windows, 'maintenance window')}` : ''}, with the outages, the combinations with no redundancy left, the planned outages and the facts to verify${pack.shortened ? ' (long tables shortened; the board has the rest)' : ''}.`);
+  if (pack.linkPermission === false) lines.push('Links were not changed because you cannot link work items in that project.');
+  else if (pack.linkToken && pack.updated) lines.push('Updating links to the changes…');
   else if (pending) lines.push(`Linking it to ${plural(pending, 'change')}…`);
   else if (pack.linkError) lines.push('The links to the changes could not be confirmed; check the work item.');
   else lines.push(`Linked to ${plural(pack.links || 0, 'change')}.${failed ? ` ${plural(failed, 'link')} failed.` : ''}${skipped ? ` ${plural(skipped, 'change')} ${skipped === 1 ? 'was' : 'were'} not linked (over the limit or not available).` : ''}${pack.linksUnconfirmed ? ` ${plural(pack.linksUnconfirmed, 'link')} could not be confirmed; check the work item before linking again.` : ''}`);
+  const outdated = !pack.linkToken && pack.linksOutdated;
+  if (outdated) lines.push('Some previous links may remain. Check the pack in Jira.');
   if (pack.typeWarnings && pack.typeWarnings.length) lines.push(`Other work types were refused: ${pack.typeWarnings.join(' ')}`);
   return (
-    <SectionMessage appearance={failed || pack.linkError ? 'warning' : 'success'} title="CAB pack created" actions={actions}>
+    <SectionMessage appearance={failed || outdated || pack.linkError ? 'warning' : 'success'} title={pack.updated ? 'CAB pack updated' : 'CAB pack created'} actions={actions}>
       <Stack space="space.050">{lines.map((l, i) => <Box key={i}><Text>{l}</Text></Box>)}</Stack>
     </SectionMessage>
   );
@@ -583,7 +588,9 @@ const App = () => {
         { key: `k-${c.id}`, content: <Rich><Item c={c} /></Rich> },
         { key: `s-${c.id}`, content: <Text>{c.summary}</Text> },
         { key: Number(c.start) || 0, content: <Text>{c.pinned ? `${c.when} · Pinned` : c.when}</Text> },
-        { key: `c-${c.id}`, content: <Rich>{batchName(c) ? batchName(c) + ' · ' : ''}{`${c.cis.join(', ')}${more(c.cisOmitted)}`}{c.downtimeMin ? ` · Declared downtime ${c.downtimeMin} min` : ''}{c.labelWarning ? <Text color="color.text.warning">{' · ' + c.labelWarning}</Text> : null}{c.unknownCis && c.unknownCis.length ? <Text size="small" color="color.text.warning">{` · not in the map: ${c.unknownCis.join(', ')}${more(c.unknownCisOmitted)}`}</Text> : null}</Rich> },
+        { key: `c-${c.id}`, content: c.servicesOnly
+          ? <Stack space="space.050"><Text color="color.text.warning">{c.servicesOnlyWarning}</Text><Small>{c.servicesOnlyFix}</Small></Stack>
+          : <Rich>{batchName(c) ? batchName(c) + ' · ' : ''}{`${c.cis.join(', ')}${more(c.cisOmitted)}`}{c.downtimeMin ? ` · Declared downtime ${c.downtimeMin} min` : ''}{c.labelWarning ? <Text color="color.text.warning">{' · ' + c.labelWarning}</Text> : null}{c.unknownCis && c.unknownCis.length ? <Text size="small" color="color.text.warning">{` · not in the map: ${c.unknownCis.join(', ')}${more(c.unknownCisOmitted)}`}</Text> : null}</Rich> },
         { key: RANK[c.status] === undefined ? 9 : RANK[c.status], content: <StatusLabel appearance={v.appearance}>{v.text}</StatusLabel> },
         { key: `p-${c.id}`, content: <Text>{`${c.partners.join(', ')}${more(c.partnersOmitted)}`}</Text> },
       ],
@@ -621,12 +628,13 @@ const App = () => {
             <Inline space="space.200" shouldWrap>
               <Stat tone="calendar" value={t.naive} label="calendar overlap warnings" />
               <Stat tone="red" value={t.collisions} label={t.collisions === 1 ? 'predicted outage' : 'predicted outages'} />
-              <Stat tone="red" value={money(t.costAtRisk)} label="estimated cost at risk" />
+              <Stat tone="red" value={riskAmount(t, money)} label="estimated cost at risk" />
               <Stat tone="amber" value={t.exposures} label={t.exposures === 1 ? 'combination with no redundancy left' : 'combinations with no redundancy left'} />
               <Stat tone="planned" value={t.alone} label={t.alone === 1 ? 'planned outage' : 'planned outages'} />
               <Stat tone={data.searchWarning ? 'unchecked' : 'green'} value={t.safe} label={data.searchWarning ? 'safe in the available schedule' : 'safe changes'} />
               {t.unchecked ? <Stat tone="unchecked" value={t.unchecked} label="not checked" /> : null}
             </Inline>
+            {t.unfixed ? <Small>{bookingNote(t)}</Small> : null}
             <Small>{`Estimated from the illustrative service rates in your map${rateNote(t)}.`}</Small>
           </Stack>
         ) : null}

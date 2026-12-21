@@ -90,6 +90,12 @@ export function parseWork(labels, n, start, end) {
   }
   if (durations.size > 1) warnings.push('Conflicting downtime labels. Keep one duration to set an exact time.');
   if (warnings.length) result.labelWarning = warnings.join(' ');
+  // Keep the original label warning in the write guards. A reboot whose
+  // label now fills its entire slot needs no warning on the board.
+  if (!durations.size && invalid.length && end > start &&
+      invalid.every((s) => s.startsWith(DOWNTIME) && duration(s.slice(DOWNTIME.length)) * 60000 === end - start)) {
+    result.exactDuration = true;
+  }
   return result;
 }
 
@@ -98,12 +104,18 @@ export const workFields = (row) => ({
   ...(row?.batchText ? { batchText: row.batchText } : {}),
   ...(row?.downtimeMin ? { downtimeMin: row.downtimeMin } : {}),
   ...(row?.labelWarning ? { labelWarning: row.labelWarning } : {}),
+  ...(row?.exactDuration && { exactDuration: true }),
 });
+export function displayWork(work) {
+  const { exactDuration, ...view } = workFields(work);
+  if (exactDuration) delete view.labelWarning;
+  return view;
+}
 export const sameWork = (a, b) => JSON.stringify(workFields(a)) === JSON.stringify(workFields(b));
 
 // Replacing a row must also remove any labels that disappeared in Jira.
 export function replaceWork(row, work) {
-  for (const key of ['batchSize', 'batchText', 'downtimeMin', 'labelWarning', 'manualRolling']) delete row[key];
+  for (const key of ['batchSize', 'batchText', 'downtimeMin', 'labelWarning', 'exactDuration', 'manualRolling']) delete row[key];
   return Object.assign(row, workFields(work), work.manualRolling === undefined ? {} : { manualRolling: work.manualRolling });
 }
 
@@ -128,7 +140,7 @@ export function downtimeText(row, key) {
   const minutes = (row.end - row.start) / 60000;
   const span = minutes % 60 ? `${minutes}-minute` : `${minutes / 60}-hour`;
   const detail = `${key} needs only ${durationText(row.downtimeMin)} of its ${span} window`;
-  return row.pinned ? `${detail} but is pinned, so the full window still counts.`
+  return row.pinned ? `${detail} but is pinned, so the verdict checks the full window.`
     : `${detail}, so setting an exact time could clear this risk within the booked window.`;
 }
 
@@ -149,10 +161,22 @@ export function caseDowntimeText(entries) {
     : `These changes need only part of their booked windows (${list.format(jobs.map(durationFor))})`;
   const pinned = jobs.filter((job) => job.row.pinned);
   if (!pinned.length) return `${detail}, so setting exact times could clear this risk within those windows.`;
-  if (pinned.length === 1) return `${detail}, but ${names(pinned)} is pinned, so its full window still counts.`;
+  if (pinned.length === 1) return `${detail}, but ${names(pinned)} is pinned, so the verdict checks its full window.`;
   const subject = pinned.length === jobs.length ? 'they' : names(pinned);
-  return `${detail}, but ${subject} are pinned, so their full windows still count.`;
+  return `${detail}, but ${subject} are pinned, so the verdict checks their full windows.`;
 }
 
 export const batchName = (row) => row.batchText || (row.rolling ? 'Rolling (one item at a time)' : '');
 export const basis = (value) => value?.costBasis ? ` (${value.costBasis})` : '';
+
+// The window still determines the verdict. Its full elapsed time is not
+// the outage estimate. Totals report the largest individual bound, never
+// a sum of concurrent durations or a bound on unrelated fixed outages.
+export function impactMinutes(value) {
+  if (!value.unfixed) return `${value.minutes} min`;
+  return `up to ${value.unfixedMinutes ?? value.minutes} min · times inside the booking are not fixed yet`;
+}
+export const bookingNote = (totals) => totals?.unfixed
+  ? `Longest possible joint outage per service with an unfixed booking · ${impactMinutes(totals)}.` : '';
+export const riskAmount = (value, money, prefix = '') =>
+  (value.unfixed ? 'up to ' : prefix) + money(value.costAtRisk);

@@ -45,6 +45,11 @@ function lower(source) {
     const children = [];
     take(/\s*/y);
     while (!at('>') && !at('/>')) {
+      if (at('{...')) {
+        props.push(expression());
+        take(/\s*/y);
+        continue;
+      }
       const key = take(/[\w-]+/y);
       let value = 'true';
       if (at('=')) {

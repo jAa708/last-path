@@ -94,7 +94,7 @@ export async function myPermissions(keys, { issueId, projectKey, deadline } = {}
   const body = await asUser(path, {}, deadline);
   if (!body?.permissions) throw new Error('Jira returned no permission details.');
   const out = {};
-  for (const k of keys) out[k] = !!(body && body.permissions && body.permissions[k] && body.permissions[k].havePermission);
+  for (const k of keys) out[k] = body.permissions[k]?.havePermission === true;
   return out;
 }
 // Omit accountId so Jira checks the logged-in user. Keep issue-level
@@ -140,6 +140,15 @@ export async function listProjects({ browse = false, deadline = Date.now() + 20_
   const projects = await pages((startAt) => asUser(route`/rest/api/3/project/search?maxResults=50&startAt=${startAt}&orderBy=name&action=${action}`, {}, deadline), 'values');
   return projects.filter((p) => ['software', 'service_desk', 'business'].includes(p.projectTypeKey))
     .map((p) => ({ id: p.id, key: p.key, name: p.name, type: p.projectTypeKey }));
+}
+
+// Setup may connect a query that spans several projects. Ask Jira for
+// their workflows as the administrator viewing the form. On a large site
+// use Jira's visible workflow status catalogue to avoid a request per project.
+export async function workflowStatuses(projects, deadline = Date.now() + 3500) {
+  if (projects.length > 5) return asUser(route`/rest/api/3/status`, {}, deadline);
+  const workflows = await Promise.all(projects.map(({ key }) => asUser(route`/rest/api/3/project/${key}/statuses`, {}, deadline)));
+  return workflows.flatMap((types) => types.flatMap((type) => type.statuses));
 }
 
 // Standard (non sub-task) issue types of the project, best first: a JSM "Change" type if the project has one,
@@ -292,7 +301,7 @@ export async function getIssueBasics(idOrKey, { asUserIdentity = false, deadline
 // JQL is administrator-supplied and sent in a JSON body. The source and
 // keep-in-place searches are site rules, always evaluated as the app.
 // Only recorded demo items can use app edits.
-export const allFields = () => asApp(route`/rest/api/3/field`);
+export const allFields = (deadline) => asApp(route`/rest/api/3/field`, {}, deadline);
 export const allIssueTypes = () => asApp(route`/rest/api/3/issuetype`);
 const assetExpand = (id) => [id + '.cmdb.label', id + '.cmdb.objectKey'];
 
@@ -565,6 +574,11 @@ export async function linkIssues(fromKey, toKey, deadline) {
     method: 'POST',
     body: JSON.stringify({ type: { name: 'Relates' }, inwardIssue: { key: fromKey }, outwardIssue: { key: toKey } }),
   }, deadline);
+}
+
+// The caller must still be able to see and unlink both endpoints.
+export async function unlinkCabChange(linkId, deadline) {
+  await send(api.asUser(), route`/rest/api/3/issueLink/${linkId}`, { method: 'DELETE', replayOn429: false }, deadline, 204);
 }
 
 // Deleting runs as the user: Jira then applies the user's own delete permission and issue security.

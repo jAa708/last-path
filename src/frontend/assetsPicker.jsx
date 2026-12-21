@@ -4,9 +4,10 @@ import {
 } from '@forge/react';
 import { call } from './api';
 
-// An absent number field can take a suggestion. An explicit empty string
+// An absent field can take a suggestion. An explicit empty string
 // means the administrator cleared it, including in a saved configuration.
 const empty = (schemaId = '') => ({ schemaId, typeId: '', aql: '', excluded: [] });
+const REFS_PER_PAGE = 20;
 const option = (row) => ({ value: row.id, label: row.typeName ? `${row.typeName} · ${row.name}` : row.name });
 const find = (options, id) => options.find((o) => o.value === id) || null;
 // Assets may return one inherited attribute for several object types.
@@ -17,12 +18,19 @@ function attributes(rows = []) {
     if (!byId.has(row.id)) byId.set(row.id, { ...row, types: new Set() });
     byId.get(row.id).types.add(row.typeName);
   }
-  return [...byId.values()].map((row) => option({ ...row, typeName: [...row.types].join(', ') }));
+  return [...byId.values()].map((row) => {
+    const names = [...row.types];
+    const typeName = names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} + ${names.length - 3} others`;
+    return option({ ...row, typeName });
+  });
 }
 const fields = [
   ['minimum', 'Minimum running'], ['users', 'Users'], ['costPerHour', 'Cost per hour'], ['offHoursCostPerHour', 'Off-hours cost per hour'],
 ];
+const textFields = [['itemType', 'Item type'], ['location', 'Location']];
 const matches = {
+  itemType: /^(kind|type|itemtype)$/,
+  location: /^(datacentre|datacenter|location|site)$/,
   minimum: /^(minimumrunning|minimum|required|k)$/,
   users: /^users$/,
   costPerHour: /^(costperhour|hourlycost)$/,
@@ -46,13 +54,14 @@ export function AssetsPicker({ saved, locked, loading, onEdit, onPreview, onCanc
   const [options, setOptions] = useState(null);
   const [form, setForm] = useState(() => saved || empty());
   const [query, setQuery] = useState(!!saved?.aql);
+  const [refPage, setRefPage] = useState(0);
   const [error, setError] = useState(null);
   const [reading, setReading] = useState(false);
   const request = useRef(0);
 
   const fetchOptions = async (schemaId, list) => {
     const seq = ++request.current;
-    setOptions(null); setReading(true); setError(null);
+    setOptions(null); setReading(true); setError(null); setRefPage(0);
     try {
       if (list) {
         const result = await call('assetsSchemas');
@@ -81,6 +90,8 @@ export function AssetsPicker({ saved, locked, loading, onEdit, onPreview, onCanc
   };
   const types = (options?.types || []).map(option);
   const refs = attributes(options?.references);
+  const firstRef = refPage * REFS_PER_PAGE;
+  const excluded = new Set(form.excluded);
   const none = { label: 'Not mapped', value: '' };
   const numbers = options?.numbers || [];
   // A type selection tells us which numeric attributes can be read on
@@ -88,26 +99,37 @@ export function AssetsPicker({ saved, locked, loading, onEdit, onPreview, onCanc
   const allNumbers = [none, ...attributes(numbers)];
   const serviceRows = query || !form.typeId ? numbers : numbers.filter((row) => row.typeId === form.typeId);
   const serviceNumbers = [none, ...attributes(serviceRows)];
-  const choices = (key) => key === 'minimum' ? allNumbers : serviceNumbers;
+  const texts = (options?.texts || []).filter((row) => query || !form.typeId || row.typeId !== form.typeId);
+  const itemTexts = [none, ...attributes(texts)];
+  const choices = (key) => textFields.some(([k]) => key === k) ? itemTexts : key === 'minimum' ? allNumbers : serviceNumbers;
   const selected = Object.fromEntries(fields.map(([key]) =>
     [key, form[key] ?? suggest(key, key === 'minimum' ? numbers : serviceRows)]));
+  for (const [key] of textFields) selected[key] = form[key] ?? suggest(key, texts);
   const suggested = fields.some(([key]) => form[key] == null && selected[key]);
-  const missingNumber = fields.some(([key]) => selected[key] && !find(choices(key), selected[key]));
-  const ready = !!options && !missingNumber && (query
+  const suggestedText = textFields.some(([key]) => form[key] == null && selected[key]);
+  const missing = Object.keys(selected).some((key) => selected[key] && !find(choices(key), selected[key]));
+  const ready = !!options && !missing && (query
     ? !!form.aql.trim() && form.aql.length <= 2000 : !!find(types, form.typeId));
+  const picker = ([key, label]) => (
+    <Stack key={key} space="space.050">
+      <Label labelFor={`lp-assets-${key}`}>{label}</Label>
+      <Select id={`lp-assets-${key}`} isSearchable options={choices(key)} isDisabled={locked} value={find(choices(key), selected[key])}
+        placeholder="Choose an attribute" onChange={(o) => update({ [key]: o?.value || '' })} />
+    </Stack>
+  );
   const preview = () => {
     if (!ready || locked) return;
     // AQL is an alternative to a type selection. Hidden input must never
     // constrain an apparently unrelated query or select every service.
     const config = { ...form, ...selected, typeId: query ? '' : form.typeId, aql: query ? form.aql.trim() : '',
-      excluded: refs.filter((o) => form.excluded.includes(o.value)).map((o) => o.value) };
+      excluded: refs.filter((o) => excluded.has(o.value)).map((o) => o.value) };
     return onPreview({ config });
   };
   return (
     <Stack space="space.150">
       <Heading size="small">Read the map from Assets</Heading>
       <Box><Text>Last Path only reads Assets. It uses Jira Service Management request read access to find the workspace and read access to Assets schemas, types, attributes and objects.</Text></Box>
-      <Box><Text size="small" color="color.text.subtle">After you save, the app reads the map every hour. The limit is 200 services and dependencies in total.</Text></Box>
+      <Box><Text size="small" color="color.text.subtle">After you save, the app reads the map every hour. Select up to 2,000 objects in one schema, including services and dependencies. Narrow the query if the map is too large or the read times out.</Text></Box>
       <Stack space="space.050">
         <Label labelFor="lp-assets-schema">Object schema</Label>
         <Select id="lp-assets-schema" options={schemas} value={find(schemas, form.schemaId)} isSearchable
@@ -136,21 +158,29 @@ export function AssetsPicker({ saved, locked, loading, onEdit, onPreview, onCanc
             </Stack>
           )}
           <Heading size="small">Number attributes (optional)</Heading>
-          <Box><Text>Services need all their dependencies. An object with a minimum needs that many of its members. Other items can be taken down and need all their dependencies.</Text></Box>
+          <Box><Text>An object with a minimum needs that many members. If your services link directly to items, you can review suggested groups in the preview.</Text></Box>
           {suggested ? <Box><Text size="small" color="color.text.subtle">Last Path matched number attributes by name. Change a match or choose Not mapped to clear it.</Text></Box> : null}
-          <Stack space="space.150">
-            {fields.map(([key, label]) => (
-              <Stack key={key} space="space.050">
-                <Label labelFor={`lp-assets-${key}`}>{label}</Label>
-                <Select id={`lp-assets-${key}`} isSearchable options={choices(key)} isDisabled={locked} value={find(choices(key), selected[key])}
-                  placeholder="Choose an attribute" onChange={(o) => update({ [key]: o?.value || '' })} />
-              </Stack>
-            ))}
-          </Stack>
-          {missingNumber ? <Box><Text color="color.text.danger">A saved attribute is unavailable. Choose another or select Not mapped.</Text></Box> : null}
+          <Stack space="space.150">{fields.map(picker)}</Stack>
+          <Heading size="small">Item text attributes (optional)</Heading>
+          {suggestedText ? <Box><Text size="small" color="color.text.subtle">Last Path matched text attributes by name. Choose Not mapped to clear a match.</Text></Box> : null}
+          <Stack space="space.150">{textFields.map(picker)}</Stack>
+          {missing ? <Box><Text color="color.text.danger">A saved attribute is unavailable. Choose another or select Not mapped.</Text></Box> : null}
+          {form.overrides?.length ? (
+            <Stack space="space.050">
+              <Text>{`Saved group choices in Last Path · ${form.overrides.length}. Clear them to review changed group membership from scratch. The saved map stays in use until you replace it.`}</Text>
+              <Inline><Button isDisabled={locked} onClick={() => update({ overrides: [] })}>Clear group choices</Button></Inline>
+            </Stack>
+          ) : null}
           <Heading size="small">References to follow in this schema</Heading>
-          {refs.length ? refs.map((o) => {
-            const checked = !form.excluded.includes(o.value);
+          {refs.length > REFS_PER_PAGE ? (
+            <Inline space="space.100" alignBlock="center" shouldWrap>
+              <Button isDisabled={locked || !refPage} onClick={() => setRefPage(refPage - 1)}>Previous references</Button>
+              <Text>{`${firstRef + 1}–${Math.min(firstRef + REFS_PER_PAGE, refs.length)} of ${refs.length} · ${refs.filter((r) => !excluded.has(r.value)).length} selected across all pages`}</Text>
+              <Button isDisabled={locked || firstRef + REFS_PER_PAGE >= refs.length} onClick={() => setRefPage(refPage + 1)}>Next references</Button>
+            </Inline>
+          ) : null}
+          {refs.length ? refs.slice(firstRef, firstRef + REFS_PER_PAGE).map((o) => {
+            const checked = !excluded.has(o.value);
             return <Checkbox key={o.value} label={o.label} isDisabled={locked} isChecked={checked}
               onChange={() => update({ excluded: checked ? [...form.excluded, o.value] : form.excluded.filter((id) => id !== o.value) })} />;
           }) : <Box><Text>No reference attributes found in this schema.</Text></Box>}

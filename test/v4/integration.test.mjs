@@ -91,7 +91,8 @@ site('preview, property, board, diagram, sidebar, Rovo, MCP and CAB use the same
   const w = board.windows.find((win) => win.collisions.length);
   const event = w.collisions[0];
   assert.equal(board.totals.collisions, 1);
-  assert.equal(event.costAtRisk, 120);
+  assert.equal(event.costAtRisk, 40); // 20 minutes at $120/h, no rollback
+  assert.equal(event.unfixedMinutes, 20);
   assert.equal(w.totals.costAtRisk, board.totals.costAtRisk);
   assert.match(w.totals.costBasis, /outside business hours, \$120\/h/);
   assert.deepEqual(event.lastPath.sort(), ['a', 'b', 'c']);
@@ -149,7 +150,7 @@ site('exact time is written and confirmed in Jira once and explained in the plan
   const b = book('b', ['pinned']);
   await enable();
   const plan = await svc.propose(context);
-  assert.equal(plan.before.costAtRisk, 900);
+  assert.equal(plan.before.costAtRisk, 500); // 20 minutes + 30 rollback at $600/h
   assert.equal(plan.after.costAtRisk, 0);
   const [move] = plan.moves;
   assert.equal(move.kind, 'exact');
@@ -171,6 +172,7 @@ site('exact time is written and confirmed in Jira once and explained in the plan
   assert.match(JSON.stringify(a.comments), /set an exact time inside the booked window/);
   assert.equal(stored(a).downtimeMin, undefined);
   assert.match(stored(a).labelWarning, /shorter than/);
+  assert.equal((await svc.issueView(subject(a))).labelWarning, undefined);
   await svc.syncNow();
   assert.equal((await svc.propose(context)).moves.length, 0);
   await assert.rejects(svc.apply(context, plan.id), /expired/);
@@ -182,8 +184,18 @@ site('the demo gives one identical hint on the board, sidebar, shared Rovo/MCP a
   const a = jira.issues.get(demoRefs.D03);
   const b = jira.issues.get(demoRefs.D04);
   const expected = `${a.key} and ${b.key} each need only 40 minutes of their booked windows, so setting exact times could clear this risk within those windows.`;
-  const card = (await svc.board()).windows.flatMap((w) => w.collisions).find((e) => e.changes.some((c) => c.key === a.key));
+  const board = await svc.board();
+  const card = board.windows.flatMap((w) => w.collisions).find((e) => e.changes.some((c) => c.key === a.key));
   const view = await svc.issueView(subject(b));
+  const limit = 'up to 70 min · times inside the booking are not fixed yet';
+  assert.deepEqual([card.costAtRisk, view.collisions[0].costAtRisk, board.totals.costAtRisk], [35700, 35700, 101700]);
+  const app = await mount('board', 'App', {}, async () => board);
+  app().button('Details').onClick();
+  assert.ok(app().text.includes(limit));
+  assert.equal(app().find((p) => p.label === 'estimated cost at risk', 'board total').value, 'up to $101700');
+  const plan = await handlers.actProposeReslot({}, { principal: context });
+  assert.ok(plan.includes(limit));
+  assert.match(plan, /up to \$101,700 at risk before/);
   assert.equal(card.downtimeText, expected);
   assert.equal(view.collisions[0].downtimeText, expected);
   for (const result of [
@@ -195,6 +207,8 @@ site('the demo gives one identical hint on the board, sidebar, shared Rovo/MCP a
     await pack(),
   ]) {
     assert.equal(result.split(expected).length, 2, result);
+    assert.ok(result.includes(limit), result);
+    assert.doesNotMatch(result, /360 min|183,600|249,600/);
     assert.doesNotMatch(result, /needs only 40 minutes/);
   }
 });
@@ -206,11 +220,11 @@ site('three declarations keep distinct minutes and identify the pinned change in
   const c = book('c', ['downtime-20m']);
   await enable();
   const hint = async () => (await svc.issueView(subject(a))).collisions[0].downtimeText;
-  assert.equal(await hint(), 'These changes need only part of their booked windows (1 minute for OPS-1, 15 minutes for OPS-2, and 20 minutes for OPS-3), but OPS-2 is pinned, so its full window still counts.');
+  assert.equal(await hint(), 'These changes need only part of their booked windows (1 minute for OPS-1, 15 minutes for OPS-2, and 20 minutes for OPS-3), but OPS-2 is pinned, so the verdict checks its full window.');
   b.labels = ['last-path', 'last-path-downtime-15m'];
   assert.match(await hint(), /20 minutes for OPS-3\), so setting exact times could clear this risk within those windows\.$/);
   for (const issue of [a, b, c]) issue.labels = ['last-path', 'last-path-downtime-1m', 'last-path-pinned'];
-  assert.equal(await hint(), 'OPS-1, OPS-2, and OPS-3 each need only 1 minute of their booked windows, but they are pinned, so their full windows still count.');
+  assert.equal(await hint(), 'OPS-1, OPS-2, and OPS-3 each need only 1 minute of their booked windows, but they are pinned, so the verdict checks their full windows.');
 });
 
 site('two equal bookings can be narrowed together without a stale second edit or a hidden extra write', async () => {
@@ -231,7 +245,7 @@ site('a pinned job with declared downtime stays put and a changed duration inval
   book('b', ['pinned']);
   await enable();
   assert.equal((await svc.propose(context)).moves.length, 0);
-  assert.match(await svc.changeText(a.key), /pinned, so the full window still counts/);
+  assert.match(await svc.changeText(a.key), /pinned, so the verdict checks the full window/);
   a.labels = a.labels.filter((s) => s !== 'last-path-pinned');
   const plan = await svc.propose(context);
   assert.equal(plan.moves[0].kind, 'exact');
@@ -292,13 +306,13 @@ site('manual rows keep their own checkbox and accept a wave or an exact time fro
 site('business hours are admin-only, reject stale forms, and split the site-local bill everywhere', async () => {
   const hours = { days: [1], from: '21:30', to: '22:30' }; // Tuesday 02:30–03:30 UTC.
   await store.commitMap(pool('ab'), { tz: 'America/Bogota', bufferMin: 0 });
-  const a = book('a', ['downtime-20m'], 0, 360);
+  const a = book('a', ['downtime-40m'], 0, 360);
   book('b', ['pinned']);
   await enable();
   assert.equal(handlers.uiHandler.businessHoursSave, undefined);
   const original = await bridge('businessHoursGet');
   assert.deepEqual(original.hours, { days: [1,2,3,4,5], from: '08:00', to: '18:00' });
-  assert.equal((await svc.board()).totals.costAtRisk, 120);
+  assert.equal((await svc.board()).totals.costAtRisk, 80);
   const obsolete = await svc.propose(context);
   for (const wrong of [{ days: [] }, { days: [7] }, { days: [0,0] }, { from: '24:00' }, { to: hours.from }]) {
     assert.equal((await admin('businessHoursSave', { revision: original.revision, hours: { ...hours, ...wrong } })).ok, false);
@@ -315,12 +329,12 @@ site('business hours are admin-only, reject stale forms, and split the site-loca
   const plan = await svc.propose(context);
   const v = await svc.issueView(subject(a));
   for (const result of [board.totals, plan.before, v.collisions[0], board.windows.find((w) => w.collisions.length).totals]) {
-    assert.equal(result.costAtRisk, 360); // 30/60 × 120 + 30/60 × 600
+    assert.equal(result.costAtRisk, 320); // highest available 40 minutes = 10/60 × 120 + 30/60 × 600
     assert.match(result.costBasis, /business hours \$600\/h, off-hours \$120\/h/);
   }
   for (const text of [await svc.collisionsText(), await svc.changeText(a.key), await svc.proposeText(context), await pack(),
     await handlers.actWhatIfMove({ issueKey: a.key, newStart: time(start) })]) {
-    assert.match(text, /\$360/);
+    assert.match(text, /up to \$320/);
     assert.match(text, /business hours \$600\/h, off-hours \$120\/h/);
   }
   assert.match((await mount('board', 'Plan', { plan }))().text, /Before · business hours/);

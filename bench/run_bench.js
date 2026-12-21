@@ -721,7 +721,7 @@ function measureDemo(changes) {
         assert.equal(s.businessMs, 0);
         const hourly = s.offHoursCostPerHour;
         const amount = (field === 'exposures' || field === 'runUps') ? 0 : hourly * s.minutes / 60;
-        rows.push({ state, keys: event.changes, service: s.name, minutes: s.minutes, hourly, amount });
+        rows.push({ state, keys: event.changes, service: s.name, minutes: s.minutes, ...(s.unfixed && { unfixed: true }), hourly, amount });
       }
     }
   }
@@ -743,7 +743,7 @@ function sanity() {
   const original = changes.map((c) => {
     if (c.key !== 'D03' && c.key !== 'D04') return c;
     const start = SATURDAY + (c.key === 'D03' ? 120 : 140) * MINUTE;
-    const { downtimeMin, preferExact, ...rest } = c;
+    const { downtimeMin, ...rest } = c;
     return { ...rest, start, end: start + 40 * MINUTE };
   });
   const registered = measureDemo(original);
@@ -871,15 +871,16 @@ function report(data) {
   lines.push('', '## E. Demo service impact', '',
     'E was registered for the demo as it was then: two 40-minute SSO reboots booked at 02:00 and 02:20.',
     `Its criterion is checked on that demo: ${e.originalBookings.warnings} warnings, ${e.originalBookings.outages} joint outages and ${number(e.originalBookings.jointCost)} at risk.`,
-    'In the shipped demo, both reboots book 00:00–05:30 on Saturday and declare 40 minutes of downtime each. The 30-minute rollback ends at 06:00, when the maintenance window closes.',
+    'In the shipped demo, both reboots book 00:00–05:30 on Saturday. Including rollback, overlap is possible through 06:00. Each declares 40 minutes of downtime plus 30 minutes of rollback. The joint outage can last up to 70 minutes while the times are unfixed.',
     'The shipped demo is described below. It is not a registered result.', '',
     `Saturday starts at ${new Date(meta.saturdayMs).toISOString()}. For the shipped demo the engine reports ${e.warnings} calendar warnings and ${e.outages} joint outages.`,
-    `Rounded joint outage cost totals ${number(e.jointCost)} illustrative currency units.`,
+    `Rounded joint outage cost is up to ${number(e.jointCost)} illustrative currency units.`,
     'All demo outages fall outside business hours in America/Bogota. The amount is the illustrative off-hours rate times downtime minutes divided by sixty. Exposure minutes carry no downtime cost. Only affected services appear.', '',
     '| State | Changes | Service | Minutes | Off-hours rate / h | Amount |',
     '|:--|:--|:--|--:|--:|--:|');
   for (const r of e.rows) {
-    lines.push(`| ${r.state} | ${r.keys.join(' + ')} | ${r.service} | ${r.minutes} | ${number(r.hourly)} | ${number(r.amount, 2)} |`);
+    const limit = r.unfixed ? 'up to ' : '';
+    lines.push(`| ${r.state} | ${r.keys.join(' + ')} | ${r.service} | ${limit}${r.minutes} | ${number(r.hourly)} | ${limit}${number(r.amount, 2)} |`);
   }
   lines.push('', 'See [the protocol](PREREGISTRATION.md), [methods and limitations](README.md) and [all observations](results.json).', '');
   if (a.invalid.length) {

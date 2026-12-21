@@ -56,9 +56,10 @@ async function listPrefix(prefix, deadline = Infinity) {
 
 // Batch writes report per-key failures instead of failing as a whole: retry the failed keys once, then throw with the
 // count so the caller never reports a partial write as complete.
-async function batchSetChecked(entries) {
+async function batchSetChecked(entries, checkTime) {
   // 15 even at the 240 KiB per-value ceiling leaves space in a 4 MB request.
   for (let i = 0; i < entries.length; i += 15) {
+    checkTime?.();
     const slice = entries.slice(i, i + 15);
     for (const entry of slice) bounded(entry.value);
     // eslint-disable-next-line no-await-in-loop
@@ -66,6 +67,7 @@ async function batchSetChecked(entries) {
     let failed = (res && res.failedKeys) || [];
     if (failed.length) {
       const again = new Set(failed.map((f) => f.key));
+      checkTime?.();
       // eslint-disable-next-line no-await-in-loop
       res = await kvs.batchSet(slice.filter((e) => again.has(e.key)));
       failed = (res && res.failedKeys) || [];
@@ -73,14 +75,16 @@ async function batchSetChecked(entries) {
     }
   }
 }
-async function batchDeleteChecked(keys) {
+async function batchDeleteChecked(keys, checkTime) {
   for (let i = 0; i < keys.length; i += 20) {
+    checkTime?.();
     const slice = keys.slice(i, i + 20).map((key) => ({ key }));
     // eslint-disable-next-line no-await-in-loop
     let res = await kvs.batchDelete(slice);
     let failed = (res && res.failedKeys) || [];
     if (failed.length) {
       const again = new Set(failed.map((f) => f.key));
+      checkTime?.();
       // eslint-disable-next-line no-await-in-loop
       res = await kvs.batchDelete(slice.filter((e) => again.has(e.key)));
       failed = (res && res.failedKeys) || [];
@@ -244,6 +248,7 @@ export async function deleteChanges(ids, { fromSync = false } = {}) {
 // cannot change the schedule. After the flip, readers use stage: until all
 // canonical keys exist. A later writer can finish an interrupted copy.
 export async function publish(rows, drop, settings, options = {}) {
+  const checkTime = options.mapImport?.checkTime;
   const reset = options.topology ? options : null;
   const ids = rows.map((row) => row.id);
   const index = nextIndex(await schedule(), ids, drop, options.fromSync);
@@ -271,8 +276,11 @@ export async function publish(rows, drop, settings, options = {}) {
     if (importedTeam) tx = tx.set('team:map', bounded(topology)).set('team:settings', bounded(importedTeam));
   }
   try {
-    if (stage) await batchSetChecked(rows.map((value) => ({ key: 'stage:' + value.id, value })));
+    if (stage) await batchSetChecked(rows.map((value) => ({ key: 'stage:' + value.id, value })), checkTime);
     await queueCleanup(drop);
+    // Stop before the atomic switch if staging consumed the read budget.
+    // Once committed, the next writer can resume promotion instead.
+    checkTime?.();
     await tx.execute();
   } catch (error) {
     // A lost receipt is not evidence that the switch failed. Do not
@@ -285,16 +293,16 @@ export async function publish(rows, drop, settings, options = {}) {
     }
   }
   if (stage) {
-    try { await finishPublication(index, rows); } catch (e) { console.warn('Row cleanup deferred', e.message); }
+    try { await finishPublication(index, rows, checkTime); } catch (e) { console.warn('Row cleanup deferred', e.message); }
   }
 }
 
-async function finishPublication(index, rows) {
+async function finishPublication(index, rows, checkTime) {
   if (index.staged?.length) {
     const { staged, ...clean } = index;
     const values = rows || await Promise.all(staged.map((id) => getChange(id, index)));
-    await batchSetChecked(values.map((value) => ({ key: CHANGE_PREFIX + value.id, value })));
-    await batchDeleteChecked(staged.map((id) => 'stage:' + id));
+    await batchSetChecked(values.map((value) => ({ key: CHANGE_PREFIX + value.id, value })), checkTime);
+    await batchDeleteChecked(staged.map((id) => 'stage:' + id), checkTime);
     await kvs.set(SCHEDULE, clean);
     index = clean;
   }

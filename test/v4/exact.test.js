@@ -37,12 +37,19 @@ function replay(input, plan) {
   return changes;
 }
 
-test('a 20-minute reboot still risks the entire booking until given an exact time, including rollback', () => {
+test('a 20-minute reboot can overlap anywhere in its booking, for at most 20 minutes plus rollback', () => {
   const other = job('B', 120, 300, { pinned: true });
   const input = { ...scenario([booking(), other]), bufferMin: 30 };
-  assert.deepEqual(analyze(input), analyze({ ...input, changes: [job('A', 120, 480), other] }));
+  const declared = analyze(input);
+  const fixed = analyze({ ...input, changes: [job('A', 120, 480), other] });
+  assert.deepEqual(declared.perChange, fixed.perChange);
+  assert.deepEqual(declared.collisions[0].services[0].intervals, [[120 * M, 330 * M]]);
+  assert.equal(declared.collisions[0].services[0].minutes, 50);
+  assert.equal(fixed.collisions[0].services[0].minutes, 210);
   const plan = proposeReslot({ ...input, displayKey: (key) => 'ITC-' + key });
-  assert.equal(plan.before.costAtRisk, 210); // 180 minutes of overlap plus 30 at $60/h.
+  assert.equal(plan.before.costAtRisk, 50); // 20 min declared + 30 rollback at $60/h.
+  assert.equal(plan.before.unfixedMinutes, 50);
+  assert.equal(plan.after.unfixed, undefined);
   assert.equal(plan.after.collisions, 0);
   assert.equal(plan.moves.length, 1);
   const [move] = plan.moves;
@@ -100,6 +107,7 @@ test('two booked jobs can be ordered inside the same night, each with its own ro
   const changes = [booking({ bufferMin: 7 }), job('B', 120, 480, { downtimeMin: 17, bufferMin: 11 })];
   const input = scenario(changes, [window(120, 175)]);
   const plan = proposeReslot(input);
+  assert.equal(plan.before.costAtRisk, Math.min(20 + 7, 17 + 11));
   assert.deepEqual(plan.moves.map((m) => [m.key, m.kind, m.to]), [
     ['A', 'exact', times(120, 140)], ['B', 'exact', times(147, 164)],
   ]);
@@ -145,19 +153,31 @@ test('one exact time and a move take precedence over two full relocations', () =
   replay(input, plan);
 });
 
-test('the greedy search can keep both bookings in place by request, with relocation as a fallback', () => {
+test('the short search prefers a safe exact-time pair by default but can keep a one-move relocation', () => {
+  const input = scenario([booking(), job('B', 120, 480, { downtimeMin: 20 })], [window(120, 480), window(600, 960)]);
+  const plan = proposeReslot(input);
+  assert.deepEqual(plan.moves.map((m) => [m.kind, m.to]), [['exact', times(120, 140)], ['exact', times(140, 160)]]);
+  replay(input, plan);
+  for (const options of [{ preferExact: false }, { maxMoves: 1 }, { maxTrials: 5 }]) {
+    const alternative = proposeReslot({ ...input, ...options });
+    assert.deepEqual(alternative.moves.map((m) => [m.kind, m.to]), [['outage', times(600, 960)]]);
+    replay(input, alternative);
+  }
+});
+
+test('the greedy search also prefers exact times for ordinary declared changes, with relocation as a fallback', () => {
   // An unrelated pinned outage rules out a complete short plan.
-  const changes = [booking({ preferExact: true }), job('B', 120, 480, { downtimeMin: 20, preferExact: true }),
+  const changes = [booking(), job('B', 120, 480, { downtimeMin: 20 }),
     job('C', 120, 180, { pinned: true }), job('D', 120, 180, { pinned: true })];
   const input = scenario(changes, [window(120, 480), window(600, 960)], ['AB', 'CD']);
   const plan = proposeReslot(input);
   assert.deepEqual(plan.moves.map((m) => [m.kind, m.to]), [['exact', times(120, 140)], ['exact', times(140, 160)]]);
   assert.deepEqual(plan.unsolved, ['collision:C+D']);
   replay(input, plan);
-  // A duration label alone does not request an extra write. Keep the
-  // relocation if either booking opts out or the pair cannot fit.
+  // The site can decline the extra write. A freeze still prevents
+  // narrowing even when the site would prefer exact slots.
   for (const options of [{ maxMoves: 1 }, { windows: [...input.windows, window(150, 480, 'freeze')] },
-    { changes: [booking(), ...changes.slice(1)] }, { changes: changes.map((c) => ({ ...c, preferExact: false })) }]) {
+    { preferExact: false }]) {
     const fallback = proposeReslot({ ...input, ...options });
     assert.deepEqual(fallback.moves.map((m) => [m.kind, m.to]), [['outage', times(600, 960)]]);
     replay({ ...input, ...options }, fallback);
@@ -165,7 +185,7 @@ test('the greedy search can keep both bookings in place by request, with relocat
 });
 
 test('an exact-time preference leaves enough moves for independent outages', () => {
-  const changes = [booking({ preferExact: true }), job('B', 120, 480, { downtimeMin: 20, preferExact: true }),
+  const changes = [booking(), job('B', 120, 480, { downtimeMin: 20 }),
     ...[...'CDEF'].map((key) => job(key, 120, 180))];
   const input = scenario(changes, [window(120, 480), window(600, 960)], ['AB', 'CD', 'EF']);
   const plan = proposeReslot({ ...input, maxMoves: 3 });
@@ -180,6 +200,7 @@ test('an exact time can free a slot, without claiming to solve the outage by its
   const plan = proposeReslot(input);
   assert.deepEqual(plan.moves.map((m) => [m.key, m.kind]), [['C', 'exact'], ['A', 'outage']]);
   assert.equal(plan.moves[0].effect, 'free');
+  assert.equal(plan.moves[0].freesFor, 'A');
   assert.equal(plan.moves[0].resolves, undefined);
   assert.equal(plan.after.collisions, 0);
   replay(input, plan);

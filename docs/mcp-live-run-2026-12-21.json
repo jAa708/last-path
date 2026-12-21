@@ -1,7 +1,212 @@
 {
-  "note": "Answers of the four Last Path MCP tools, called live through mcp.atlassian.com by scripts/mcp-live-test.mjs on 21-Dec-2026 against the development environment (tool names end in _development; demo project keys ITO-*). Saved as returned; no tokens or account data are included.",
-  "when": "2026-12-21T02:14:47.368Z",
+  "when": "2026-12-21T20:01:55.002Z",
   "server": "https://mcp.atlassian.com/forge/beab026c-3b77-4029-bd1b-0fed859c32bd",
+  "calls": [
+    {
+      "tool": "list-collisions",
+      "args": {
+        "scope": "Saturday"
+      },
+      "name": "list-collisions",
+      "transport": "passed",
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 11,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "Times are America/Bogota. Verdicts use each change's rollback buffer (site default 30 minutes). In Saturday night window, 22 changes are tracked. A plain change calendar shows 38 overlap warnings between changes on the same service. Last Path finds 3 predicted outages (up to $101,700 at risk, outside business hours, rates by service, from illustrative service rates), 1 case with no redundancy left and 0 planned outages.\nLongest possible joint outage per service with an unfixed booking · up to 70 min · times inside the booking are not fixed yet.\nQuote each complete change list exactly. Keep alternative causes separate.\n\nSaturday night window · Sat, Dec 26, 00:00 – 06:00 UTC-05:00\n- Outage · ITC-5 + ITC-6 + ITC-7 together take down Online store (80 min) Sat, Dec 26, 04:10 – 05:30 UTC-05:00 (incl. 30-min rollback). About $60,000 at risk (outside business hours, $45,000/h). Every working path is cut (web-1 and web-2 and web-3 down).\n  No redundancy left around this outage · ITC-5 + ITC-6 · Online store with no spare for 10 min.\n- Outage · ITC-3 + ITC-4 together take down Customer login (SSO) (up to 70 min · times inside the booking are not fixed yet), HR portal (up to 70 min · times inside the booking are not fixed yet) Possible overlap · Sat, Dec 26, 00:00 – 06:00 UTC-05:00 (incl. 30-min rollback). up to $35,700 at risk (outside business hours, rates by service). Every working path is cut (sso-1 and sso-2 down).\nITC-3 and ITC-4 each need only 40 minutes of their booked windows, so setting exact times could clear this risk within those windows.\n- Outage · ITC-1 + ITC-2 together take down Payroll (90 min) Sat, Dec 26, 01:30 – 03:00 UTC-05:00 (incl. 30-min rollback). About $6,000 at risk (outside business hours, $4,000/h). Every working path is cut (pay-db-2 and san-a down).\n- No redundancy left · ITC-8 + ITC-9 leave Payroll, Email with no spare. Everything depends on ad-dc-3 Sat, Dec 26, 03:30 – 04:30 UTC-05:00 (incl. 30-min rollback).\n\nFacts to verify before the CAB (whole schedule)\n- If the group \"Store database (primary / replica)\" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $243,000 more downtime cost (outside business hours, rates by service).\n- If the group \"Load balancers\" must have 2 of 2 up (not 1): 1 more outage on Customer login (SSO), Online store, Payments API and HR portal; joint causes during planned downtime change on Customer login (SSO) and HR portal; 1 change gets a different verdict, with about $167,400 more downtime cost (outside business hours, rates by service).\n- If the group \"Internet uplinks\" must have 2 of 2 up (not 1): a single change on its own takes down Online store, Payments API and Email; the times with no spare left on Email shift; joint causes during planned downtime change on Online store; 1 change gets a different verdict, with about $150,000 more downtime cost (outside business hours, rates by service).\n- If the group \"Core switches\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting and HR portal; joint causes during planned downtime change on Customer login (SSO), Online store and HR portal; 1 change gets a different verdict, with about $149,000 more downtime cost (outside business hours, rates by service).\n- If the group \"DNS servers\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and HR portal; joint causes during planned downtime change on Payroll, Customer login (SSO) and HR portal; 1 change gets a different verdict, with about $148,900 more downtime cost (outside business hours, rates by service).\nSafe · 13 changes.\nOn its last path (information only, each change on its own):\n- ITC-12 · On its last path: on its own, while this runs (Sat, Dec 26, 00:00 – 01:30 UTC-05:00, rollback included), Payroll, Online store, Payments API and Email depend on fw-1. Its failure takes them down.\n- ITC-3 · On its last path: on its own, while this runs (Sat, Dec 26, 00:00 – 06:00 UTC-05:00, rollback included), Customer login (SSO) and HR portal depend on sso-2. Its failure takes them down.\n- ITC-4 · On its last path: on its own, while this runs (Sat, Dec 26, 00:00 – 06:00 UTC-05:00, rollback included), Customer login (SSO) and HR portal depend on sso-1. Its failure takes them down.\n- ITC-11 · On its last path: on its own, while this runs (Sat, Dec 26, 00:30 – 02:00 UTC-05:00, rollback included), Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and 1 more depend on dns-2. Its failure takes them down.\n- ITC-17 · On its last path: on its own, while this runs (Sat, Dec 26, 00:30 – 02:00 UTC-05:00, rollback included), Payroll depends on pay-app-2 and pay-app-3. Either failing takes it down.\n- ITC-1 · On its last path: on its own, while this runs (Sat, Dec 26, 01:00 – 03:30 UTC-05:00, rollback included), Payroll depends on pay-db-1 and san-a. Either failing takes it down.\n- ITC-10 · On its last path: on its own, while this runs (Sat, Dec 26, 01:00 – 02:30 UTC-05:00, rollback included), Customer login (SSO), Online store, Payments API and HR portal depend on lb-2. Its failure takes them down.\n- ITC-14 · On its last path: on its own, while this runs (Sat, Dec 26, 01:00 – 03:00 UTC-05:00, rollback included), Email depends on mx-2. Its failure takes it down.\n- ITC-2 · On its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Payroll depends on pay-db-2 and san-b. Either failing takes it down.\n- ITC-2 · On its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Online store and Payments API depend on san-b and store-db-2. Either failing takes them down.\n- ITC-2 · On its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Warehouse scanning depends on san-b and wms-db-2. Either failing takes it down.\n- ITC-13 · On its last path: on its own, while this runs (Sat, Dec 26, 02:00 – 02:50 UTC-05:00, rollback included), Online store depends on cache-2. Its failure takes it down.\n- ITC-15 · On its last path: on its own, while this runs (Sat, Dec 26, 02:00 – 04:30 UTC-05:00, rollback included), Email depends on mail-1. Its failure takes it down.\n- ITC-18 · On its last path: on its own, while this runs (Sat, Dec 26, 02:30 – 03:45 UTC-05:00, rollback included), HR portal depends on hr-app-2. Its failure takes it down.\n- ITC-16 · On its last path: on its own, while this runs (Sat, Dec 26, 03:00 – 04:15 UTC-05:00, rollback included), Warehouse scanning depends on wms-app-2. Its failure takes it down.\n- ITC-20 · On its last path: on its own, while this runs (Sat, Dec 26, 03:00 – 05:30 UTC-05:00, rollback included), Online store, Payments API and Email depend on isp-a. Its failure takes them down.\n- ITC-21 · On its last path: on its own, while this runs (Sat, Dec 26, 04:15 – 05:15 UTC-05:00, rollback included), Payments API depends on pay-api-1. Its failure takes it down.\n- ITC-19 · On its last path: on its own, while this runs (Sat, Dec 26, 04:30 – 06:00 UTC-05:00, rollback included), Warehouse scanning depends on wifi-ctrl-1. Its failure takes it down.\n- ITC-22 · On its last path: on its own, while this runs (Sat, Dec 26, 05:00 – 06:15 UTC-05:00, rollback included), Payroll, Customer login (SSO), Online store, Payments API, Email and 3 more depend on core-sw-1. Its failure takes them down.\nResponse shortened. Review the full findings on the Last Path board before making a decision.\n\n```json\n{\"tool\":\"list-collisions\",\"ok\":true,\"verdict\":\"outage\",\"warnings\":[\"Response shortened. Review the full findings on the Last Path board before making a decision.\"],\"truncated\":true,\"zone\":\"America/Bogota\",\"bufferMinutes\":30,\"scope\":\"Saturday night window\",\"totals\":{\"collisions\":3,\"exposures\":1,\"costAtRisk\":101700,\"costBasis\":\"outside business hours, rates by service\",\"changes\":22,\"naive\":38,\"safe\":13,\"unchecked\":0,\"notFullyChecked\":0,\"coveredCollisions\":0,\"plannedOutages\":0},\"findings\":[{\"verdict\":\"outage\",\"start\":\"2026-12-26T09:10:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"changes\":[\"ITC-5\",\"ITC-6\",\"ITC-7\"],\"services\":[{\"name\":\"Online store\",\"minutes\":80,\"alternatives\":[[\"ITC-5\",\"ITC-6\",\"ITC-7\"]],\"complete\":true,\"cuts\":[[\"web-1\",\"web-2\",\"web-3\"]]}],\"costAtRisk\":60000,\"costBasis\":\"outside business hours, $45,000/h\",\"allMembersChecked\":true,\"runUps\":[[{\"name\":\"Online store\",\"minutes\":10,\"alternatives\":[[\"ITC-5\",\"ITC-6\"]],\"alternativesComplete\":true}]]},{\"verdict\":\"outage\",\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T11:00:00.000Z\",\"changes\":[\"ITC-3\",\"ITC-4\"],\"services\":[{\"name\":\"Customer login (SSO)\",\"minutes\":70,\"alternatives\":[[\"ITC-3\",\"ITC-4\"]],\"complete\":true,\"cuts\":[[\"sso-1\",\"sso-2\"]]},{\"name\":\"HR portal\",\"minutes\":70,\"alternatives\":[[\"ITC-3\",\"ITC-4\"]],\"complete\":true,\"cuts\":[[\"sso-1\",\"sso-2\"]]}],\"costAtRisk\":35700,\"costBasis\":\"outside business hours, rates by service\",\"allMembersChecked\":true,\"work\":[{\"key\":\"ITC-3\",\"rolling\":false,\"downtimeMinutes\":40},{\"key\":\"ITC-4\",\"rolling\":false,\"downtimeMinutes\":40}]},{\"verdict\":\"outage\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"changes\":[\"ITC-1\",\"ITC-2\"],\"services\":[{\"name\":\"Payroll\",\"minutes\":90,\"alternatives\":[[\"ITC-1\",\"ITC-2\"]],\"complete\":true,\"cuts\":[[\"pay-db-2\",\"san-a\"]]}],\"costAtRisk\":6000,\"costBasis\":\"outside business hours, $4,000/h\",\"allMembersChecked\":true},{\"verdict\":\"no-redundancy\",\"start\":\"2026-12-26T08:30:00.000Z\",\"end\":\"2026-12-26T09:30:00.000Z\",\"changes\":[\"ITC-8\",\"ITC-9\"],\"services\":[{\"name\":\"Payroll\",\"minutes\":60,\"alternatives\":[[\"ITC-8\",\"ITC-9\"]],\"complete\":true,\"singlePoints\":[\"ad-dc-3\"]},{\"name\":\"Email\",\"minutes\":60,\"alternatives\":[[\"ITC-8\",\"ITC-9\"]],\"complete\":true,\"singlePoints\":[\"ad-dc-3\"]}]}],\"changes\":[{\"key\":\"ITC-12\",\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T06:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"fw-2\"]},{\"key\":\"ITC-3\",\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":330,\"rolling\":false,\"downtimeMinutes\":40,\"pinned\":false,\"items\":[\"sso-1\"]},{\"key\":\"ITC-4\",\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":330,\"rolling\":false,\"downtimeMinutes\":40,\"pinned\":false,\"items\":[\"sso-2\"]},{\"key\":\"ITC-11\",\"start\":\"2026-12-26T05:30:00.000Z\",\"end\":\"2026-12-26T06:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"dns-1\"]},{\"key\":\"ITC-17\",\"start\":\"2026-12-26T05:30:00.000Z\",\"end\":\"2026-12-26T06:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"pay-app-1\"]},{\"key\":\"ITC-1\",\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":120,\"rolling\":false,\"pinned\":false,\"items\":[\"pay-db-2\"]},{\"key\":\"ITC-10\",\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T07:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"lb-1\"]},{\"key\":\"ITC-14\",\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T07:30:00.000Z\",\"minutes\":90,\"rolling\":false,\"pinned\":false,\"items\":[\"mx-1\"]},{\"key\":\"ITC-2\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T07:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"san-a\"]},{\"key\":\"ITC-13\",\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T07:20:00.000Z\",\"minutes\":20,\"rolling\":false,\"pinned\":false,\"items\":[\"cache-1\"]},{\"key\":\"ITC-15\",\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T09:00:00.000Z\",\"minutes\":120,\"rolling\":false,\"pinned\":false,\"items\":[\"mail-2\"]},{\"key\":\"ITC-18\",\"start\":\"2026-12-26T07:30:00.000Z\",\"end\":\"2026-12-26T08:15:00.000Z\",\"minutes\":45,\"rolling\":false,\"pinned\":false,\"items\":[\"hr-app-1\"]},{\"key\":\"ITC-16\",\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T08:45:00.000Z\",\"minutes\":45,\"rolling\":false,\"pinned\":false,\"items\":[\"wms-app-1\"]},{\"key\":\"ITC-20\",\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":120,\"rolling\":false,\"pinned\":false,\"items\":[\"isp-b\"]},{\"key\":\"ITC-8\",\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T09:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"ad-dc-1\"]},{\"key\":\"ITC-9\",\"start\":\"2026-12-26T08:30:00.000Z\",\"end\":\"2026-12-26T09:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"ad-dc-2\"]},{\"key\":\"ITC-5\",\"start\":\"2026-12-26T09:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"web-1\"]},{\"key\":\"ITC-6\",\"start\":\"2026-12-26T09:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"web-2\"]},{\"key\":\"ITC-7\",\"start\":\"2026-12-26T09:10:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":50,\"rolling\":false,\"pinned\":false,\"items\":[\"web-3\"]},{\"key\":\"ITC-21\",\"start\":\"2026-12-26T09:15:00.000Z\",\"end\":\"2026-12-26T09:45:00.000Z\",\"minutes\":30,\"rolling\":false,\"pinned\":false,\"items\":[\"pay-api-2\"]},{\"key\":\"ITC-19\",\"start\":\"2026-12-26T09:30:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"wifi-ctrl-2\"]},{\"key\":\"ITC-22\",\"start\":\"2026-12-26T10:00:00.000Z\",\"end\":\"2026-12-26T10:45:00.000Z\",\"minutes\":45,\"rolling\":false,\"pinned\":false,\"items\":[\"core-sw-2\"]}],\"facts\":[\"If the group \\\"Store database (primary / replica)\\\" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $243,000 more downtime cost (outside business hours, rates by service).\",\"If the group \\\"Load balancers\\\" must have 2 of 2 up (not 1): 1 more outage on Customer login (SSO), Online store, Payments API and HR portal; joint causes during planned downtime change on Customer login (SSO) and HR portal; 1 change gets a different verdict, with about $167,400 more downtime cost (outside business hours, rates by service).\",\"If the group \\\"Internet uplinks\\\" must have 2 of 2 up (not 1): a single change on its own takes down Online store, Payments API and Email; the times with no spare left on Email shift; joint causes during planned downtime change on Online store; 1 change gets a different verdict, with about $150,000 more downtime cost (outside business hours, rates by service).\",\"If the group \\\"Core switches\\\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting and HR portal; joint causes during planned downtime change on Customer login (SSO), Online store and HR portal; 1 change gets a different verdict, with about $149,000 more downtime cost (outside business hours, rates by service).\",\"If the group \\\"DNS servers\\\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and HR portal; joint causes during planned downtime change on Payroll, Customer login (SSO) and HR portal; 1 change gets a different verdict, with about $148,900 more downtime cost (outside business hours, rates by service).\"],\"lastPaths\":[{\"key\":\"ITC-12\",\"services\":[\"Payroll\",\"Online store\",\"Payments API\",\"Email\"],\"items\":[\"fw-1\"],\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T06:30:00.000Z\"},{\"key\":\"ITC-3\",\"services\":[\"Customer login (SSO)\",\"HR portal\"],\"items\":[\"sso-2\"],\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T11:00:00.000Z\"},{\"key\":\"ITC-4\",\"services\":[\"Customer login (SSO)\",\"HR portal\"],\"items\":[\"sso-1\"],\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T11:00:00.000Z\"},{\"key\":\"ITC-11\",\"services\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Email\",\"Warehouse scanning\"],\"items\":[\"dns-2\"],\"start\":\"2026-12-26T05:30:00.000Z\",\"end\":\"2026-12-26T07:00:00.000Z\",\"moreServices\":1},{\"key\":\"ITC-17\",\"services\":[\"Payroll\"],\"items\":[\"pay-app-2\",\"pay-app-3\"],\"start\":\"2026-12-26T05:30:00.000Z\",\"end\":\"2026-12-26T07:00:00.000Z\"},{\"key\":\"ITC-1\",\"services\":[\"Payroll\"],\"items\":[\"pay-db-1\",\"san-a\"],\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:30:00.000Z\"},{\"key\":\"ITC-10\",\"services\":[\"Customer login (SSO)\",\"Online store\",\"Payments API\",\"HR portal\"],\"items\":[\"lb-2\"],\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T07:30:00.000Z\"},{\"key\":\"ITC-14\",\"services\":[\"Email\"],\"items\":[\"mx-2\"],\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"key\":\"ITC-2\",\"services\":[\"Payroll\"],\"items\":[\"pay-db-2\",\"san-b\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"key\":\"ITC-2\",\"services\":[\"Online store\",\"Payments API\"],\"items\":[\"san-b\",\"store-db-2\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"key\":\"ITC-2\",\"services\":[\"Warehouse scanning\"],\"items\":[\"san-b\",\"wms-db-2\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"key\":\"ITC-13\",\"services\":[\"Online store\"],\"items\":[\"cache-2\"],\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T07:50:00.000Z\"},{\"key\":\"ITC-15\",\"services\":[\"Email\"],\"items\":[\"mail-1\"],\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T09:30:00.000Z\"},{\"key\":\"ITC-18\",\"services\":[\"HR portal\"],\"items\":[\"hr-app-2\"],\"start\":\"2026-12-26T07:30:00.000Z\",\"end\":\"2026-12-26T08:45:00.000Z\"},{\"key\":\"ITC-16\",\"services\":[\"Warehouse scanning\"],\"items\":[\"wms-app-2\"],\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T09:15:00.000Z\"},{\"key\":\"ITC-20\",\"services\":[\"Online store\",\"Payments API\",\"Email\"],\"items\":[\"isp-a\"],\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\"},{\"key\":\"ITC-21\",\"services\":[\"Payments API\"],\"items\":[\"pay-api-1\"],\"start\":\"2026-12-26T09:15:00.000Z\",\"end\":\"2026-12-26T10:15:00.000Z\"},{\"key\":\"ITC-19\",\"services\":[\"Warehouse scanning\"],\"items\":[\"wifi-ctrl-1\"],\"start\":\"2026-12-26T09:30:00.000Z\",\"end\":\"2026-12-26T11:00:00.000Z\"},{\"key\":\"ITC-22\",\"services\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Payments API\",\"Email\"],\"items\":[\"core-sw-1\"],\"start\":\"2026-12-26T10:00:00.000Z\",\"end\":\"2026-12-26T11:15:00.000Z\",\"moreServices\":3}]}\n```"
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "Times are America/Bogota. Verdicts use each change's rollback buffer (site default 30 minutes). In Saturday night window, 22 changes are tracked. A plain change calendar shows 38 overlap warnings between changes on the same service. Last Path finds 3 predicted outages (up to $101,700 at risk, outside business hours, rates by service, from illustrative service rates), 1 case with no redundancy left and 0 planned outages.\nLongest possible joint outage per service with an unfixed booking · up to 70 min · times inside the booking are not fixed yet.\nQuote each complete change list exactly. Keep alternative causes separate.\n\nSaturday night window · Sat, Dec 26, 00:00 – 06:00 UTC-05:00\n- Outage · ITC-5 + ITC-6 + ITC-7 together take down Online store (80 min) Sat, Dec 26, 04:10 – 05:30 UTC-05:00 (incl. 30-min rollback). About $60,000 at risk (outside business hours, $45,000/h). Every working path is cut (web-1 and web-2 and web-3 down).\n  No redundancy left around this outage · ITC-5 + ITC-6 · Online store with no spare for 10 min.\n- Outage · ITC-3 + ITC-4 together take down Customer login (SSO) (up to 70 min · times inside the booking are not fixed yet), HR portal (up to 70 min · times inside the booking are not fixed yet) Possible overlap · Sat, Dec 26, 00:00 – 06:00 UTC-05:00 (incl. 30-min rollback). up to $35,700 at risk (outside business hours, rates by service). Every working path is cut (sso-1 and sso-2 down).\nITC-3 and ITC-4 each need only 40 minutes of their booked windows, so setting exact times could clear this risk within those windows.\n- Outage · ITC-1 + ITC-2 together take down Payroll (90 min) Sat, Dec 26, 01:30 – 03:00 UTC-05:00 (incl. 30-min rollback). About $6,000 at risk (outside business hours, $4,000/h). Every working path is cut (pay-db-2 and san-a down).\n- No redundancy left · ITC-8 + ITC-9 leave Payroll, Email with no spare. Everything depends on ad-dc-3 Sat, Dec 26, 03:30 – 04:30 UTC-05:00 (incl. 30-min rollback).\n\nFacts to verify before the CAB (whole schedule)\n- If the group \"Store database (primary / replica)\" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $243,000 more downtime cost (outside business hours, rates by service).\n- If the group \"Load balancers\" must have 2 of 2 up (not 1): 1 more outage on Customer login (SSO), Online store, Payments API and HR portal; joint causes during planned downtime change on Customer login (SSO) and HR portal; 1 change gets a different verdict, with about $167,400 more downtime cost (outside business hours, rates by service).\n- If the group \"Internet uplinks\" must have 2 of 2 up (not 1): a single change on its own takes down Online store, Payments API and Email; the times with no spare left on Email shift; joint causes during planned downtime change on Online store; 1 change gets a different verdict, with about $150,000 more downtime cost (outside business hours, rates by service).\n- If the group \"Core switches\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting and HR portal; joint causes during planned downtime change on Customer login (SSO), Online store and HR portal; 1 change gets a different verdict, with about $149,000 more downtime cost (outside business hours, rates by service).\n- If the group \"DNS servers\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and HR portal; joint causes during planned downtime change on Payroll, Customer login (SSO) and HR portal; 1 change gets a different verdict, with about $148,900 more downtime cost (outside business hours, rates by service).\nSafe · 13 changes.\nOn its last path (information only, each change on its own):\n- ITC-12 · On its last path: on its own, while this runs (Sat, Dec 26, 00:00 – 01:30 UTC-05:00, rollback included), Payroll, Online store, Payments API and Email depend on fw-1. Its failure takes them down.\n- ITC-3 · On its last path: on its own, while this runs (Sat, Dec 26, 00:00 – 06:00 UTC-05:00, rollback included), Customer login (SSO) and HR portal depend on sso-2. Its failure takes them down.\n- ITC-4 · On its last path: on its own, while this runs (Sat, Dec 26, 00:00 – 06:00 UTC-05:00, rollback included), Customer login (SSO) and HR portal depend on sso-1. Its failure takes them down.\n- ITC-11 · On its last path: on its own, while this runs (Sat, Dec 26, 00:30 – 02:00 UTC-05:00, rollback included), Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and 1 more depend on dns-2. Its failure takes them down.\n- ITC-17 · On its last path: on its own, while this runs (Sat, Dec 26, 00:30 – 02:00 UTC-05:00, rollback included), Payroll depends on pay-app-2 and pay-app-3. Either failing takes it down.\n- ITC-1 · On its last path: on its own, while this runs (Sat, Dec 26, 01:00 – 03:30 UTC-05:00, rollback included), Payroll depends on pay-db-1 and san-a. Either failing takes it down.\n- ITC-10 · On its last path: on its own, while this runs (Sat, Dec 26, 01:00 – 02:30 UTC-05:00, rollback included), Customer login (SSO), Online store, Payments API and HR portal depend on lb-2. Its failure takes them down.\n- ITC-14 · On its last path: on its own, while this runs (Sat, Dec 26, 01:00 – 03:00 UTC-05:00, rollback included), Email depends on mx-2. Its failure takes it down.\n- ITC-2 · On its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Payroll depends on pay-db-2 and san-b. Either failing takes it down.\n- ITC-2 · On its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Online store and Payments API depend on san-b and store-db-2. Either failing takes them down.\n- ITC-2 · On its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Warehouse scanning depends on san-b and wms-db-2. Either failing takes it down.\n- ITC-13 · On its last path: on its own, while this runs (Sat, Dec 26, 02:00 – 02:50 UTC-05:00, rollback included), Online store depends on cache-2. Its failure takes it down.\n- ITC-15 · On its last path: on its own, while this runs (Sat, Dec 26, 02:00 – 04:30 UTC-05:00, rollback included), Email depends on mail-1. Its failure takes it down.\n- ITC-18 · On its last path: on its own, while this runs (Sat, Dec 26, 02:30 – 03:45 UTC-05:00, rollback included), HR portal depends on hr-app-2. Its failure takes it down.\n- ITC-16 · On its last path: on its own, while this runs (Sat, Dec 26, 03:00 – 04:15 UTC-05:00, rollback included), Warehouse scanning depends on wms-app-2. Its failure takes it down.\n- ITC-20 · On its last path: on its own, while this runs (Sat, Dec 26, 03:00 – 05:30 UTC-05:00, rollback included), Online store, Payments API and Email depend on isp-a. Its failure takes them down.\n- ITC-21 · On its last path: on its own, while this runs (Sat, Dec 26, 04:15 – 05:15 UTC-05:00, rollback included), Payments API depends on pay-api-1. Its failure takes it down.\n- ITC-19 · On its last path: on its own, while this runs (Sat, Dec 26, 04:30 – 06:00 UTC-05:00, rollback included), Warehouse scanning depends on wifi-ctrl-1. Its failure takes it down.\n- ITC-22 · On its last path: on its own, while this runs (Sat, Dec 26, 05:00 – 06:15 UTC-05:00, rollback included), Payroll, Customer login (SSO), Online store, Payments API, Email and 3 more depend on core-sw-1. Its failure takes them down.\nResponse shortened. Review the full findings on the Last Path board before making a decision.\n\n```json\n{\"tool\":\"list-collisions\",\"ok\":true,\"verdict\":\"outage\",\"warnings\":[\"Response shortened. Review the full findings on the Last Path board before making a decision.\"],\"truncated\":true,\"zone\":\"America/Bogota\",\"bufferMinutes\":30,\"scope\":\"Saturday night window\",\"totals\":{\"collisions\":3,\"exposures\":1,\"costAtRisk\":101700,\"costBasis\":\"outside business hours, rates by service\",\"changes\":22,\"naive\":38,\"safe\":13,\"unchecked\":0,\"notFullyChecked\":0,\"coveredCollisions\":0,\"plannedOutages\":0},\"findings\":[{\"verdict\":\"outage\",\"start\":\"2026-12-26T09:10:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"changes\":[\"ITC-5\",\"ITC-6\",\"ITC-7\"],\"services\":[{\"name\":\"Online store\",\"minutes\":80,\"alternatives\":[[\"ITC-5\",\"ITC-6\",\"ITC-7\"]],\"complete\":true,\"cuts\":[[\"web-1\",\"web-2\",\"web-3\"]]}],\"costAtRisk\":60000,\"costBasis\":\"outside business hours, $45,000/h\",\"allMembersChecked\":true,\"runUps\":[[{\"name\":\"Online store\",\"minutes\":10,\"alternatives\":[[\"ITC-5\",\"ITC-6\"]],\"alternativesComplete\":true}]]},{\"verdict\":\"outage\",\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T11:00:00.000Z\",\"changes\":[\"ITC-3\",\"ITC-4\"],\"services\":[{\"name\":\"Customer login (SSO)\",\"minutes\":70,\"alternatives\":[[\"ITC-3\",\"ITC-4\"]],\"complete\":true,\"cuts\":[[\"sso-1\",\"sso-2\"]]},{\"name\":\"HR portal\",\"minutes\":70,\"alternatives\":[[\"ITC-3\",\"ITC-4\"]],\"complete\":true,\"cuts\":[[\"sso-1\",\"sso-2\"]]}],\"costAtRisk\":35700,\"costBasis\":\"outside business hours, rates by service\",\"allMembersChecked\":true,\"work\":[{\"key\":\"ITC-3\",\"rolling\":false,\"downtimeMinutes\":40},{\"key\":\"ITC-4\",\"rolling\":false,\"downtimeMinutes\":40}]},{\"verdict\":\"outage\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"changes\":[\"ITC-1\",\"ITC-2\"],\"services\":[{\"name\":\"Payroll\",\"minutes\":90,\"alternatives\":[[\"ITC-1\",\"ITC-2\"]],\"complete\":true,\"cuts\":[[\"pay-db-2\",\"san-a\"]]}],\"costAtRisk\":6000,\"costBasis\":\"outside business hours, $4,000/h\",\"allMembersChecked\":true},{\"verdict\":\"no-redundancy\",\"start\":\"2026-12-26T08:30:00.000Z\",\"end\":\"2026-12-26T09:30:00.000Z\",\"changes\":[\"ITC-8\",\"ITC-9\"],\"services\":[{\"name\":\"Payroll\",\"minutes\":60,\"alternatives\":[[\"ITC-8\",\"ITC-9\"]],\"complete\":true,\"singlePoints\":[\"ad-dc-3\"]},{\"name\":\"Email\",\"minutes\":60,\"alternatives\":[[\"ITC-8\",\"ITC-9\"]],\"complete\":true,\"singlePoints\":[\"ad-dc-3\"]}]}],\"changes\":[{\"key\":\"ITC-12\",\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T06:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"fw-2\"]},{\"key\":\"ITC-3\",\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":330,\"rolling\":false,\"downtimeMinutes\":40,\"pinned\":false,\"items\":[\"sso-1\"]},{\"key\":\"ITC-4\",\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":330,\"rolling\":false,\"downtimeMinutes\":40,\"pinned\":false,\"items\":[\"sso-2\"]},{\"key\":\"ITC-11\",\"start\":\"2026-12-26T05:30:00.000Z\",\"end\":\"2026-12-26T06:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"dns-1\"]},{\"key\":\"ITC-17\",\"start\":\"2026-12-26T05:30:00.000Z\",\"end\":\"2026-12-26T06:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"pay-app-1\"]},{\"key\":\"ITC-1\",\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":120,\"rolling\":false,\"pinned\":false,\"items\":[\"pay-db-2\"]},{\"key\":\"ITC-10\",\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T07:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"lb-1\"]},{\"key\":\"ITC-14\",\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T07:30:00.000Z\",\"minutes\":90,\"rolling\":false,\"pinned\":false,\"items\":[\"mx-1\"]},{\"key\":\"ITC-2\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T07:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"san-a\"]},{\"key\":\"ITC-13\",\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T07:20:00.000Z\",\"minutes\":20,\"rolling\":false,\"pinned\":false,\"items\":[\"cache-1\"]},{\"key\":\"ITC-15\",\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T09:00:00.000Z\",\"minutes\":120,\"rolling\":false,\"pinned\":false,\"items\":[\"mail-2\"]},{\"key\":\"ITC-18\",\"start\":\"2026-12-26T07:30:00.000Z\",\"end\":\"2026-12-26T08:15:00.000Z\",\"minutes\":45,\"rolling\":false,\"pinned\":false,\"items\":[\"hr-app-1\"]},{\"key\":\"ITC-16\",\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T08:45:00.000Z\",\"minutes\":45,\"rolling\":false,\"pinned\":false,\"items\":[\"wms-app-1\"]},{\"key\":\"ITC-20\",\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":120,\"rolling\":false,\"pinned\":false,\"items\":[\"isp-b\"]},{\"key\":\"ITC-8\",\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T09:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"ad-dc-1\"]},{\"key\":\"ITC-9\",\"start\":\"2026-12-26T08:30:00.000Z\",\"end\":\"2026-12-26T09:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"ad-dc-2\"]},{\"key\":\"ITC-5\",\"start\":\"2026-12-26T09:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"web-1\"]},{\"key\":\"ITC-6\",\"start\":\"2026-12-26T09:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"web-2\"]},{\"key\":\"ITC-7\",\"start\":\"2026-12-26T09:10:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":50,\"rolling\":false,\"pinned\":false,\"items\":[\"web-3\"]},{\"key\":\"ITC-21\",\"start\":\"2026-12-26T09:15:00.000Z\",\"end\":\"2026-12-26T09:45:00.000Z\",\"minutes\":30,\"rolling\":false,\"pinned\":false,\"items\":[\"pay-api-2\"]},{\"key\":\"ITC-19\",\"start\":\"2026-12-26T09:30:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":60,\"rolling\":false,\"pinned\":false,\"items\":[\"wifi-ctrl-2\"]},{\"key\":\"ITC-22\",\"start\":\"2026-12-26T10:00:00.000Z\",\"end\":\"2026-12-26T10:45:00.000Z\",\"minutes\":45,\"rolling\":false,\"pinned\":false,\"items\":[\"core-sw-2\"]}],\"facts\":[\"If the group \\\"Store database (primary / replica)\\\" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $243,000 more downtime cost (outside business hours, rates by service).\",\"If the group \\\"Load balancers\\\" must have 2 of 2 up (not 1): 1 more outage on Customer login (SSO), Online store, Payments API and HR portal; joint causes during planned downtime change on Customer login (SSO) and HR portal; 1 change gets a different verdict, with about $167,400 more downtime cost (outside business hours, rates by service).\",\"If the group \\\"Internet uplinks\\\" must have 2 of 2 up (not 1): a single change on its own takes down Online store, Payments API and Email; the times with no spare left on Email shift; joint causes during planned downtime change on Online store; 1 change gets a different verdict, with about $150,000 more downtime cost (outside business hours, rates by service).\",\"If the group \\\"Core switches\\\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting and HR portal; joint causes during planned downtime change on Customer login (SSO), Online store and HR portal; 1 change gets a different verdict, with about $149,000 more downtime cost (outside business hours, rates by service).\",\"If the group \\\"DNS servers\\\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and HR portal; joint causes during planned downtime change on Payroll, Customer login (SSO) and HR portal; 1 change gets a different verdict, with about $148,900 more downtime cost (outside business hours, rates by service).\"],\"lastPaths\":[{\"key\":\"ITC-12\",\"services\":[\"Payroll\",\"Online store\",\"Payments API\",\"Email\"],\"items\":[\"fw-1\"],\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T06:30:00.000Z\"},{\"key\":\"ITC-3\",\"services\":[\"Customer login (SSO)\",\"HR portal\"],\"items\":[\"sso-2\"],\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T11:00:00.000Z\"},{\"key\":\"ITC-4\",\"services\":[\"Customer login (SSO)\",\"HR portal\"],\"items\":[\"sso-1\"],\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T11:00:00.000Z\"},{\"key\":\"ITC-11\",\"services\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Email\",\"Warehouse scanning\"],\"items\":[\"dns-2\"],\"start\":\"2026-12-26T05:30:00.000Z\",\"end\":\"2026-12-26T07:00:00.000Z\",\"moreServices\":1},{\"key\":\"ITC-17\",\"services\":[\"Payroll\"],\"items\":[\"pay-app-2\",\"pay-app-3\"],\"start\":\"2026-12-26T05:30:00.000Z\",\"end\":\"2026-12-26T07:00:00.000Z\"},{\"key\":\"ITC-1\",\"services\":[\"Payroll\"],\"items\":[\"pay-db-1\",\"san-a\"],\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:30:00.000Z\"},{\"key\":\"ITC-10\",\"services\":[\"Customer login (SSO)\",\"Online store\",\"Payments API\",\"HR portal\"],\"items\":[\"lb-2\"],\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T07:30:00.000Z\"},{\"key\":\"ITC-14\",\"services\":[\"Email\"],\"items\":[\"mx-2\"],\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"key\":\"ITC-2\",\"services\":[\"Payroll\"],\"items\":[\"pay-db-2\",\"san-b\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"key\":\"ITC-2\",\"services\":[\"Online store\",\"Payments API\"],\"items\":[\"san-b\",\"store-db-2\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"key\":\"ITC-2\",\"services\":[\"Warehouse scanning\"],\"items\":[\"san-b\",\"wms-db-2\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"key\":\"ITC-13\",\"services\":[\"Online store\"],\"items\":[\"cache-2\"],\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T07:50:00.000Z\"},{\"key\":\"ITC-15\",\"services\":[\"Email\"],\"items\":[\"mail-1\"],\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T09:30:00.000Z\"},{\"key\":\"ITC-18\",\"services\":[\"HR portal\"],\"items\":[\"hr-app-2\"],\"start\":\"2026-12-26T07:30:00.000Z\",\"end\":\"2026-12-26T08:45:00.000Z\"},{\"key\":\"ITC-16\",\"services\":[\"Warehouse scanning\"],\"items\":[\"wms-app-2\"],\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T09:15:00.000Z\"},{\"key\":\"ITC-20\",\"services\":[\"Online store\",\"Payments API\",\"Email\"],\"items\":[\"isp-a\"],\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\"},{\"key\":\"ITC-21\",\"services\":[\"Payments API\"],\"items\":[\"pay-api-1\"],\"start\":\"2026-12-26T09:15:00.000Z\",\"end\":\"2026-12-26T10:15:00.000Z\"},{\"key\":\"ITC-19\",\"services\":[\"Warehouse scanning\"],\"items\":[\"wifi-ctrl-1\"],\"start\":\"2026-12-26T09:30:00.000Z\",\"end\":\"2026-12-26T11:00:00.000Z\"},{\"key\":\"ITC-22\",\"services\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Payments API\",\"Email\"],\"items\":[\"core-sw-1\"],\"start\":\"2026-12-26T10:00:00.000Z\",\"end\":\"2026-12-26T11:15:00.000Z\",\"moreServices\":3}]}\n```"
+          }
+        }
+      },
+      "demoChecks": {
+        "demoOutages": true,
+        "payroll": true
+      },
+      "status": "passed"
+    },
+    {
+      "tool": "check-window",
+      "args": {
+        "configurationItems": "san-b",
+        "start": "Saturday 01:30",
+        "durationMinutes": 60
+      },
+      "name": "check-window",
+      "transport": "passed",
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 12,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "What-if · san-b down Sat, Dec 26, 01:30 – 02:30 UTC-05:00 (America/Bogota), plus a 30-minute rollback buffer. Services affected — Payroll, Online store, Payments API, Warehouse scanning, Reporting.\nKeep all four points. Quote each full change list exactly, including every + and each alternative.\n1. Window fit\nIt fits inside the Saturday night window, rollback buffer included.\n2. Collisions and loss of redundancy with this work\nOutage · Sat, Dec 26, 01:30 – 03:00 UTC-05:00 (incl. 30-min rollback). Together with ITC-2, this work cuts every working path for Online store, Payments API, Warehouse scanning (san-a and san-b down). Hypothetical combination · This work + ITC-2.\nOutage · Sat, Dec 26, 01:30 – 03:00 UTC-05:00 (incl. 30-min rollback). Together with ITC-2, this work cuts every working path for Payroll (san-a and san-b down). Hypothetical combination · This work + ITC-2. The existing schedule already has this risk then. Use the existing change lists in point 3 for its cause.\nNew joint downtime · about $148,500 at risk (outside business hours, rates by service), from illustrative service rates.\n3. Outages the schedule already has during this time (without this work)\nCustomer login (SSO) · up to 70 min · times inside the booking are not fixed yet.\nExisting outage · Customer login (SSO) · ITC-3 + ITC-4 · Sat, Dec 26, 01:30 – 03:00 UTC-05:00.\nHR portal · up to 70 min · times inside the booking are not fixed yet.\nExisting outage · HR portal · ITC-3 + ITC-4 · Sat, Dec 26, 01:30 – 03:00 UTC-05:00.\nITC-3 and ITC-4 each need only 40 minutes of their booked windows, so setting exact times could clear this risk within those windows.\nExisting outage · Payroll · ITC-1 + ITC-2 · Sat, Dec 26, 01:30 – 03:00 UTC-05:00.\n4. Planned outage from this work alone\nPlanned outage. This work takes Reporting down on its own.\nOn its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Payroll depends on pay-db-1 and san-a. Either failing takes it down.\nOn its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Online store and Payments API depend on san-a and store-db-1. Either failing takes them down.\nOn its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Warehouse scanning depends on san-a and wms-db-1. Either failing takes it down.\nNothing was saved.\n\n```json\n{\"tool\":\"check-window\",\"ok\":true,\"verdict\":\"outage\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T07:30:00.000Z\",\"minutes\":60,\"bufferMinutes\":30,\"rolling\":false,\"costAtRisk\":148500,\"costBasis\":\"outside business hours, rates by service\",\"items\":[\"san-b\"],\"unknownItems\":[],\"services\":[\"Payroll\",\"Online store\",\"Payments API\",\"Warehouse scanning\",\"Reporting\"],\"windowFit\":true,\"window\":\"Saturday night window\",\"plannedOutages\":[\"Reporting\"],\"partnerWork\":[{\"key\":\"ITC-3\",\"rolling\":false,\"downtimeMinutes\":40},{\"key\":\"ITC-4\",\"rolling\":false,\"downtimeMinutes\":40}],\"collisions\":[{\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"services\":[\"Online store\",\"Payments API\",\"Warehouse scanning\"],\"already\":false,\"complete\":true,\"alternatives\":[[\"ITC-2\"]],\"cuts\":[[\"san-a\",\"san-b\"]]},{\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"services\":[\"Payroll\"],\"already\":true,\"complete\":true,\"alternatives\":[[\"ITC-2\"]],\"cuts\":[[\"san-a\",\"san-b\"]]}],\"exposures\":[],\"existingOutages\":[{\"service\":\"Customer login (SSO)\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"alternatives\":[[\"ITC-3\",\"ITC-4\"]],\"complete\":true},{\"service\":\"HR portal\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"alternatives\":[[\"ITC-3\",\"ITC-4\"]],\"complete\":true},{\"service\":\"Payroll\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"alternatives\":[[\"ITC-1\",\"ITC-2\"]],\"complete\":true}],\"lastPaths\":[{\"services\":[\"Payroll\"],\"items\":[\"pay-db-1\",\"san-a\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"services\":[\"Online store\",\"Payments API\"],\"items\":[\"san-a\",\"store-db-1\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"services\":[\"Warehouse scanning\"],\"items\":[\"san-a\",\"wms-db-1\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"}]}\n```"
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "What-if · san-b down Sat, Dec 26, 01:30 – 02:30 UTC-05:00 (America/Bogota), plus a 30-minute rollback buffer. Services affected — Payroll, Online store, Payments API, Warehouse scanning, Reporting.\nKeep all four points. Quote each full change list exactly, including every + and each alternative.\n1. Window fit\nIt fits inside the Saturday night window, rollback buffer included.\n2. Collisions and loss of redundancy with this work\nOutage · Sat, Dec 26, 01:30 – 03:00 UTC-05:00 (incl. 30-min rollback). Together with ITC-2, this work cuts every working path for Online store, Payments API, Warehouse scanning (san-a and san-b down). Hypothetical combination · This work + ITC-2.\nOutage · Sat, Dec 26, 01:30 – 03:00 UTC-05:00 (incl. 30-min rollback). Together with ITC-2, this work cuts every working path for Payroll (san-a and san-b down). Hypothetical combination · This work + ITC-2. The existing schedule already has this risk then. Use the existing change lists in point 3 for its cause.\nNew joint downtime · about $148,500 at risk (outside business hours, rates by service), from illustrative service rates.\n3. Outages the schedule already has during this time (without this work)\nCustomer login (SSO) · up to 70 min · times inside the booking are not fixed yet.\nExisting outage · Customer login (SSO) · ITC-3 + ITC-4 · Sat, Dec 26, 01:30 – 03:00 UTC-05:00.\nHR portal · up to 70 min · times inside the booking are not fixed yet.\nExisting outage · HR portal · ITC-3 + ITC-4 · Sat, Dec 26, 01:30 – 03:00 UTC-05:00.\nITC-3 and ITC-4 each need only 40 minutes of their booked windows, so setting exact times could clear this risk within those windows.\nExisting outage · Payroll · ITC-1 + ITC-2 · Sat, Dec 26, 01:30 – 03:00 UTC-05:00.\n4. Planned outage from this work alone\nPlanned outage. This work takes Reporting down on its own.\nOn its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Payroll depends on pay-db-1 and san-a. Either failing takes it down.\nOn its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Online store and Payments API depend on san-a and store-db-1. Either failing takes them down.\nOn its last path: on its own, while this runs (Sat, Dec 26, 01:30 – 03:00 UTC-05:00, rollback included), Warehouse scanning depends on san-a and wms-db-1. Either failing takes it down.\nNothing was saved.\n\n```json\n{\"tool\":\"check-window\",\"ok\":true,\"verdict\":\"outage\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T07:30:00.000Z\",\"minutes\":60,\"bufferMinutes\":30,\"rolling\":false,\"costAtRisk\":148500,\"costBasis\":\"outside business hours, rates by service\",\"items\":[\"san-b\"],\"unknownItems\":[],\"services\":[\"Payroll\",\"Online store\",\"Payments API\",\"Warehouse scanning\",\"Reporting\"],\"windowFit\":true,\"window\":\"Saturday night window\",\"plannedOutages\":[\"Reporting\"],\"partnerWork\":[{\"key\":\"ITC-3\",\"rolling\":false,\"downtimeMinutes\":40},{\"key\":\"ITC-4\",\"rolling\":false,\"downtimeMinutes\":40}],\"collisions\":[{\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"services\":[\"Online store\",\"Payments API\",\"Warehouse scanning\"],\"already\":false,\"complete\":true,\"alternatives\":[[\"ITC-2\"]],\"cuts\":[[\"san-a\",\"san-b\"]]},{\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"services\":[\"Payroll\"],\"already\":true,\"complete\":true,\"alternatives\":[[\"ITC-2\"]],\"cuts\":[[\"san-a\",\"san-b\"]]}],\"exposures\":[],\"existingOutages\":[{\"service\":\"Customer login (SSO)\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"alternatives\":[[\"ITC-3\",\"ITC-4\"]],\"complete\":true},{\"service\":\"HR portal\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"alternatives\":[[\"ITC-3\",\"ITC-4\"]],\"complete\":true},{\"service\":\"Payroll\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":90,\"alternatives\":[[\"ITC-1\",\"ITC-2\"]],\"complete\":true}],\"lastPaths\":[{\"services\":[\"Payroll\"],\"items\":[\"pay-db-1\",\"san-a\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"services\":[\"Online store\",\"Payments API\"],\"items\":[\"san-a\",\"store-db-1\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"},{\"services\":[\"Warehouse scanning\"],\"items\":[\"san-a\",\"wms-db-1\"],\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\"}]}\n```"
+          }
+        }
+      },
+      "demoChecks": {
+        "windowFit": true,
+        "sanACollision": true,
+        "payrollAlreadyDown": true,
+        "plannedReporting": true
+      },
+      "status": "passed"
+    },
+    {
+      "tool": "explain-change",
+      "args": {
+        "issueKey": "ITC-1"
+      },
+      "name": "explain-change",
+      "transport": "passed",
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 13,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "ITC-1 \"Patch pay-db-2 (database security update)\" takes down pay-db-2 Sat, Dec 26, 01:00 – 03:00 UTC-05:00 (UTC-05:00), plus a 30-minute rollback buffer. Services that depend on it: Payroll.\nOn its own it is safe: every affected service keeps a working path.\nOn its last path: on its own, while this runs (Sat, Dec 26, 01:00 – 03:30 UTC-05:00, rollback included), Payroll depends on pay-db-1 and san-a. Either failing takes it down.\nTogether with ITC-2 \"Firmware upgrade on storage array SAN-A\" it takes down Payroll Sat, Dec 26, 01:30 – 03:00 UTC-05:00 (incl. 30-min rollback).\nExact changes for Payroll · ITC-1 + ITC-2.\nAbout $6,000 at risk (outside business hours, $4,000/h), from illustrative service rates.\n\n```json\n{\"tool\":\"explain-change\",\"ok\":true,\"verdict\":\"outage\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"issueKey\":\"ITC-1\",\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":120,\"bufferMinutes\":30,\"rolling\":false,\"pinned\":false,\"searchPinned\":false,\"items\":[\"pay-db-2\"],\"services\":[\"Payroll\"],\"unknownItems\":[],\"plannedOutages\":[],\"findings\":[{\"verdict\":\"outage\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"changes\":[\"ITC-1\",\"ITC-2\"],\"services\":[{\"name\":\"Payroll\",\"minutes\":90,\"alternatives\":[[\"ITC-1\",\"ITC-2\"]],\"complete\":true,\"cuts\":[[\"pay-db-2\",\"san-a\"]]}],\"costAtRisk\":6000,\"costBasis\":\"outside business hours, $4,000/h\",\"allMembersChecked\":true}],\"lastPaths\":[{\"services\":[\"Payroll\"],\"items\":[\"pay-db-1\",\"san-a\"],\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:30:00.000Z\"}]}\n```"
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "ITC-1 \"Patch pay-db-2 (database security update)\" takes down pay-db-2 Sat, Dec 26, 01:00 – 03:00 UTC-05:00 (UTC-05:00), plus a 30-minute rollback buffer. Services that depend on it: Payroll.\nOn its own it is safe: every affected service keeps a working path.\nOn its last path: on its own, while this runs (Sat, Dec 26, 01:00 – 03:30 UTC-05:00, rollback included), Payroll depends on pay-db-1 and san-a. Either failing takes it down.\nTogether with ITC-2 \"Firmware upgrade on storage array SAN-A\" it takes down Payroll Sat, Dec 26, 01:30 – 03:00 UTC-05:00 (incl. 30-min rollback).\nExact changes for Payroll · ITC-1 + ITC-2.\nAbout $6,000 at risk (outside business hours, $4,000/h), from illustrative service rates.\n\n```json\n{\"tool\":\"explain-change\",\"ok\":true,\"verdict\":\"outage\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"issueKey\":\"ITC-1\",\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":120,\"bufferMinutes\":30,\"rolling\":false,\"pinned\":false,\"searchPinned\":false,\"items\":[\"pay-db-2\"],\"services\":[\"Payroll\"],\"unknownItems\":[],\"plannedOutages\":[],\"findings\":[{\"verdict\":\"outage\",\"start\":\"2026-12-26T06:30:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"changes\":[\"ITC-1\",\"ITC-2\"],\"services\":[{\"name\":\"Payroll\",\"minutes\":90,\"alternatives\":[[\"ITC-1\",\"ITC-2\"]],\"complete\":true,\"cuts\":[[\"pay-db-2\",\"san-a\"]]}],\"costAtRisk\":6000,\"costBasis\":\"outside business hours, $4,000/h\",\"allMembersChecked\":true}],\"lastPaths\":[{\"services\":[\"Payroll\"],\"items\":[\"pay-db-1\",\"san-a\"],\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:30:00.000Z\"}]}\n```"
+          }
+        }
+      },
+      "demoChecks": {
+        "visibleKey": true,
+        "tracked": true
+      },
+      "status": "passed"
+    },
+    {
+      "tool": "what-if-move",
+      "args": {
+        "issueKey": "ITC-1",
+        "newStart": "Saturday 03:00"
+      },
+      "name": "what-if-move",
+      "transport": "passed",
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 14,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "What-if · ITC-1 moved from Sat, Dec 26, 01:00 – 03:00 UTC-05:00 to Sat, Dec 26, 03:00 – 05:00 UTC-05:00 (America/Bogota), plus a 30-minute rollback buffer.\nIt fits inside the Saturday night window, rollback buffer included.\nOn its own: safe. Every affected service keeps a working path.\nOn its last path: on its own, while this runs (Sat, Dec 26, 03:00 – 05:30 UTC-05:00, rollback included), Payroll depends on pay-db-1 and san-a. Either failing takes it down.\nIt does not combine with any scheduled change into an outage or a loss of redundancy.\nNothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.\n\n```json\n{\"tool\":\"what-if-move\",\"ok\":true,\"verdict\":\"safe\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":120,\"bufferMinutes\":30,\"rolling\":false,\"issueKey\":\"ITC-1\",\"from\":{\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":120},\"pinned\":false,\"items\":[\"pay-db-2\"],\"unknownItems\":[],\"services\":[\"Payroll\"],\"windowFit\":true,\"window\":\"Saturday night window\",\"plannedOutages\":[],\"partnerWork\":[],\"collisions\":[],\"exposures\":[],\"existingOutages\":[],\"lastPaths\":[{\"services\":[\"Payroll\"],\"items\":[\"pay-db-1\",\"san-a\"],\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\"}]}\n```"
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "What-if · ITC-1 moved from Sat, Dec 26, 01:00 – 03:00 UTC-05:00 to Sat, Dec 26, 03:00 – 05:00 UTC-05:00 (America/Bogota), plus a 30-minute rollback buffer.\nIt fits inside the Saturday night window, rollback buffer included.\nOn its own: safe. Every affected service keeps a working path.\nOn its last path: on its own, while this runs (Sat, Dec 26, 03:00 – 05:30 UTC-05:00, rollback included), Payroll depends on pay-db-1 and san-a. Either failing takes it down.\nIt does not combine with any scheduled change into an outage or a loss of redundancy.\nNothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item.\n\n```json\n{\"tool\":\"what-if-move\",\"ok\":true,\"verdict\":\"safe\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":120,\"bufferMinutes\":30,\"rolling\":false,\"issueKey\":\"ITC-1\",\"from\":{\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":120},\"pinned\":false,\"items\":[\"pay-db-2\"],\"unknownItems\":[],\"services\":[\"Payroll\"],\"windowFit\":true,\"window\":\"Saturday night window\",\"plannedOutages\":[],\"partnerWork\":[],\"collisions\":[],\"exposures\":[],\"existingOutages\":[],\"lastPaths\":[{\"services\":[\"Payroll\"],\"items\":[\"pay-db-1\",\"san-a\"],\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\"}]}\n```"
+          }
+        }
+      },
+      "demoChecks": {
+        "visibleKey": true,
+        "simulated": true
+      },
+      "status": "passed"
+    },
+    {
+      "tool": "suggest-safe-start",
+      "args": {
+        "configurationItems": "web-4",
+        "earliestStart": "Saturday 03:00",
+        "durationMinutes": 60
+      },
+      "name": "suggest-safe-start",
+      "transport": "passed",
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 15,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "web-4 · 60 minutes plus 30 for rollback (America/Bogota).\nServices affected · Online store.\nFirst clear start per window, including rollback and excluding freezes.\n- Sunday night window · Sun, Dec 27, 00:00 – 01:00 UTC-05:00. Rollback ends 2026-12-27T06:30:00.000Z.\n- Tuesday evening window · Tue, Dec 29, 22:00 – 23:00 UTC-05:00. Rollback ends 2026-12-30T04:30:00.000Z.\n- Thursday evening window · Thu, Dec 31, 22:00 – 23:00 UTC-05:00. Rollback ends 2027-01-01T04:30:00.000Z.\nNothing was saved.\n\n```json\n{\"tool\":\"suggest-safe-start\",\"ok\":true,\"verdict\":\"safe\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"earliestStart\":\"2026-12-26T08:00:00.000Z\",\"durationMinutes\":60,\"bufferMinutes\":30,\"items\":[\"web-4\"],\"rolling\":false,\"starts\":[{\"start\":\"2026-12-27T05:00:00.000Z\",\"end\":\"2026-12-27T06:00:00.000Z\",\"minutes\":60,\"rollbackEnd\":\"2026-12-27T06:30:00.000Z\",\"window\":\"Sunday night window\"},{\"start\":\"2026-12-30T03:00:00.000Z\",\"end\":\"2026-12-30T04:00:00.000Z\",\"minutes\":60,\"rollbackEnd\":\"2026-12-30T04:30:00.000Z\",\"window\":\"Tuesday evening window\"},{\"start\":\"2027-01-01T03:00:00.000Z\",\"end\":\"2027-01-01T04:00:00.000Z\",\"minutes\":60,\"rollbackEnd\":\"2027-01-01T04:30:00.000Z\",\"window\":\"Thursday evening window\"}],\"services\":[\"Online store\"],\"lastPaths\":[]}\n```"
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "web-4 · 60 minutes plus 30 for rollback (America/Bogota).\nServices affected · Online store.\nFirst clear start per window, including rollback and excluding freezes.\n- Sunday night window · Sun, Dec 27, 00:00 – 01:00 UTC-05:00. Rollback ends 2026-12-27T06:30:00.000Z.\n- Tuesday evening window · Tue, Dec 29, 22:00 – 23:00 UTC-05:00. Rollback ends 2026-12-30T04:30:00.000Z.\n- Thursday evening window · Thu, Dec 31, 22:00 – 23:00 UTC-05:00. Rollback ends 2027-01-01T04:30:00.000Z.\nNothing was saved.\n\n```json\n{\"tool\":\"suggest-safe-start\",\"ok\":true,\"verdict\":\"safe\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"earliestStart\":\"2026-12-26T08:00:00.000Z\",\"durationMinutes\":60,\"bufferMinutes\":30,\"items\":[\"web-4\"],\"rolling\":false,\"starts\":[{\"start\":\"2026-12-27T05:00:00.000Z\",\"end\":\"2026-12-27T06:00:00.000Z\",\"minutes\":60,\"rollbackEnd\":\"2026-12-27T06:30:00.000Z\",\"window\":\"Sunday night window\"},{\"start\":\"2026-12-30T03:00:00.000Z\",\"end\":\"2026-12-30T04:00:00.000Z\",\"minutes\":60,\"rollbackEnd\":\"2026-12-30T04:30:00.000Z\",\"window\":\"Tuesday evening window\"},{\"start\":\"2027-01-01T03:00:00.000Z\",\"end\":\"2027-01-01T04:00:00.000Z\",\"minutes\":60,\"rollbackEnd\":\"2027-01-01T04:30:00.000Z\",\"window\":\"Thursday evening window\"}],\"services\":[\"Online store\"],\"lastPaths\":[]}\n```"
+          }
+        }
+      },
+      "demoChecks": {
+        "safe": true
+      },
+      "status": "passed"
+    },
+    {
+      "tool": "map-health",
+      "args": {},
+      "name": "map-health",
+      "transport": "passed",
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 16,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "Services · Payroll (payroll), Customer login (SSO) (login), Online store (store), Payments API (payments), Email (email), Warehouse scanning (warehouse), Reporting (reporting), HR portal (hr).\nSingle points of failure\n- Reporting · dwh-1, san-b\nBiggest blast radius (top eight)\n- san-b · down: Reporting. No spare: Payroll, Online store, Payments API, Warehouse scanning.\n- dwh-1 · down: Reporting. No spare: none.\n- core-sw-1 · down: none. No spare: Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting, HR portal.\n- core-sw-2 · down: none. No spare: Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting, HR portal.\n- dns-1 · down: none. No spare: Payroll, Customer login (SSO), Online store, Email, Warehouse scanning, HR portal.\n- dns-2 · down: none. No spare: Payroll, Customer login (SSO), Online store, Email, Warehouse scanning, HR portal.\n- fw-1 · down: none. No spare: Payroll, Online store, Payments API, Email.\n- fw-2 · down: none. No spare: Payroll, Online store, Payments API, Email.\nVisible changes Last Path cannot check yet across the schedule · 0 name services only.\n\n```json\n{\"tool\":\"map-health\",\"ok\":true,\"verdict\":\"single-points\",\"warnings\":[],\"truncated\":false,\"services\":[{\"id\":\"payroll\",\"name\":\"Payroll\"},{\"id\":\"login\",\"name\":\"Customer login (SSO)\"},{\"id\":\"store\",\"name\":\"Online store\"},{\"id\":\"payments\",\"name\":\"Payments API\"},{\"id\":\"email\",\"name\":\"Email\"},{\"id\":\"warehouse\",\"name\":\"Warehouse scanning\"},{\"id\":\"reporting\",\"name\":\"Reporting\"},{\"id\":\"hr\",\"name\":\"HR portal\"}],\"singlePoints\":[{\"serviceId\":\"reporting\",\"serviceName\":\"Reporting\",\"cis\":[\"dwh-1\",\"san-b\"]}],\"blastRadius\":[{\"ci\":\"san-b\",\"down\":[\"Reporting\"],\"noRedundancy\":[\"Payroll\",\"Online store\",\"Payments API\",\"Warehouse scanning\"]},{\"ci\":\"dwh-1\",\"down\":[\"Reporting\"],\"noRedundancy\":[]},{\"ci\":\"core-sw-1\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Payments API\",\"Email\",\"Warehouse scanning\",\"Reporting\",\"HR portal\"]},{\"ci\":\"core-sw-2\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Payments API\",\"Email\",\"Warehouse scanning\",\"Reporting\",\"HR portal\"]},{\"ci\":\"dns-1\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Email\",\"Warehouse scanning\",\"HR portal\"]},{\"ci\":\"dns-2\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Email\",\"Warehouse scanning\",\"HR portal\"]},{\"ci\":\"fw-1\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Online store\",\"Payments API\",\"Email\"]},{\"ci\":\"fw-2\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Online store\",\"Payments API\",\"Email\"]}],\"servicesOnlyCount\":0}\n```"
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "Services · Payroll (payroll), Customer login (SSO) (login), Online store (store), Payments API (payments), Email (email), Warehouse scanning (warehouse), Reporting (reporting), HR portal (hr).\nSingle points of failure\n- Reporting · dwh-1, san-b\nBiggest blast radius (top eight)\n- san-b · down: Reporting. No spare: Payroll, Online store, Payments API, Warehouse scanning.\n- dwh-1 · down: Reporting. No spare: none.\n- core-sw-1 · down: none. No spare: Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting, HR portal.\n- core-sw-2 · down: none. No spare: Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting, HR portal.\n- dns-1 · down: none. No spare: Payroll, Customer login (SSO), Online store, Email, Warehouse scanning, HR portal.\n- dns-2 · down: none. No spare: Payroll, Customer login (SSO), Online store, Email, Warehouse scanning, HR portal.\n- fw-1 · down: none. No spare: Payroll, Online store, Payments API, Email.\n- fw-2 · down: none. No spare: Payroll, Online store, Payments API, Email.\nVisible changes Last Path cannot check yet across the schedule · 0 name services only.\n\n```json\n{\"tool\":\"map-health\",\"ok\":true,\"verdict\":\"single-points\",\"warnings\":[],\"truncated\":false,\"services\":[{\"id\":\"payroll\",\"name\":\"Payroll\"},{\"id\":\"login\",\"name\":\"Customer login (SSO)\"},{\"id\":\"store\",\"name\":\"Online store\"},{\"id\":\"payments\",\"name\":\"Payments API\"},{\"id\":\"email\",\"name\":\"Email\"},{\"id\":\"warehouse\",\"name\":\"Warehouse scanning\"},{\"id\":\"reporting\",\"name\":\"Reporting\"},{\"id\":\"hr\",\"name\":\"HR portal\"}],\"singlePoints\":[{\"serviceId\":\"reporting\",\"serviceName\":\"Reporting\",\"cis\":[\"dwh-1\",\"san-b\"]}],\"blastRadius\":[{\"ci\":\"san-b\",\"down\":[\"Reporting\"],\"noRedundancy\":[\"Payroll\",\"Online store\",\"Payments API\",\"Warehouse scanning\"]},{\"ci\":\"dwh-1\",\"down\":[\"Reporting\"],\"noRedundancy\":[]},{\"ci\":\"core-sw-1\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Payments API\",\"Email\",\"Warehouse scanning\",\"Reporting\",\"HR portal\"]},{\"ci\":\"core-sw-2\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Payments API\",\"Email\",\"Warehouse scanning\",\"Reporting\",\"HR portal\"]},{\"ci\":\"dns-1\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Email\",\"Warehouse scanning\",\"HR portal\"]},{\"ci\":\"dns-2\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Customer login (SSO)\",\"Online store\",\"Email\",\"Warehouse scanning\",\"HR portal\"]},{\"ci\":\"fw-1\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Online store\",\"Payments API\",\"Email\"]},{\"ci\":\"fw-2\",\"down\":[],\"noRedundancy\":[\"Payroll\",\"Online store\",\"Payments API\",\"Email\"]}],\"servicesOnlyCount\":0}\n```"
+          }
+        }
+      },
+      "demoChecks": {
+        "reporting": true,
+        "blastRadius": true
+      },
+      "status": "passed"
+    },
+    {
+      "tool": "propose-reslot",
+      "args": {},
+      "name": "propose-reslot",
+      "transport": "passed",
+      "result": {
+        "jsonrpc": "2.0",
+        "id": 17,
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "Plan plan-4decfede94a74bc6aa9ce0f4d4dd1bdc: 6 moves take outages from 3 to 0 (up to $101,700 at risk before (outside business hours, rates by service), $0 after, from illustrative service rates) and cases with no redundancy left from 1 to 0 (a period with no spare that leads straight into an outage counts as part of that outage, so this can differ from the board). Times America/Bogota.\nBefore · Longest possible joint outage per service with an unfixed booking · up to 70 min · times inside the booking are not fixed yet.\nQuote the full combination in each reason exactly. A move names only the work item to reschedule.\n- Removes an outage · move ITC-5 \"Kernel patch on web-1\" from Sat, Dec 26, 04:00 – 05:00 UTC-05:00 to Sat, Dec 26, 02:30 – 03:30 UTC-05:00 (Saturday night window). ITC-5 + ITC-6 + ITC-7 together take down Online store. Moving ITC-5 removes the overlap.\n- Partial improvement · Set an exact time for ITC-3 \"Reboot sso-1 after OS patching\" from Sat, Dec 26, 00:00 – 05:30 UTC-05:00 to Sat, Dec 26, 00:00 – 00:40 UTC-05:00 (Saturday night window). ITC-3 + ITC-4 together take down Customer login (SSO), HR portal. Setting an exact time for ITC-3 changes the overlap, but some of this risk remains.\n- Removes an outage · Set an exact time for ITC-4 \"Patch sso-2 operating system\" from Sat, Dec 26, 00:00 – 05:30 UTC-05:00 to Sat, Dec 26, 01:10 – 01:50 UTC-05:00 (Saturday night window). ITC-3 + ITC-4 together take down Customer login (SSO), HR portal. Setting an exact time for ITC-4 removes the overlap.\n- Removes an outage · move ITC-1 \"Patch pay-db-2 (database security update)\" from Sat, Dec 26, 01:00 – 03:00 UTC-05:00 to Sat, Dec 26, 03:00 – 05:00 UTC-05:00 (Saturday night window). ITC-1 + ITC-2 together take down Payroll. Moving ITC-1 removes the overlap.\n- Optional, restores redundancy · move ITC-6 \"Kernel patch on web-2\" from Sat, Dec 26, 04:00 – 05:00 UTC-05:00 to Sat, Dec 26, 01:00 – 02:00 UTC-05:00 (Saturday night window). ITC-6 + ITC-7 together leave Online store without redundancy. Moving ITC-6 restores redundancy.\n- Optional, restores redundancy · move ITC-8 \"Patch domain controller ad-dc-1\" from Sat, Dec 26, 03:00 – 04:00 UTC-05:00 to Sat, Dec 26, 02:00 – 03:00 UTC-05:00 (Saturday night window). ITC-8 + ITC-9 together leave Customer login (SSO), Payroll, Email without redundancy. Moving ITC-8 restores redundancy.\nNothing has changed yet. The plan is kept for one hour and only the person who asked for it can apply it. Confirm all moves or name just the work item keys to move. Apply when their owners agree. Moving an approved change in Jira does not re-run its approval.\nEach move adds the last-path-moved label. The comment mentions the assignee and reporter (except you) and asks them to re-approve if needed.\n\n```json\n{\"tool\":\"propose-reslot\",\"ok\":true,\"verdict\":\"proposed\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"applied\":false,\"planId\":\"plan-4decfede94a74bc6aa9ce0f4d4dd1bdc\",\"expires\":\"2026-12-21T21:02:57.704Z\",\"before\":{\"collisions\":3,\"exposures\":1,\"costAtRisk\":101700,\"costBasis\":\"outside business hours, rates by service\"},\"after\":{\"collisions\":0,\"exposures\":0,\"costAtRisk\":0,\"costBasis\":\"illustrative hourly rates by service\"},\"pinnedCount\":0,\"lockedCount\":0,\"searchLimited\":false,\"unsolved\":0,\"unsolvedExposures\":0,\"moves\":[{\"key\":\"ITC-5\",\"kind\":\"outage\",\"partial\":false,\"items\":[\"web-1\"],\"services\":[\"Online store\"],\"from\":{\"start\":\"2026-12-26T09:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":60},\"to\":{\"start\":\"2026-12-26T07:30:00.000Z\",\"end\":\"2026-12-26T08:30:00.000Z\",\"minutes\":60},\"window\":\"Saturday night window\",\"reason\":\"ITC-5 + ITC-6 + ITC-7 together take down Online store. Moving ITC-5 removes the overlap.\",\"rolling\":false},{\"key\":\"ITC-3\",\"kind\":\"exact\",\"effect\":\"outage\",\"partial\":true,\"items\":[\"sso-1\"],\"services\":[\"Customer login (SSO)\",\"HR portal\"],\"from\":{\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":330},\"to\":{\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T05:40:00.000Z\",\"minutes\":40},\"window\":\"Saturday night window\",\"reason\":\"ITC-3 + ITC-4 together take down Customer login (SSO), HR portal. Setting an exact time for ITC-3 changes the overlap, but some of this risk remains.\",\"rolling\":false,\"downtimeMinutes\":40},{\"key\":\"ITC-4\",\"kind\":\"exact\",\"effect\":\"outage\",\"partial\":false,\"items\":[\"sso-2\"],\"services\":[\"Customer login (SSO)\",\"HR portal\"],\"from\":{\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":330},\"to\":{\"start\":\"2026-12-26T06:10:00.000Z\",\"end\":\"2026-12-26T06:50:00.000Z\",\"minutes\":40},\"window\":\"Saturday night window\",\"reason\":\"ITC-3 + ITC-4 together take down Customer login (SSO), HR portal. Setting an exact time for ITC-4 removes the overlap.\",\"rolling\":false,\"downtimeMinutes\":40},{\"key\":\"ITC-1\",\"kind\":\"outage\",\"partial\":false,\"items\":[\"pay-db-2\"],\"services\":[\"Payroll\"],\"from\":{\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":120},\"to\":{\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":120},\"window\":\"Saturday night window\",\"reason\":\"ITC-1 + ITC-2 together take down Payroll. Moving ITC-1 removes the overlap.\",\"rolling\":false},{\"key\":\"ITC-6\",\"kind\":\"redundancy\",\"partial\":false,\"items\":[\"web-2\"],\"services\":[\"Online store\"],\"from\":{\"start\":\"2026-12-26T09:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":60},\"to\":{\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T07:00:00.000Z\",\"minutes\":60},\"window\":\"Saturday night window\",\"reason\":\"ITC-6 + ITC-7 together leave Online store without redundancy. Moving ITC-6 restores redundancy.\",\"rolling\":false},{\"key\":\"ITC-8\",\"kind\":\"redundancy\",\"partial\":false,\"items\":[\"ad-dc-1\"],\"services\":[\"Payroll\",\"Customer login (SSO)\",\"Email\"],\"from\":{\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T09:00:00.000Z\",\"minutes\":60},\"to\":{\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":60},\"window\":\"Saturday night window\",\"reason\":\"ITC-8 + ITC-9 together leave Customer login (SSO), Payroll, Email without redundancy. Moving ITC-8 restores redundancy.\",\"rolling\":false}],\"newExposures\":[]}\n```"
+            }
+          ],
+          "isError": false,
+          "structuredContent": {
+            "content": "Plan plan-4decfede94a74bc6aa9ce0f4d4dd1bdc: 6 moves take outages from 3 to 0 (up to $101,700 at risk before (outside business hours, rates by service), $0 after, from illustrative service rates) and cases with no redundancy left from 1 to 0 (a period with no spare that leads straight into an outage counts as part of that outage, so this can differ from the board). Times America/Bogota.\nBefore · Longest possible joint outage per service with an unfixed booking · up to 70 min · times inside the booking are not fixed yet.\nQuote the full combination in each reason exactly. A move names only the work item to reschedule.\n- Removes an outage · move ITC-5 \"Kernel patch on web-1\" from Sat, Dec 26, 04:00 – 05:00 UTC-05:00 to Sat, Dec 26, 02:30 – 03:30 UTC-05:00 (Saturday night window). ITC-5 + ITC-6 + ITC-7 together take down Online store. Moving ITC-5 removes the overlap.\n- Partial improvement · Set an exact time for ITC-3 \"Reboot sso-1 after OS patching\" from Sat, Dec 26, 00:00 – 05:30 UTC-05:00 to Sat, Dec 26, 00:00 – 00:40 UTC-05:00 (Saturday night window). ITC-3 + ITC-4 together take down Customer login (SSO), HR portal. Setting an exact time for ITC-3 changes the overlap, but some of this risk remains.\n- Removes an outage · Set an exact time for ITC-4 \"Patch sso-2 operating system\" from Sat, Dec 26, 00:00 – 05:30 UTC-05:00 to Sat, Dec 26, 01:10 – 01:50 UTC-05:00 (Saturday night window). ITC-3 + ITC-4 together take down Customer login (SSO), HR portal. Setting an exact time for ITC-4 removes the overlap.\n- Removes an outage · move ITC-1 \"Patch pay-db-2 (database security update)\" from Sat, Dec 26, 01:00 – 03:00 UTC-05:00 to Sat, Dec 26, 03:00 – 05:00 UTC-05:00 (Saturday night window). ITC-1 + ITC-2 together take down Payroll. Moving ITC-1 removes the overlap.\n- Optional, restores redundancy · move ITC-6 \"Kernel patch on web-2\" from Sat, Dec 26, 04:00 – 05:00 UTC-05:00 to Sat, Dec 26, 01:00 – 02:00 UTC-05:00 (Saturday night window). ITC-6 + ITC-7 together leave Online store without redundancy. Moving ITC-6 restores redundancy.\n- Optional, restores redundancy · move ITC-8 \"Patch domain controller ad-dc-1\" from Sat, Dec 26, 03:00 – 04:00 UTC-05:00 to Sat, Dec 26, 02:00 – 03:00 UTC-05:00 (Saturday night window). ITC-8 + ITC-9 together leave Customer login (SSO), Payroll, Email without redundancy. Moving ITC-8 restores redundancy.\nNothing has changed yet. The plan is kept for one hour and only the person who asked for it can apply it. Confirm all moves or name just the work item keys to move. Apply when their owners agree. Moving an approved change in Jira does not re-run its approval.\nEach move adds the last-path-moved label. The comment mentions the assignee and reporter (except you) and asks them to re-approve if needed.\n\n```json\n{\"tool\":\"propose-reslot\",\"ok\":true,\"verdict\":\"proposed\",\"warnings\":[],\"truncated\":false,\"zone\":\"America/Bogota\",\"applied\":false,\"planId\":\"plan-4decfede94a74bc6aa9ce0f4d4dd1bdc\",\"expires\":\"2026-12-21T21:02:57.704Z\",\"before\":{\"collisions\":3,\"exposures\":1,\"costAtRisk\":101700,\"costBasis\":\"outside business hours, rates by service\"},\"after\":{\"collisions\":0,\"exposures\":0,\"costAtRisk\":0,\"costBasis\":\"illustrative hourly rates by service\"},\"pinnedCount\":0,\"lockedCount\":0,\"searchLimited\":false,\"unsolved\":0,\"unsolvedExposures\":0,\"moves\":[{\"key\":\"ITC-5\",\"kind\":\"outage\",\"partial\":false,\"items\":[\"web-1\"],\"services\":[\"Online store\"],\"from\":{\"start\":\"2026-12-26T09:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":60},\"to\":{\"start\":\"2026-12-26T07:30:00.000Z\",\"end\":\"2026-12-26T08:30:00.000Z\",\"minutes\":60},\"window\":\"Saturday night window\",\"reason\":\"ITC-5 + ITC-6 + ITC-7 together take down Online store. Moving ITC-5 removes the overlap.\",\"rolling\":false},{\"key\":\"ITC-3\",\"kind\":\"exact\",\"effect\":\"outage\",\"partial\":true,\"items\":[\"sso-1\"],\"services\":[\"Customer login (SSO)\",\"HR portal\"],\"from\":{\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":330},\"to\":{\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T05:40:00.000Z\",\"minutes\":40},\"window\":\"Saturday night window\",\"reason\":\"ITC-3 + ITC-4 together take down Customer login (SSO), HR portal. Setting an exact time for ITC-3 changes the overlap, but some of this risk remains.\",\"rolling\":false,\"downtimeMinutes\":40},{\"key\":\"ITC-4\",\"kind\":\"exact\",\"effect\":\"outage\",\"partial\":false,\"items\":[\"sso-2\"],\"services\":[\"Customer login (SSO)\",\"HR portal\"],\"from\":{\"start\":\"2026-12-26T05:00:00.000Z\",\"end\":\"2026-12-26T10:30:00.000Z\",\"minutes\":330},\"to\":{\"start\":\"2026-12-26T06:10:00.000Z\",\"end\":\"2026-12-26T06:50:00.000Z\",\"minutes\":40},\"window\":\"Saturday night window\",\"reason\":\"ITC-3 + ITC-4 together take down Customer login (SSO), HR portal. Setting an exact time for ITC-4 removes the overlap.\",\"rolling\":false,\"downtimeMinutes\":40},{\"key\":\"ITC-1\",\"kind\":\"outage\",\"partial\":false,\"items\":[\"pay-db-2\"],\"services\":[\"Payroll\"],\"from\":{\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":120},\"to\":{\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":120},\"window\":\"Saturday night window\",\"reason\":\"ITC-1 + ITC-2 together take down Payroll. Moving ITC-1 removes the overlap.\",\"rolling\":false},{\"key\":\"ITC-6\",\"kind\":\"redundancy\",\"partial\":false,\"items\":[\"web-2\"],\"services\":[\"Online store\"],\"from\":{\"start\":\"2026-12-26T09:00:00.000Z\",\"end\":\"2026-12-26T10:00:00.000Z\",\"minutes\":60},\"to\":{\"start\":\"2026-12-26T06:00:00.000Z\",\"end\":\"2026-12-26T07:00:00.000Z\",\"minutes\":60},\"window\":\"Saturday night window\",\"reason\":\"ITC-6 + ITC-7 together leave Online store without redundancy. Moving ITC-6 restores redundancy.\",\"rolling\":false},{\"key\":\"ITC-8\",\"kind\":\"redundancy\",\"partial\":false,\"items\":[\"ad-dc-1\"],\"services\":[\"Payroll\",\"Customer login (SSO)\",\"Email\"],\"from\":{\"start\":\"2026-12-26T08:00:00.000Z\",\"end\":\"2026-12-26T09:00:00.000Z\",\"minutes\":60},\"to\":{\"start\":\"2026-12-26T07:00:00.000Z\",\"end\":\"2026-12-26T08:00:00.000Z\",\"minutes\":60},\"window\":\"Saturday night window\",\"reason\":\"ITC-8 + ITC-9 together leave Customer login (SSO), Payroll, Email without redundancy. Moving ITC-8 restores redundancy.\",\"rolling\":false}],\"newExposures\":[]}\n```"
+          }
+        }
+      },
+      "demoChecks": {
+        "planOnly": true
+      },
+      "status": "passed"
+    }
+  ],
   "initialize": {
     "jsonrpc": "2.0",
     "id": 1,
@@ -24,8 +229,8 @@
     "result": {
       "tools": [
         {
-          "name": "list-collisions_development",
-          "description": "Lists the scheduled changes that together take a business service down, those that leave a service without redundancy, planned single-change outages, the facts to verify before the CAB, and the count of plain calendar overlap warnings.",
+          "name": "list-collisions",
+          "description": "Lists outages, lost redundancy, planned outages, CAB facts, overlap counts and informational last-path notes. Quote every change list exactly, including all keys joined by + and each alternative separately.",
           "inputSchema": {
             "type": "object",
             "required": [],
@@ -39,7 +244,7 @@
             "additionalProperties": false
           },
           "annotations": {
-            "title": "List change collisions (development)",
+            "title": "List change collisions",
             "readOnlyHint": true,
             "destructiveHint": false,
             "idempotentHint": true,
@@ -47,22 +252,24 @@
           }
         },
         {
-          "name": "explain-change_development",
-          "description": "Explains whether one change work item is safe on its own and which other scheduled changes it combines with into an outage or a loss of redundancy.",
+          "name": "explain-change",
+          "description": "Explains risks, rolling work and pins. Last-path notes are information only. Quote each full list of changes exactly.",
           "inputSchema": {
             "type": "object",
-            "required": [],
+            "required": [
+              "issueKey"
+            ],
             "properties": {
               "issueKey": {
                 "type": "string",
                 "title": "Work item key",
-                "description": "The key of the change work item, for example KAN-12."
+                "description": "One visible Jira change key from list-collisions, for example ITC-1."
               }
             },
             "additionalProperties": false
           },
           "annotations": {
-            "title": "Explain a change (development)",
+            "title": "Explain a change",
             "readOnlyHint": true,
             "destructiveHint": false,
             "idempotentHint": true,
@@ -70,32 +277,46 @@
           }
         },
         {
-          "name": "check-window_development",
-          "description": "Checks, without saving anything, whether taking some configuration items down at a given time would take a business service down together with the changes already scheduled, or leave it without redundancy.",
+          "name": "check-window",
+          "description": "Checks simultaneous or rolling work in batches without saving. Return all four points including none. Keep window fit, collisions, existing outages with their exact change lists, and planned outage separate.",
           "inputSchema": {
             "type": "object",
-            "required": [],
+            "required": [
+              "configurationItems",
+              "durationMinutes",
+              "start"
+            ],
             "properties": {
+              "batchSize": {
+                "type": "string",
+                "title": "Maximum items down at once",
+                "description": "Positive item count or percentage rounded up, for example 2 or 25%. Omit rolling when using this input."
+              },
               "configurationItems": {
                 "type": "string",
                 "title": "Configuration items",
-                "description": "Comma-separated configuration item ids from the service map, for example san-b or db-node-2, web-3."
+                "description": "Comma-separated item ids from the map, for example san-b or web-1,web-2. Never pass service names."
               },
               "durationMinutes": {
                 "type": "number",
                 "title": "Duration in minutes",
-                "description": "How long the work keeps the items down, in minutes. Defaults to 60."
+                "description": "Whole minutes from 5 to 10080 for the work before rollback. Ask if unknown."
+              },
+              "rolling": {
+                "type": "boolean",
+                "title": "Rolling work",
+                "description": "True for one item at a time. Omit both inputs for all items together."
               },
               "start": {
                 "type": "string",
                 "title": "Start",
-                "description": "Start time as YYYY-MM-DD HH:mm in the site time zone, an ISO time with a zone, or a weekday and time such as Saturday 01:30."
+                "description": "YYYY-MM-DD HH:mm in the site time zone, ISO 8601 with offset or Z, or a weekday and time such as Saturday 01:30."
               }
             },
             "additionalProperties": false
           },
           "annotations": {
-            "title": "Check a maintenance window (development)",
+            "title": "Check a maintenance window",
             "readOnlyHint": true,
             "destructiveHint": false,
             "idempotentHint": true,
@@ -103,27 +324,118 @@
           }
         },
         {
-          "name": "what-if-move_development",
-          "description": "Checks, without saving anything, what would happen if a scheduled change work item ran at a different start time.",
+          "name": "what-if-move",
+          "description": "Checks a different start without saving. Quote each complete combination exactly. Last-path notes are information only. Pinned changes stay put.",
           "inputSchema": {
             "type": "object",
-            "required": [],
+            "required": [
+              "issueKey",
+              "newStart"
+            ],
             "properties": {
               "issueKey": {
                 "type": "string",
                 "title": "Work item key",
-                "description": "The key of the scheduled change, for example KAN-12."
+                "description": "One visible scheduled Jira change key from list-collisions, for example ITC-1."
               },
               "newStart": {
                 "type": "string",
                 "title": "New start",
-                "description": "New start as YYYY-MM-DD HH:mm in the site time zone, an ISO time with a zone, or a weekday and time such as Sunday 02:00."
+                "description": "YYYY-MM-DD HH:mm in the site time zone, ISO 8601 with offset or Z, or a weekday and time such as Sunday 02:00."
               }
             },
             "additionalProperties": false
           },
           "annotations": {
-            "title": "Try a change at another time (development)",
+            "title": "Try a change at another time",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "suggest-safe-start",
+          "description": "Find the first starts for new work with no outage or loss of redundancy, even from the work alone. Includes rollback and respects maintenance windows and freezes. Saves nothing.",
+          "inputSchema": {
+            "type": "object",
+            "required": [
+              "configurationItems",
+              "durationMinutes",
+              "earliestStart"
+            ],
+            "properties": {
+              "batchSize": {
+                "type": "string",
+                "title": "Maximum items down at once",
+                "description": "Positive whole count or 1% to 100% rounded up, for example 1 or 25%. Omit for all items together."
+              },
+              "configurationItems": {
+                "type": "string",
+                "title": "Configuration items",
+                "description": "Comma-separated item ids from the map, for example web-1,web-2. Never pass service names."
+              },
+              "durationMinutes": {
+                "type": "number",
+                "title": "Duration in minutes",
+                "description": "Whole minutes from 5 to 10080 for the work before rollback."
+              },
+              "earliestStart": {
+                "type": "string",
+                "title": "Earliest start",
+                "description": "YYYY-MM-DD HH:mm in the site time zone, ISO 8601 with offset or Z, or a weekday and time such as Saturday 01:30."
+              }
+            },
+            "additionalProperties": false
+          },
+          "annotations": {
+            "title": "Find a safe start",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "map-health",
+          "description": "Show single points of failure, items with the biggest blast radius and how many visible changes only name services. Supply a service to look up its map item ids.",
+          "inputSchema": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "service": {
+                "type": "string",
+                "title": "Service",
+                "description": "Exact service name or id from the map, for example Online store or store. Omit for the whole map."
+              }
+            },
+            "additionalProperties": false
+          },
+          "annotations": {
+            "title": "Inspect service dependencies",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+          }
+        },
+        {
+          "name": "propose-reslot",
+          "description": "Proposes moves inside maintenance windows and keeps the plan for one hour. Pinned changes stay put. Quote every change in each finding exactly. Nothing moves until confirmed.",
+          "inputSchema": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "scope": {
+                "type": "string",
+                "title": "Scope",
+                "description": "Optional note; the plan always covers the whole upcoming schedule."
+              }
+            },
+            "additionalProperties": false
+          },
+          "annotations": {
+            "title": "Propose a re-slot",
             "readOnlyHint": true,
             "destructiveHint": false,
             "idempotentHint": true,
@@ -133,97 +445,10 @@
       ]
     }
   },
-  "calls": [
-    {
-      "name": "list-collisions_development",
-      "args": {
-        "scope": "Saturday"
-      },
-      "result": {
-        "jsonrpc": "2.0",
-        "id": 11,
-        "result": {
-          "content": [
-            {
-              "type": "text",
-              "text": "Times are America/Bogota (GMT-5); verdicts include a 30-minute rollback buffer after each change. In Saturday night window: 22 tracked change(s); a plain change calendar shows 28 overlap warning(s) between changes on the same service; Last Path finds 3 real outage(s) (about $151,167 at risk), 1 case(s) with no redundancy left and 0 planned single-change outage(s).\n\nSaturday night window · Sat, Dec 26, 00:00 – 06:00:\n- OUTAGE: ITO-9646 \"Kernel patch on web-1\" + ITO-9647 \"Kernel patch on web-2\" + ITO-9648 \"Kernel patch on web-3\" together take down Online store (80 min) Sat, Dec 26, 04:10 – 05:30; about $86,667 at risk; every working path is cut (web-1 and web-2 and web-3 down). Just before and after it, ITO-9646 + ITO-9647 leave Online store with no spare for 10 min.\n- OUTAGE: ITO-9644 \"Reboot sso-1 after OS patching\" + ITO-9645 \"Patch sso-2 operating system\" together take down Customer login (SSO) (50 min), HR portal (50 min) Sat, Dec 26, 02:20 – 03:10; about $37,500 at risk; every working path is cut (sso-1 and sso-2 down).\n- OUTAGE: ITO-9642 \"Patch pay-db-2 (database security update)\" + ITO-9643 \"Firmware upgrade on storage array SAN-A\" together take down Payroll (90 min) Sat, Dec 26, 01:30 – 03:00; about $27,000 at risk; every working path is cut (pay-db-2 and san-a down).\n- NO REDUNDANCY LEFT (still up): ITO-9649 \"Patch domain controller ad-dc-1\" + ITO-9650 \"Patch domain controller ad-dc-2\" leave Customer login (SSO), Payroll, Email with no spare: everything depends on ad-dc-3 Sat, Dec 26, 03:30 – 04:30.\n\nFacts to verify before the CAB (assumptions in the service map that would change these verdicts; they cover the whole schedule, not only this window):\n- If the group \"Store database (primary / replica)\" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $345,000 more downtime cost.\n- If the group \"Core switches\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting and HR portal, with about $235,625 more downtime cost.\n- If the group \"DNS servers\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and HR portal, with about $235,500 more downtime cost.\n- If the group \"Load balancers\" must have 2 of 2 up (not 1): 1 more outage on Customer login (SSO), Online store, Payments API and HR portal, with about $232,500 more downtime cost.\n- If the group \"Internet uplinks\" must have 2 of 2 up (not 1): a single change on its own takes down Online store, Payments API and Email; the periods with no redundancy left on Email change, with about $223,333 more downtime cost."
-            }
-          ],
-          "isError": false,
-          "structuredContent": {
-            "content": "Times are America/Bogota (GMT-5); verdicts include a 30-minute rollback buffer after each change. In Saturday night window: 22 tracked change(s); a plain change calendar shows 28 overlap warning(s) between changes on the same service; Last Path finds 3 real outage(s) (about $151,167 at risk), 1 case(s) with no redundancy left and 0 planned single-change outage(s).\n\nSaturday night window · Sat, Dec 26, 00:00 – 06:00:\n- OUTAGE: ITO-9646 \"Kernel patch on web-1\" + ITO-9647 \"Kernel patch on web-2\" + ITO-9648 \"Kernel patch on web-3\" together take down Online store (80 min) Sat, Dec 26, 04:10 – 05:30; about $86,667 at risk; every working path is cut (web-1 and web-2 and web-3 down). Just before and after it, ITO-9646 + ITO-9647 leave Online store with no spare for 10 min.\n- OUTAGE: ITO-9644 \"Reboot sso-1 after OS patching\" + ITO-9645 \"Patch sso-2 operating system\" together take down Customer login (SSO) (50 min), HR portal (50 min) Sat, Dec 26, 02:20 – 03:10; about $37,500 at risk; every working path is cut (sso-1 and sso-2 down).\n- OUTAGE: ITO-9642 \"Patch pay-db-2 (database security update)\" + ITO-9643 \"Firmware upgrade on storage array SAN-A\" together take down Payroll (90 min) Sat, Dec 26, 01:30 – 03:00; about $27,000 at risk; every working path is cut (pay-db-2 and san-a down).\n- NO REDUNDANCY LEFT (still up): ITO-9649 \"Patch domain controller ad-dc-1\" + ITO-9650 \"Patch domain controller ad-dc-2\" leave Customer login (SSO), Payroll, Email with no spare: everything depends on ad-dc-3 Sat, Dec 26, 03:30 – 04:30.\n\nFacts to verify before the CAB (assumptions in the service map that would change these verdicts; they cover the whole schedule, not only this window):\n- If the group \"Store database (primary / replica)\" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $345,000 more downtime cost.\n- If the group \"Core switches\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Payments API, Email, Warehouse scanning, Reporting and HR portal, with about $235,625 more downtime cost.\n- If the group \"DNS servers\" must have 2 of 2 up (not 1): 1 more outage on Payroll, Customer login (SSO), Online store, Email, Warehouse scanning and HR portal, with about $235,500 more downtime cost.\n- If the group \"Load balancers\" must have 2 of 2 up (not 1): 1 more outage on Customer login (SSO), Online store, Payments API and HR portal, with about $232,500 more downtime cost.\n- If the group \"Internet uplinks\" must have 2 of 2 up (not 1): a single change on its own takes down Online store, Payments API and Email; the periods with no redundancy left on Email change, with about $223,333 more downtime cost."
-          }
-        }
-      }
-    },
-    {
-      "name": "check-window_development",
-      "args": {
-        "configurationItems": "san-b",
-        "start": "Saturday 01:30",
-        "durationMinutes": 60
-      },
-      "result": {
-        "jsonrpc": "2.0",
-        "id": 12,
-        "result": {
-          "content": [
-            {
-              "type": "text",
-              "text": "What-if: san-b down Sat, Dec 26, 01:30 – 02:30 (GMT-5), plus a 30-minute rollback buffer. Services that depend on it: Payroll, Online store, Payments API, Warehouse scanning, Reporting.\nIt fits inside the Saturday night window, rollback buffer included.\nThis work takes Reporting down on its own (a planned outage).\nTogether with ITO-9643 it takes down Online store, Payments API, Warehouse scanning Sat, Dec 26, 01:30 – 03:00: every working path is cut (san-a and san-b down).\nPayroll is already down then because of ITO-9642 + ITO-9643 (Sat, Dec 26, 01:30 – 03:00); this work adds to that outage.\nNothing was saved."
-            }
-          ],
-          "isError": false,
-          "structuredContent": {
-            "content": "What-if: san-b down Sat, Dec 26, 01:30 – 02:30 (GMT-5), plus a 30-minute rollback buffer. Services that depend on it: Payroll, Online store, Payments API, Warehouse scanning, Reporting.\nIt fits inside the Saturday night window, rollback buffer included.\nThis work takes Reporting down on its own (a planned outage).\nTogether with ITO-9643 it takes down Online store, Payments API, Warehouse scanning Sat, Dec 26, 01:30 – 03:00: every working path is cut (san-a and san-b down).\nPayroll is already down then because of ITO-9642 + ITO-9643 (Sat, Dec 26, 01:30 – 03:00); this work adds to that outage.\nNothing was saved."
-          }
-        }
-      }
-    },
-    {
-      "name": "explain-change_development",
-      "args": {
-        "issueKey": "ITO-9642"
-      },
-      "result": {
-        "jsonrpc": "2.0",
-        "id": 13,
-        "result": {
-          "content": [
-            {
-              "type": "text",
-              "text": "ITO-9642 \"Patch pay-db-2 (database security update)\" takes down pay-db-2 Sat, Dec 26, 01:00 – 03:00 (GMT-5). Services that depend on it: Payroll.\nOn its own it is safe: every affected service keeps a working path.\nTogether with ITO-9643 \"Firmware upgrade on storage array SAN-A\" it takes down Payroll Sat, Dec 26, 01:30 – 03:00: every working path is cut (pay-db-2 and san-a down)."
-            }
-          ],
-          "isError": false,
-          "structuredContent": {
-            "content": "ITO-9642 \"Patch pay-db-2 (database security update)\" takes down pay-db-2 Sat, Dec 26, 01:00 – 03:00 (GMT-5). Services that depend on it: Payroll.\nOn its own it is safe: every affected service keeps a working path.\nTogether with ITO-9643 \"Firmware upgrade on storage array SAN-A\" it takes down Payroll Sat, Dec 26, 01:30 – 03:00: every working path is cut (pay-db-2 and san-a down)."
-          }
-        }
-      }
-    },
-    {
-      "name": "what-if-move_development",
-      "args": {
-        "issueKey": "ITO-9642",
-        "newStart": "Saturday 03:00"
-      },
-      "result": {
-        "jsonrpc": "2.0",
-        "id": 14,
-        "result": {
-          "content": [
-            {
-              "type": "text",
-              "text": "What-if: ITO-9642 moved from Sat, Dec 26, 01:00 – 03:00 to Sat, Dec 26, 03:00 – 05:00 (GMT-5).\nIt fits inside the Saturday night window, rollback buffer included.\nITO-9642 is safe on its own: every affected service keeps a working path.\nIt does not combine with any scheduled change into an outage or a loss of redundancy.\nNothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item."
-            }
-          ],
-          "isError": false,
-          "structuredContent": {
-            "content": "What-if: ITO-9642 moved from Sat, Dec 26, 01:00 – 03:00 to Sat, Dec 26, 03:00 – 05:00 (GMT-5).\nIt fits inside the Saturday night window, rollback buffer included.\nITO-9642 is safe on its own: every affected service keeps a working path.\nIt does not combine with any scheduled change into an outage or a loss of redundancy.\nNothing was saved. To move it for real, ask CAB Prep to propose a re-slot or edit the window in the work item."
-          }
-        }
-      }
-    }
-  ]
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0
+  },
+  "ok": true
 }

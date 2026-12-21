@@ -8,14 +8,24 @@ import { previewMap, replaceMap } from './features.js';
 import { requireAdmin } from './service.js';
 import * as store from './store.js';
 
+// A large schema can have thousands of attributes. Never truncate the
+// reference list (it determines which dependencies the admin can exclude).
+// Leave room under the 5 MB Forge response limit for the resolver envelope.
+function forSetup(result) {
+  if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 4_500_000) {
+    throw new Error('The Assets result is too large to show. Choose a smaller schema or narrow the service query.');
+  }
+  return result;
+}
+
 export async function assetsSchemas() {
   await requireAdmin();
-  return assetsReader().schemas();
+  return forSetup(await assetsReader().schemas());
 }
 
 export async function assetsOptions(schemaId) {
   await requireAdmin();
-  return assetsReader().options(schemaId);
+  return forSetup(await assetsReader().options(schemaId));
 }
 
 const sameSource = (a, b) => a?.mapSource === 'assets' && b?.mapSource === 'assets'
@@ -42,27 +52,30 @@ async function failure(snapshot, error) {
 }
 
 async function fromSetup(payload, apply) {
+  // Forge's UI deadline is 25 s. Stop the entire Assets read at 13 s,
+  // reserve 8 s for rebinding/validation and leave room for the response.
   const deadline = Date.now() + 21_000;
   await requireAdmin();
   const config = configuration(payload.config);
   const snapshot = await store.getSettings();
+  // Older saved selections have neither text fields nor overrides.
+  const rereading = snapshot.mapSource === 'assets' && snapshot.assets?.config &&
+    isDeepStrictEqual(configuration(snapshot.assets.config), config);
   let assets;
   try {
     assets = await assetsReader({ deadline: deadline - 8000 }).map(config);
     // Bind both the contents and the choices (including excluded attributes)
     // to the same map version and orphan set as a CSV preview.
-    const token = JSON.stringify([config, assets.schemaName, assets.topology, assets.warnings]);
+    const token = JSON.stringify([config, assets.schemaName, assets.topology, assets.warnings, assets.suggestions]);
     if (apply) return await replaceMap(token, { assets, deadline, previewHash: payload.previewHash || '',
       force: payload.force, browserTz: payload.tz });
     const preview = await previewMap(token, { assets, deadline: deadline - 1000 });
-    if (!preview.ok && isDeepStrictEqual(snapshot.assets?.config, config)) {
+    if (!preview.ok && rereading) {
       await failure(snapshot, new Error('The map has errors. ' + preview.report.errors.slice(0, 3).join(' ')));
     }
-    return preview;
+    return forSetup({ ...preview, notRead: assets.notRead, suggestions: assets.suggestions });
   } catch (error) {
-    if (snapshot.mapSource === 'assets' && isDeepStrictEqual(snapshot.assets?.config, config)) {
-      await failure(snapshot, error);
-    }
+    if (rereading) await failure(snapshot, error);
     throw error;
   }
 }

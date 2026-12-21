@@ -13,14 +13,51 @@ export const fallbackJql = 'labels = last-path ORDER BY created DESC';
 export const changeJql = 'issuetype = Change AND statusCategory != Done ORDER BY created DESC';
 export const demoJql = 'labels = last-path-demo ORDER BY created ASC';
 
+// Build an editable suggestion from actual workflow names. "Awaiting
+// approval" is different from "Approved". Quote every Jira name as a
+// literal so that a custom status cannot add an operator to the search.
+export function suggestedPins(statuses) {
+  const names = new Map();
+  for (const { name } of statuses) {
+    if (typeof name !== 'string' || /[\r\n]/.test(name)) continue;
+    if (/\b(?:not|unapproved|unscheduled|cancelled|canceled|rejected|declined)\b/i.test(name)) continue;
+    if (/\b(?:approved|scheduled|implementing|(?:ready|awaiting|pending) (?:for )?(?:implementation|deployment))\b/i.test(name)) {
+      names.set(lower(name), name);
+    }
+  }
+  if (!names.size) return '';
+  const values = [...names.values()].sort().map((name) => '"' + name.replace(/["\\]/g, '\\$&') + '"');
+  const query = 'status in (' + values.join(', ') + ')';
+  if (query.length > 16000) throw new Error('Too many matching statuses.');
+  return query;
+}
+
+// JSM installs this read-only input under a different customfield id on
+// each site. Prefer the service entity schema when the field is renamed
+// or translated. A similarly named text or Assets field is not evidence.
+const serviceType = /(?:^|:)service-entity(?:-field)?(?:-cftype)?$/i;
+function serviceCandidate(f) {
+  const schema = f.schema || {};
+  const named = [f.name, f.untranslatedName].some((name) => lower(name) === 'affected services');
+  if (serviceType.test(schema.custom) || serviceType.test(schema.items) || serviceType.test(schema.type)) return named ? 3 : 2;
+  if (named && !schema.custom && (!schema.type || schema.type === 'array') && schema.items !== 'option') return 1;
+  return 0;
+}
+
 export function discover(fields, issueTypes = []) {
   const datetimeFields = [];
   const ciFields = [];
+  const services = [];
   for (const f of fields) {
     const id = f.fieldId || f.id || f.key;
     const name = f.name || id;
     const schema = f.schema || {};
     const custom = schema.custom;
+    const rank = serviceCandidate(f);
+    if (/^customfield_\d+$/.test(id) && rank) {
+      services.push({ id, name, rank });
+      continue; // Never offer a service reference as an editable item field.
+    }
     // Assets is read-only in Last Path. Do not require a Jira set operation.
     if (/^customfield_\d+$/.test(id) && custom === 'com.atlassian.jira.plugins.cmdb:cmdb-object-cftype') {
       ciFields.push({ id, name, kind: 'assets' });
@@ -43,13 +80,16 @@ export function discover(fields, issueTypes = []) {
     || ciFields.find((f) => f.id === 'labels') || null;
   const change = issueTypes.some((t) => [t.name, t.untranslatedName].some((s) => /^(\[system\] )?change$/i.test(s)));
   const suggested = { jql: change ? changeJql : fallbackJql, startField, endField, ciField, ciPrefix: ciField?.kind === 'labels' ? 'ci:' : '' };
-  return { datetimeFields, ciFields, suggested };
+  const best = Math.max(0, ...services.map((f) => f.rank));
+  const candidates = services.filter((f) => f.rank === best);
+  const affectedServicesField = candidates.length === 1 ? { id: candidates[0].id, name: candidates[0].name } : null;
+  return { datetimeFields, ciFields, suggested, affectedServicesField };
 }
 
 // A word fragment such as "ci" also matches "city". Legacy mappings with
 // an empty or unsafe prefix use the same safe default as the editor.
 const validPrefix = (value) => typeof value === 'string' && /^[^\s]{1,99}[:._/-]$/.test(value);
-const prefixOf = (source) => validPrefix(source.ciPrefix) ? source.ciPrefix : 'ci:';
+export const prefixOf = (source) => validPrefix(source.ciPrefix) ? source.ciPrefix : 'ci:';
 const PIN = 'last-path-pinned';
 const ROLLING = 'last-path-rolling';
 const RESERVED = [PIN, ROLLING, jira.MOVED];
@@ -83,7 +123,7 @@ export function mapping(input, catalogue) {
   const warning = prefixWarning({ ciField: field, ciPrefix });
   if (warning) throw new Error(warning);
   return { mode: 'jira', jql: jql.trim(), excludeRestricted, ...(pinJql.trim() ? { pinJql: pinJql.trim() } : {}), startField: start, endField: end, ciField: field,
-    ciPrefix: field.kind === 'labels' ? ciPrefix : '', lastSync: null };
+    affectedServicesField: catalogue?.affectedServicesField ?? null, ciPrefix: field.kind === 'labels' ? ciPrefix : '', lastSync: null };
 }
 
 export const fieldNames = (source) => ({
@@ -95,7 +135,15 @@ export const isPinned = (labels) => Array.isArray(labels) && labels.some((label)
 export const searchPinnedMessage = 'Pinned: Last Path will not move it (matches the keep-in-place search)';
 export const pinnedMessage = 'Pinned: Last Path will not move it';
 export const assetField = (s) => s.ciField.kind === 'assets' ? s.ciField.id : undefined;
-export const fieldIds = (s) => [...new Set(['summary', 'status', 'resolution', s.startField.id, s.endField.id, s.ciField.id, 'labels'])];
+// The new read-only context cannot affect a verdict. Discovering it on an
+// existing installation must not invalidate all reviewed item versions.
+const workFieldIds = (s) => [...new Set(['summary', 'status', 'resolution', s.startField.id, s.endField.id, s.ciField.id, 'labels'])];
+export const fieldIds = (s) => s.affectedServicesField ? [...workFieldIds(s), s.affectedServicesField.id] : workFieldIds(s);
+export function affectedValues(fields, source) {
+  const value = source.affectedServicesField && fields[source.affectedServicesField.id];
+  const list = value?.fieldId || Array.isArray(value?.value) ? value.value : value;
+  return [].concat(list ?? []).filter((v) => v != null && (typeof v === 'object' ? Object.keys(v).length > 0 : String(v).trim()));
+}
 const declined = /\b(declined|cancelled|canceled|rejected|withdrawn|abandoned)\b/i;
 const rejected = (f) => [f.status, f.resolution].some((v) => declined.test(v?.name || v || ''));
 
@@ -266,15 +314,17 @@ export function parseIssue(issue, source, matcher, settings, prior) {
   const historical = prior?.origin === 'jira' && prior.start === start && prior.end === end &&
     end + (prior.bufferMin ?? settings.bufferMin ?? 30) * 60000 <= Date.now();
   const version = createHash('sha256').update(JSON.stringify([
-    jira.sourceJql(source), source.ciPrefix, ...fieldIds(source).slice(1),
+    jira.sourceJql(source), source.ciPrefix, ...workFieldIds(source).slice(1),
     Number.isFinite(start) ? start : a, Number.isFinite(end) ? end : b,
     f[source.ciField.id], f.status?.name ?? f.status, f.resolution?.name ?? f.resolution, pinned, ...labels.map((label) => label === ROLLING ? true : label),
   ])).digest('hex');
   const assetRefs = [];
   const items = matcher.parse(f[source.ciField.id], source, undefined, assetRefs);
+  const servicesOnly = !items.cis.length && !items.unknown.length && affectedValues(f, source).length > 0;
   const work = historical ? workFields(prior) : parseWork(labels, items.cis.length + items.unknown.length, start, end);
   return { version, pinned, ...work, key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
-    end: Number.isFinite(end) ? end : null, ...items, ...(assetRefs.length ? { assetRefs } : {}), ...(problem ? { problem } : {}) };
+    end: Number.isFinite(end) ? end : null, ...items, ...(servicesOnly ? { servicesOnly } : {}),
+    ...(assetRefs.length ? { assetRefs } : {}), ...(problem ? { problem } : {}) };
 }
 
 export function rowFrom(id, parsed, prior) {
@@ -285,6 +335,10 @@ export function rowFrom(id, parsed, prior) {
   const searchPinned = parsed.searchPinned ?? prior?.searchPinned ?? false;
   const row = { ...prior, id, key, summary, start, end, pinned: pinned || searchPinned,
     ...(searchPinned || prior?.searchPinned != null ? { searchPinned, labelPinned: pinned } : {}), origin: 'jira', jiraVersion: parsed.version, cis: items.length ? items : ['(no configuration items)'] };
+  // Never persist the native service names or ids. A direct user read in
+  // the sidebar provides them, independently from this coverage flag.
+  if (parsed.servicesOnly) row.servicesOnly = true;
+  else delete row.servicesOnly;
   replaceWork(row, parsed);
   if (parsed.assetRefs) row.assetRefs = parsed.assetRefs;
   else delete row.assetRefs;
@@ -385,7 +439,7 @@ export function matchesRow(before, previous) {
 
 export async function writeIssue(source, row, topology, {
   deadline, readBy = deadline, confirmBy = deadline, previous, missing, settings = {}, demo = false, datesOnly = false, guard,
-  demoDowntimeMin,
+  demoDowntimeMin, expectedKey,
 } = {}) {
   // Include Jira's update time for the two direct reads only. A site
   // rule can inspect fields outside the mapped set. Keep this out of
@@ -404,6 +458,10 @@ export async function writeIssue(source, row, topology, {
   const parse = (issue) => checkAssets(parseIssue(issue, source, matcher, settings, previous), blocked, topology);
   const current = await jira.issueFields(row.id, ids, readBy, demo, assetField(source));
   const before = parse(current);
+  // A Jira transfer can preserve every mapped field and the issue id.
+  // The reviewed key must still identify this project on the first read
+  // as well as on the last check before the date write.
+  if (expectedKey && current.key !== expectedKey) throw Object.assign(new Error(changedMessage), { conflict: before });
   // A demo rollover can discover a new pin after its initial bulk read.
   // Keep the actual Jira occurrence instead of falling back to shifted dates.
   if (demo && datesOnly && before.pinned && !before.problem) {
@@ -430,15 +488,22 @@ export async function writeIssue(source, row, topology, {
     if (ci.kind === 'options' && !meta) throw new Error(`${ci.name} is not on the edit screen of this work item.`);
     fields[ci.id] = demo && ci.kind === 'text' ? row.cis.join(', ') : ciValue(source, row, current.fields[ci.id], meta, matcher);
   }
-  const addLabels = [];
+  const labelEdits = [];
+  // A full demo reset owns this marker, a week rollover does not.
+  // Jira accepts either a replacement or incremental edits on Labels.
+  const reset = demo && !datesOnly;
+  if (reset && current.fields.labels?.includes(jira.MOVED)) {
+    if (fields.labels) fields.labels = fields.labels.filter((label) => label !== jira.MOVED);
+    else labelEdits.push({ remove: jira.MOVED });
+  }
   for (const label of restore) {
     if (!Array.isArray(current.fields.labels)) throw new Error('Jira did not return the demo labels.');
     if (current.fields.labels.includes(label)) continue;
     // Jira permits a field in either "fields" or "update", never both.
     if (fields.labels) fields.labels.push(label);
-    else addLabels.push({ add: label });
+    else labelEdits.push({ add: label });
   }
-  if (!Object.keys(fields).length && !addLabels.length) return { row: rowFrom(row.id, before, row), written: false };
+  if (!Object.keys(fields).length && !labelEdits.length) return { row: rowFrom(row.id, before, row), written: false };
   const chosen = [source.startField, source.endField, ci];
   if (!demo && source.pinJql && (before.start !== row.start || before.end !== row.end)) {
     const hits = await jira.pinMatches(source.pinJql, [row.id], readBy);
@@ -473,8 +538,8 @@ export async function writeIssue(source, row, topology, {
   };
   const pending = (e) => Object.assign(e, { ambiguous: true, writePending: true, confirm });
   const markMoved = datesOnly && !demo && !current.fields.labels?.includes(jira.MOVED);
-  if (markMoved) addLabels.push({ add: jira.MOVED });
-  try { await jira.updateFields(row.id, fields, deadline, demo, addLabels); }
+  if (markMoved) labelEdits.push({ add: jira.MOVED });
+  try { await jira.updateFields(row.id, fields, deadline, demo, labelEdits); }
   catch (e) {
     if (jira.uncertainWrite(e)) throw pending(e);
     if (markMoved && e.body?.errors?.labels) throw new Error('Jira refused the last-path-moved label. Check that Labels is editable before trying again.');
@@ -498,7 +563,8 @@ export async function writeIssue(source, row, topology, {
     return { row: rowFrom(row.id, parsed, row), written: true, changed, parsed, labelled: fresh.fields.labels?.includes(jira.MOVED) === true };
   }
   const confirmed = confirm(parsed);
-  if (!confirmed || restore.some((label) => !fresh.fields.labels?.includes(label))) {
+  if (!confirmed || restore.some((label) => !fresh.fields.labels?.includes(label)) ||
+      (reset && fresh.fields.labels?.includes(jira.MOVED))) {
     throw Object.assign(new Error('Jira did not confirm the requested field values. Re-check the work item.'), { conflict: parsed });
   }
   return { row: confirmed, written: true };

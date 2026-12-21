@@ -6,8 +6,8 @@ import * as store from './store.js';
 import * as jira from './jira.js';
 import { parseWork, replaceWork, sameWork } from './work.js';
 import { literals } from './jql.js';
-import { ambiguousAssets, assetField, checkAssets, ciMatcher, discover, fieldIds, fieldNames, mapping, parseIssue,
-  rowFrom, matchesRow, prefixWarning, sameItems } from './fields.js';
+import { affectedValues, ambiguousAssets, assetField, checkAssets, ciMatcher, discover, fieldIds, fieldNames, mapping, parseIssue,
+  rowFrom, matchesRow, prefixOf, prefixWarning, sameItems } from './fields.js';
 
 const STALE_MS = 120000;
 const MAX = store.MAX_CHANGES;
@@ -21,6 +21,73 @@ const blank = () => ({
   evidence: {}, unknownCis: [], unknownCount: 0, errors: [], partial: false,
 });
 const jiraRow = (c) => c.origin === 'jira';
+// Only count work the viewer can browse, even on the administrator's page.
+export const servicesOnlyCount = (rows, visible) => rows.filter((c) => c.servicesOnly && visible[c.id]).length;
+
+export function servicesOnlyNote(row, source) {
+  if (!row?.servicesOnly) return {};
+  const field = source.ciField;
+  const name = field?.name && field.name.length <= 80 ? field.name : 'the configured item field';
+  const prefix = field?.kind === 'labels' ? ` using the prefix ${prefixOf(source)}` : '';
+  return { servicesOnly: true,
+    servicesOnlyWarning: 'Not checked · this change names services, not the items it takes down',
+    servicesOnlyFix: `Add the items it takes down to ${name} in Jira${prefix} and re-check.` };
+}
+
+// Resolve the user's current field against the current map. Prefer ids,
+// including a full service ARI or its service id. Duplicate names must
+// never pick a service arbitrarily. These matches are for display only.
+const scalar = (value) => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+const fold = (v) => scalar(v).toLowerCase().replace(/\s+/g, ' ');
+const serviceId = (v) => /^ari:cloud:[^:]+::service\//i.test(v) ? v.split('/').at(-1) : v;
+export function matchAffectedServices(values, services = []) {
+  const ids = new Map();
+  const names = new Map();
+  const index = (table, raw, service) => {
+    const key = fold(raw);
+    if (key) table.set(key, table.has(key) && table.get(key) !== service ? null : service);
+  };
+  for (const service of services) {
+    index(ids, service.id, service);
+    index(ids, serviceId(service.id), service);
+    index(names, service.name, service);
+  }
+  return values.map((entry) => {
+    const raw = scalar(entry) || scalar(entry?.value);
+    const id = scalar(entry?.id) || scalar(entry?.serviceId) || scalar(entry?.ari) || raw;
+    const name = scalar(entry?.name) || scalar(entry?.serviceName) || scalar(entry?.displayName) || scalar(entry?.label);
+    const byId = ids.has(fold(id)) ? ids.get(fold(id)) : ids.get(fold(serviceId(id)));
+    const service = byId === undefined ? names.get(fold(name || raw)) : byId;
+    return { ...(id ? { id } : {}), ...(name ? { name } : {}),
+      ...(service ? { mapId: service.id, mapName: service.name || service.id } : {}) };
+  });
+}
+
+// Long or repeated map names must leave room for the verdict and diagrams.
+// Keep whole matches and disclose any services that only fit in Jira.
+function sidebarServices(values, services) {
+  if (!values.length) return {};
+  const affectedServices = [];
+  let room = 64 * 1024;
+  for (const row of matchAffectedServices(values.slice(0, 100), services)) {
+    room -= Buffer.byteLength(JSON.stringify(row)) + 1;
+    if (room < 0) break;
+    affectedServices.push(row);
+  }
+  return { affectedServices, affectedServicesOmitted: values.length - affectedServices.length };
+}
+
+// Upgrade existing Jira connections on their next read. Refresh the
+// optional binding on a fresh hourly traversal as sites can add JSM later.
+// A catalogue timeout must not block reads of dates, items or pins.
+async function detectServices(source, deadline, refresh = false) {
+  if (source.affectedServicesField !== undefined && !refresh) return;
+  try {
+    const fields = await jira.allFields(Math.min(Date.now() + 1000, (deadline ?? Infinity) - 500));
+    source.affectedServicesField = discover(fields).affectedServicesField;
+  } catch { /* Retain the last binding. The next sync can try discovery again. */ }
+}
+
 const eligible = (s) => s.source?.mode === 'jira' && !s.pendingDemo && !s.removal && !s.resetting;
 function stale(s, scheduled = false) {
   // Do not expire or re-import last week's demo while maintenance is due.
@@ -226,25 +293,30 @@ export async function prepareMapRefresh(topology, deadline = Date.now() + 10000)
     report.unknownCount = 0;
   }
   async function rebind(tracked, mapping, current) {
+    await detectServices(mapping, deadline);
     const field = mapping.ciField.id;
     for (let offset = 0; offset < tracked.length; offset += 100) {
       const chunk = tracked.slice(offset, offset + 100);
       const byId = new Map(chunk.map((row) => [row.id, row]));
-      const issues = await jira.trackedIssues([...byId.keys()], [...new Set([field, 'labels'])], deadline, assetField(mapping));
+      const fields = [...new Set([field, 'labels', mapping.affectedServicesField?.id].filter(Boolean))];
+      const issues = await jira.trackedIssues([...byId.keys()], fields, deadline, assetField(mapping));
       for (const issue of issues) {
         if (issue.fields[field] === undefined) throw new Error('Missing Jira field');
         const row = byId.get(String(issue.id));
         const assetRefs = [];
         const parsed = matcher.parse(issue.fields[field], mapping, undefined, assetRefs);
         const items = [...parsed.cis, ...parsed.unknown];
+        const servicesOnly = !items.length && affectedValues(issue.fields, mapping).length > 0;
         if (!items.length) items.push('(no configuration items)');
-        if (!sameItems(row.cis, items) || JSON.stringify(row.assetRefs || []) !== JSON.stringify(assetRefs)) {
+        if (!!row.servicesOnly !== servicesOnly || !sameItems(row.cis, items) || JSON.stringify(row.assetRefs || []) !== JSON.stringify(assetRefs)) {
           // Recalculate percentage limits when aliases collapse into fewer items.
           if (row.cis.length !== items.length && row.end + (row.bufferMin ?? settings.bufferMin) * 60000 > Date.now()) {
             if (!Array.isArray(issue.fields.labels) && row.batchSize) throw new Error('Missing Jira labels');
             if (Array.isArray(issue.fields.labels)) replaceWork(row, parseWork(issue.fields.labels, items.length, row.start, row.end));
           }
           row.cis = items;
+          if (servicesOnly) row.servicesOnly = true;
+          else delete row.servicesOnly;
           if (assetRefs.length) row.assetRefs = assetRefs;
           else delete row.assetRefs;
           rows.push(row);
@@ -443,7 +515,8 @@ export async function preview(payload) {
     const visible = await jira.visibleIssues([...sample.keys()], { idsOnly: true, deadline: Date.now() + 3500 });
     const allowed = [...sample].filter(([id]) => visible[id]);
     result.sample = allowed.slice(0, 10).map(([, { version, assetRefs, ...item }]) => ({
-      ...item, labelPinned: item.pinned, pinned: item.pinned || item.searchPinned, ...(item.problem ? { problem: problemText[item.problem] } : {}),
+      ...item, ...servicesOnlyNote(item, source), labelPinned: item.pinned, pinned: item.pinned || item.searchPinned,
+      ...(item.problem ? { problem: problemText[item.problem] } : {}),
     }));
     result.count = allowed.length;
     result.hiddenCount = sample.size - allowed.length;
@@ -470,14 +543,16 @@ async function reconcile({ replacement, sourceVersion, automatic = false, schedu
     let diff;
     if (source.mode === 'manual') {
       if (!replacement) return blank();
-      const converted = changes.filter((c) => jiraRow(c) || c.searchPinned != null).map(({ jiraVersion, assetRefs, searchPinned, labelPinned, ...row }) =>
+      const converted = changes.filter((c) => jiraRow(c) || c.searchPinned != null).map(({ jiraVersion, assetRefs, servicesOnly, searchPinned, labelPinned, ...row }) =>
         ({ ...row, pinned: searchPinned ? !!labelPinned : row.pinned, origin: 'manual' }));
       const evidence = Object.fromEntries(converted.map((c) => [c.id, 'u']));
       diff = { report: { ...blank(), evidence, updated: converted.length }, changes: converted, drop: [] };
     } else {
       try {
         const cursor = !replacement && !full && !source.lastSync?.errors?.length && settings.sourceCursor?.revision === state.revision ? settings.sourceCursor : null;
-        diff = await scan(state, source, { automatic, cursor, replacing: !!replacement, deadline: deadline || Date.now() + (automatic ? 1600 : 15000) });
+        const until = deadline || Date.now() + (automatic ? 1600 : 15000);
+        if (!replacement && !settings.demoSource && !cursor) await detectServices(source, until, scheduled);
+        diff = await scan(state, source, { automatic, cursor, replacing: !!replacement, deadline: until });
       } catch (e) {
         diff = { report: { ...blank(), errors: [searchError], partial: true,
           ...(e.jqlError ? { jqlError: e.jqlError } : {}), ...(e.deferred || e.ambiguous ? { timedOut: true } : {}) }, changes: [], drop: [] };
@@ -669,6 +744,7 @@ export async function lookup(id, state, deadline) {
 // confirm the actual fields directly, independent of search indexing.
 export async function readCurrent(id, state, deadline, { asAppIdentity = false } = {}) {
   const s = state.settings.source;
+  if (!state.settings.demoSource) await detectServices(s, deadline);
   const current = await jira.issueFields(id, fieldIds(s), deadline, asAppIdentity, assetField(s));
   const prior = state.changes.find((c) => c.id === id);
   let parsed = parseIssue(current, s, ciMatcher(state.topology), state.settings, prior);
@@ -678,7 +754,8 @@ export async function readCurrent(id, state, deadline, { asAppIdentity = false }
   }
   parsed.searchPinned = !!s.pinJql && !!prior?.searchPinned;
   const hint = parsed.problem === 'noDates' ? 'missing-dates' : parsed.problem;
-  return { parsed, hint };
+  const display = asAppIdentity ? {} : sidebarServices(affectedValues(current.fields, s), state.topology.services);
+  return { parsed, hint, ...display };
 }
 
 export async function refreshOne(id, state, hit, { reload = true } = {}) {
@@ -687,7 +764,8 @@ export async function refreshOne(id, state, hit, { reload = true } = {}) {
   const parsed = hit.parsed;
   let row;
   if (parsed && !parsed.problem) {
-    if (prior?.origin === 'jira' && matchesRow(parsed, prior) && !!parsed.searchPinned === !!prior.searchPinned && prior.key === parsed.key && prior.summary === parsed.summary) return state;
+    if (prior?.origin === 'jira' && matchesRow(parsed, prior) && !!parsed.servicesOnly === !!prior.servicesOnly &&
+        !!parsed.searchPinned === !!prior.searchPinned && prior.key === parsed.key && prior.summary === parsed.summary) return state;
     if (!prior && state.changes.length >= MAX) { hit.hint = 'overCap'; return state; }
     row = rowFrom(id, parsed, prior);
     if (!prior) {
