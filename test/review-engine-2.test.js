@@ -61,7 +61,7 @@ test('F8: finished rolling jobs do not block a plan, but live rollback still cou
   assert.equal(live.moves.length, 0);
 });
 
-test('careo-1: rolling analysis restarts its clock between trials past 1200 ms, still obeying the plan deadline', (t) => {
+test('review-1: rolling analysis restarts its clock between trials past 1200 ms, still obeying the plan deadline', (t) => {
   const input = {
     ...options([service('shop', pool('ab'))], [job('A', 'ab', true), job('B', 'b')]),
     windows: [{ start: 90 * M, end: 120 * M }], rollingBudgetMs: 1200,
@@ -79,7 +79,7 @@ test('careo-1: rolling analysis restarts its clock between trials past 1200 ms, 
   assert.equal(stopped.moves.length, 0);
 });
 
-test('careo-1: each sensitivity variant gets a fresh rolling budget inside the overall cap', (t) => {
+test('review-1: each sensitivity variant gets a fresh rolling budget inside the overall cap', (t) => {
   const groups = ['a', 'b'].map((id) => ({ id, ...pool('xy') }));
   const input = { changes: [job('A', 'x', true)], rollingBudgetMs: 1200,
     topology: { groups, services: groups.map((g) => service(g.id, 'grp:' + g.id)) } };
@@ -100,7 +100,7 @@ test('careo-1: each sensitivity variant gets a fresh rolling budget inside the o
   assert.equal(stopped.facts.length, 1);
 });
 
-test('careo-1: the fixed rolling step cap is distinct from a clock timeout', (t) => {
+test('review-1: the fixed rolling step cap is distinct from a clock timeout', (t) => {
   t.mock.method(performance, 'now', () => 0);
   // Each job may stop either one of the two services, never both.
   // Enumerating these simultaneous choices must still be bounded.

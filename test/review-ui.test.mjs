@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mount } from './fix32-ui.cjs';
+import { mount } from './review-ui.cjs';
 import { context, edits, enable, handlers, item, minute, payload, site, start, stored, subject, svc, to } from './v3/site.mjs';
 
 // Same resolver boundary and envelope as the Forge bridge; only Jira/KVS are fakes.

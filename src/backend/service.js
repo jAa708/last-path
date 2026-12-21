@@ -486,7 +486,7 @@ function factsSignature(state, now) {
   // A start can end an exposure even if no job expires then. Include both sweep boundaries.
   const livePhase = state.changes.map((c) => now < c.start ? 0 : now < engine.changeEnd(c) ? 1 : 2);
   // Discard pre-upgrade scans which did not compare covered causes or change verdicts.
-  return digest(['facts-v3.2-fix32c', state.revision, state.settings.topologyVersion || 0, scheduleSig(state.changes), livePhase, Math.floor(now / HOUR)]);
+  return digest(['facts-v3.2', state.revision, state.settings.topologyVersion || 0, scheduleSig(state.changes), livePhase, Math.floor(now / HOUR)]);
 }
 async function factsFor(state, now, { cacheOnly = false, persist = false } = {}) {
   const sig = factsSignature(state, now);

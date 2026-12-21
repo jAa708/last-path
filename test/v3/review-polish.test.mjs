@@ -1,4 +1,4 @@
-// Director polish after the careo of fix round 3: demo writes wait out a rate limit once, user edits never
+// Polish after the last review: demo writes wait out a rate limit once, user edits never
 // replay a PUT, and minutes shown to people carry at most one decimal while pricing keeps exact intervals.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -14,7 +14,7 @@ function hook(t, who, check) {
   }));
 }
 
-site('careo-3 · a demo PUT waits out one rate limit and lands; no internal option reaches Jira', async (t) => {
+site('review-3 · a demo PUT waits out one rate limit and lands; no internal option reaches Jira', async (t) => {
   const row = item();
   let calls = 0;
   let leaked = false;
@@ -31,7 +31,7 @@ site('careo-3 · a demo PUT waits out one rate limit and lands; no internal opti
   assert.equal(row.fields[from], time(start + 30 * minute));
 });
 
-site('careo-3 · a user PUT still refuses to replay after a rate limit', async (t) => {
+site('review-3 · a user PUT still refuses to replay after a rate limit', async (t) => {
   const row = item();
   let calls = 0;
   hook(t, 'asUser', (path, opts, next) => {
@@ -44,7 +44,7 @@ site('careo-3 · a user PUT still refuses to replay after a rate limit', async (
   assert.equal(row.fields[from], time(start));
 });
 
-test('careo-3 · minutes on screen carry at most one decimal; a short real overlap never shows 0', () => {
+test('review-3 · minutes on screen carry at most one decimal; a short real overlap never shows 0', () => {
   const topology = {
     cis: [['a', 'Server A', 'DC1'], ['b', 'Server B', 'DC2']],
     groups: [{ id: 'g', name: 'Pair', k: 1, of: ['ci:a', 'ci:b'] }],

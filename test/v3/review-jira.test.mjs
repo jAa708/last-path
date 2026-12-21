@@ -289,7 +289,7 @@ site('F26 · a user without saved filter access can still plan, edit and check a
   assert.equal(attempted, 0);
 });
 
-site('careo-5 · repeated board reads reuse stored pins, including manual rows outside the import search', async (t) => {
+site('review-5 · repeated board reads reuse stored pins, including manual rows outside the import search', async (t) => {
   const a = item();
   a.labels = [];
   await svc.saveChange(subject(a), payload);

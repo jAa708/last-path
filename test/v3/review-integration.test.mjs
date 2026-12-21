@@ -143,7 +143,7 @@ site('F37 pantallas-7/13 new rolling work uses point four for notes, never point
   assert.match(manifest, /rolling:\s+title: Rolling work\s+type: boolean\s+required: false/);
 });
 
-site('F6 replay the director’s eight Jira changes in displayed order and confirm every step', async () => {
+site('F6 replay the reviewer’s eight Jira changes in displayed order and confirm every step', async () => {
   const at = (m) => now + m * minute;
   const topology = shape('0123456', ['03','625','025','102'].map(pool));
   topology.services.forEach((s, n) => { s.costPerHour = n + 1; });

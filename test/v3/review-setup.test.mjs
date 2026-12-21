@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   site, handlers, svc, features, store, memory, jira, context, item, start, minute, now, day, time, map, enable, stored, subject, api,
 } from './site.mjs';
-import { mount } from '../fix32-ui.cjs';
+import { mount } from '../review-ui.cjs';
 import { importMap, mapHealth } from '../../src/engine/extras.js';
 
 const { adminHandler } = handlers;
@@ -29,7 +29,7 @@ async function packText() {
   return JSON.stringify(result.description);
 }
 
-site('F3 / careo-1 · a clock limit cannot become a Safe statement or a combinations warning in CAB and what-if', async (t) => {
+site('F3 / review-1 · a clock limit cannot become a Safe statement or a combinations warning in CAB and what-if', async (t) => {
   await series(['ab', 'cd']);
   rolling('a,b,c');
   const other = item('d');
@@ -352,7 +352,7 @@ site('F29 · CAB run-up separates alternatives and anonymizes restricted partici
   assert.ok(!text.includes(privateA.key));
 });
 
-site('careo-4 · time zone setup tells the administrator what to do', async () => {
+site('review-4 · time zone setup tells the administrator what to do', async () => {
   await assert.rejects(svc.setTimeZone({ tz: 'Not/Real' }), /Choose a time zone from the list\./);
   memory.set('settings', { tz: 'UTC', resetting: {} });
   await assert.rejects(svc.setTimeZone({ tz: 'Europe/Paris', previous: 'UTC' }),
