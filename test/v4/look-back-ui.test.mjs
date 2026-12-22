@@ -45,7 +45,7 @@ test('look-back prefills but collapses the search, then submits the selected per
   assert.deepEqual(calls, [{ days: 180, jql: edited }]);
 
   const result = render();
-  assert.match(result.text, /In the last 180 days, 1 pair or group.*20 minutes of downtime.*up to \$1,?500 \(outside business hours\).*1 pair of changes overlapped on a service they share.*Payroll.*Dec 4.*20 minutes.*OPS-5.*Reboot primary.*Last Path checked 2 changes/s);
+  assert.match(result.text, /In the last 180 days, 1 pair or group.*Last Path checked 2 changes.*20 minutes of downtime.*up to \$1,?500 \(outside business hours\).*1 pair of changes overlapped on a service they share.*Payroll.*Dec 4.*20 minutes.*OPS-5.*Reboot primary/s);
   assert.ok(result.nodes.some(({ type, props }) => type === 'Link' && props.href === '/browse/OPS-5'));
   assert.ok(result.text.includes(limit));
   result.button('Show the search Jira ran').onClick();

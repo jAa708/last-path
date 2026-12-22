@@ -205,7 +205,8 @@ The [coding-agent skill](../skills/last-path-cab/SKILL.md) includes parsing and 
 
 The [production run of 22 December 2026 (UTC)](mcp-live-run-2026-12-22.json) called version 4.3 through a standard
 MCP client. All eleven tools passed, and so did the expected `unknown-item` refusal for `web-9`. The server listed
-ten tools with `readOnlyHint: true`. The eleventh, `draft-service-map`, stores a draft for an administrator to review.
+ten tools with `readOnlyHint: true`. The eleventh, `draft-service-map`, stores a draft for an administrator to review. In that run a stored draft answered
+`unchecked` with its `draftId`; we repeated it on the final build that day and it answers `draft-saved`.
 The [version 4.2 run](mcp-live-run-2026-12-21.json) stays for comparison. On 21 December an [outside coding agent](mcp-external-agent-2026-12-21.md)
 checked a storage deployment with an earlier version. It had to try two times by hand; `suggest-safe-start` now
 accepts the work's own planned downtime and answers that question in one call.

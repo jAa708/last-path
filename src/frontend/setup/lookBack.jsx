@@ -56,12 +56,13 @@ function LookBackResult({ result, timeZone }) {
   return (
     <Stack space="space.100">
       <Rich weight="bold">{resultLine(result)}</Rich>
+      {/* How much of the calendar this answer covers belongs beside the answer. */}
+      <Text>{`Last Path checked ${plural(result.checked, 'change')} out of ${result.read} it read.`}</Text>
       {result.outages ? <Text>{`${plural(result.outageMinutes, 'minute')} of downtime across the affected services${result.costAtRisk ? `, up to ${money(result.costAtRisk)} (${result.costBasis})` : ''}.`}</Text> : null}
       {result.checked ? <Text>{`${plural(result.calendarWarnings, 'pair')} of changes overlapped on a service they share.`}</Text> : null}
       {result.findings.map((finding, index) => (
         <Finding key={`${finding.start}-${index}`} finding={finding} sample={result.sample} timeZone={result.timeZone || timeZone} />
       ))}
-      <Small>{`Last Path checked ${plural(result.checked, 'change')} out of ${result.read} it read.`}</Small>
       {!result.sample && result.readFromTitle ? <Small>{titleReadLine(result.readFromTitle)}</Small> : null}
       {skipped.map(([reason, text]) => (
         <Small key={reason}>{`${plural(result.skipped[reason], 'change')} ${text}.`}</Small>

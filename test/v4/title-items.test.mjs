@@ -94,7 +94,7 @@ site('Look back uses named items on closed changes with an empty field and prese
   const file = 'setup/lookBack';
   const render = await mountTree(file, 'LookBack', { LookBackResult: file, Finding: file }, () =>
     ({ available: true, sample: false, jql: config.jql, days: 30, result }));
-  assert.match(render().text, /Last Path checked 2 changes out of 6 it read\. Last Path read items from the title of 1 checked change\./);
+  assert.match(render().text, /Last Path checked 2 changes out of 6 it read\..*Last Path read items from the title of 1 checked change\./);
   assert.match(render().text, /special maintenance text.*Items read from the title/);
 });
 

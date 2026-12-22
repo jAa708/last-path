@@ -33,5 +33,7 @@ The screenshot records the 21 December 2026 demo run with the earlier prompt. Us
 
 ![A comment by CAB Prep on ITC-2: ITC-2 and ITC-1 together take down Payroll on Saturday from 01:30 to 03:00](images/automation-comment.jpg)
 
+*Recorded on 21 December with an earlier prompt, which still told the reader to ask CAB Prep. The current one gives the assessment directly.*
+
 Rovo usage applies each time the agent runs. The comment records the assessment
 at transition time. Recheck the board if the schedule changes before approval.
