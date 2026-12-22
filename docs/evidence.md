@@ -33,7 +33,7 @@ assumes five minutes per review. These are its registered results: medians per c
 - **Busiest 13 calendars** with at least one assessable pair per 30 days — **0.36** joint outages (0–1.75) and **82** net review minutes saved (5–274).
 - **All 74 calendars** including those 13 — **0** joint outages (0–0.13) and **0** net review minutes saved (−0.5–36.7). Review time rose in 29% of simulations.
 
-No team ran a pilot in this study. Public notices cannot establish actual dependencies, outages or time saved.
+Public notices cannot establish actual dependencies, outages or time saved.
 
 ### Would a simpler rule do?
 

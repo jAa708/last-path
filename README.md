@@ -33,7 +33,7 @@ are about ten maintenance windows a month or more. These outages are rare, expen
   Last Path would have called none an outage. [The study](docs/gitlab-look-back/REPORT.md) also says what it would have missed.
 - **Most overlaps are harmless.** In [one year of Wikimedia’s public maintenance](bench/wikimedia/README.md), 104 of 12,537 pairs used up a group’s last spare. They came in bursts, most of them during one campaign in March.
 
-GitLab and Wikimedia have not reviewed this and do not use Last Path. No team has piloted it yet. **Look back** tells you what it would have found in your own last quarter.
+GitLab and Wikimedia have not reviewed this and do not use Last Path. **Look back** tells you what it would have found in your own last quarter.
 
 **What Jira already does.** The change calendar shows changes, freezes and maintenance windows, and Atlassian’s risk view
 [highlights concurrent changes](https://support.atlassian.com/jira-service-management-cloud/docs/incident-prevention-centre-in-service-collection/)

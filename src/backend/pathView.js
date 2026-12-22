@@ -60,7 +60,7 @@ export function scenario({ topology, settings }, rows, vis, now, movedIds = new 
     const d = svc.display(c, vis);
     const unfixed = engine.unfixedBooking(c);
     return {
-      key: d.key, summary: d.summary, items: d.visible ? c.cis : [], start: c.start, end: c.end, until: engine.changeEnd(c),
+      key: d.key, summary: d.summary, items: d.visible ? c.cis : [], start: c.start, end: c.end, until: engine.changeEnd(c, settings.bufferMin),
       ...(d.visible && (unfixed ? { soft: 'unfixed', minutes: c.downtimeMin }
         : c.rolling && c.cis.length > 1 ? { soft: 'rolling', note: batchName(c) } : {})),
       ...(d.visible && movedIds.has(c.id) ? { moved: true } : {}),

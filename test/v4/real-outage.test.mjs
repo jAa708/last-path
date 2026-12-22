@@ -16,6 +16,14 @@ test('the real outage lasts the minutes the report gives, computed by the engine
   assert.equal((down[0].end - down[0].start) / 60_000, 72);
   assert.deepEqual(down[0].changes, [['Maintenance 1', 'Maintenance 2']]);
   assert.ok(down[0].start >= windows[0].start && down[0].end <= windows[0].end, 'the picture covers the outage');
+  // The drawing closes a lane while a change holds it. Both lanes are closed for exactly the minutes the engine calls down.
+  for (const drawn of Object.values(scenarios)) {
+    for (let t = windows[0].start; t < windows[0].end; t += 60_000) {
+      const closed = new Set(drawn.changes.filter((c) => c.start <= t && t < c.until).flatMap((c) => c.items));
+      const isDown = drawn.findings.some((f) => f.kind === 'down' && f.start <= t && t < f.end);
+      assert.equal(closed.size === 2, isDown, `${clock(t)}: ${closed.size} lanes closed`);
+    }
+  }
 });
 
 test('the offered time moves only the second maintenance, keeps its length and clears the outage', () => {
