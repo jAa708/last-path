@@ -6,6 +6,13 @@ const BATCH = 'last-path-batch-';
 const DOWNTIME = 'last-path-downtime-';
 const families = [BATCH, DOWNTIME];
 const lower = (s) => String(s).trim().toLowerCase();
+export const unlinkedNote = (ids) => `No service depends on ${ids.join(', ')} in this map. Add the dependency or confirm there is none.`;
+export function noSpareNote(n) {
+  if (!Number.isInteger(n)) return '';
+  if (!n) return 'No service loses its spare while a single job runs.';
+  return `${n === 1 ? '1 service still runs' : n + ' services still run'} with no spare while single jobs run. That is normal for maintenance: have the way back ready.`;
+}
+export const overlapHelp = 'An overlap warning is two changes that touch the same service at the same time.';
 export const reservedPrefix = (prefix) =>
   ['last-path-pinned', 'last-path-moved', ROLLING, ...families].some((word) => word.startsWith(lower(prefix))) ||
   families.some((word) => lower(prefix).startsWith(word));

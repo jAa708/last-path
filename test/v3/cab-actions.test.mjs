@@ -168,7 +168,7 @@ test('CAB 5 · the prompt preserves full change lists, four check-window points,
   assert.match(prompt, /pass "all" in moveIds.*whole plan/i);
   assert.match(prompt, /all four points in order, including empty results/);
   assert.match(prompt, /including hidden placeholders.*Separate alternatives with "or". Never merge them/);
-  assert.match(manifest, /rovo:mcp:[^]*?tools:\s+- list-collisions\s+- explain-change\s+- check-window\s+- what-if-move\s+- suggest-safe-start\s+- map-health\s+- propose-reslot\s+- deployment-gate\s+- find-items\s+function:/);
+  assert.match(manifest, /rovo:mcp:[^]*?tools:\s+- list-collisions\s+- explain-change\s+- check-window\s+- what-if-move\s+- suggest-safe-start\s+- map-health\s+- propose-reslot\s+- deployment-gate\s+- find-items\s+- draft-service-map\s+- look-back\s+function:/);
 });
 
 test('CAB Prep separates a requested time from a re-slot and explains the confirmation card', () => {
@@ -178,7 +178,7 @@ test('CAB Prep separates a requested time from a re-slot and explains the confir
   assert.match(prompt, /each move exactly as returned \(key, from, to\).*Never describe a move outside the plan/);
   assert.match(prompt, /confirmedMoves.*each selected key and destination.*even for "all".*confirm again/);
   assert.match(prompt, /After apply-reslot or set-change-window.*refresh the Last Path board/);
-  assert.match(prompt, /Never offer JSON or plan ids as downloads.*plan id inline at most once/);
+  assert.match(prompt, /only in sentences, lists and tables\. Never write a code block, JSON or a download\./);
 });
 
 const check = (items, t = time(start)) => handlers.actCheckWindow({ configurationItems: items, start: t, durationMinutes: 60 });

@@ -1,18 +1,18 @@
 ---
 name: last-path-cab
-description: Check a deployment against Jira Service Management changes, find a maintenance slot, investigate a collision, or prepare a CAB with the Last Path MCP tools. Requires a connected Last Path server.
+description: Check a deployment against Jira Service Management changes, find a maintenance slot, investigate a collision, prepare a CAB, or draft a service map from infrastructure code with the Last Path MCP tools. Requires a connected Last Path server.
 ---
 
 # Check a deployment with Last Path
 
-Follow the [admin connection guide](../../docs/mcp.md), sign in interactively and run `tools/list`.
+Follow the [admin connection guide](https://github.com/jAa708/last-path/blob/main/docs/mcp.md), sign in interactively and run `tools/list`.
 Use the exact names returned for the intended site and environment. For example, a development tool can
 be called `check-window_development`. Stop if the site or environment is ambiguous.
 
 ## Check a deployment in three calls
 
 The team wants to patch web server 4 for one hour on Saturday at 04:00. These are the
-[reset demo](../../test/mcp-live.test.mjs) results in America/Bogota with 30 minutes for rollback.
+[reset demo](https://github.com/jAa708/last-path/blob/main/test/mcp-live.test.mjs) results in America/Bogota with 30 minutes for rollback.
 
 | Call | Arguments | What to tell the team |
 |---|---|---|
@@ -85,6 +85,25 @@ in the user's language with local times. Keep tool ids and JSON out of the answe
    Only use `acceptPlannedOutage: "yes"` when the user accepts the work's own downtime for this search.
    Name every service in `acceptedPlannedOutages` and check existing outages separately.
 
+## Draft the map from the code you can read
+
+When `find-items` does not know an item, or the site has no map, offer to draft it. Read the Terraform, Helm, Ansible or wiki
+files the user points to. Then:
+
+1. List the services, the items each one needs and which items cover for each other. Two servers behind one load balancer
+   are a group. Two items in the same zone do not protect each other from work on that zone.
+2. Look up shared items with `find-items` and reuse their ids. It also lists the groups they belong to: depend on the group
+   id instead of writing the group again or depending on each member.
+3. For each new group, ask how many must stay up. A replica count is not an answer to that. If nobody knows, leave `k` out.
+4. Call `draft-service-map` with CSV in `map` and the files and commit in `source`. The
+   [format and an example](https://github.com/jAa708/last-path/blob/main/docs/mcp.md#draft-a-service-map) are in the guide. If errors come back, fix those lines and
+   send the whole draft again.
+5. Report what it adds, what it changes and each assumed minimum. Say that nothing has changed yet and that a Jira
+   administrator reviews the draft in **Last Path setup > Service map**. Never send items or counts nobody confirmed.
+
+`look-back` answers "would this have caught anything last quarter?" from closed changes and today's map. Say that it uses
+planned times and cannot tell whether an outage happened. If `sample` is true, the history is invented.
+
 ## Existing Jira changes and the CAB
 
 - `list-collisions` with `{}` covers the upcoming schedule. Use `{"scope":"Saturday"}` for a unique
@@ -108,7 +127,7 @@ in the user's language with local times. Keep tool ids and JSON out of the answe
 
 ## Rehearse on the reset demo
 
-These examples use the [offline demo test](../../test/v4/mcp-tools.test.mjs) in America/Bogota with
+These examples use the [offline demo test](https://github.com/jAa708/last-path/blob/main/test/v4/mcp-tools.test.mjs) in America/Bogota with
 a 30-minute rollback. Keys and dates vary by installation and week.
 
 - The Saturday list returns `truncated: false`. Use its visible `changes` for individual follow-ups.

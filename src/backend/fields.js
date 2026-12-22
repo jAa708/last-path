@@ -326,10 +326,11 @@ export function parseIssue(issue, source, matcher, settings, prior) {
   const items = matcher.parse(f[source.ciField.id], source, undefined, assetRefs);
   const servicesOnly = !items.cis.length && !items.unknown.length && affectedValues(f, source).length > 0;
   const work = historical ? workFields(prior) : parseWork(labels, items.cis.length + items.unknown.length, start, end);
-  return { version, pinned, ...work, ...(Array.isArray(f.labels) ? { labelRules: labels } : {}),
+  return { version, pinned, jiraOpen: jira.openStatus(f.status), ...work, ...(Array.isArray(f.labels) ? { labelRules: labels } : {}),
     key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
     end: Number.isFinite(end) ? end : null, ...items, ...(servicesOnly ? { servicesOnly } : {}),
-    ...(assetRefs.length ? { assetRefs } : {}), ...(problem ? { problem } : {}) };
+    ...(assetRefs.length ? { assetRefs } : {}), ...(problem ? { problem } : {}),
+    ...(problem === 'noDates' && (a || b) ? { partialDates: true } : {}) };
 }
 
 export function rowFrom(id, parsed, prior) {
@@ -340,6 +341,7 @@ export function rowFrom(id, parsed, prior) {
   const searchPinned = parsed.searchPinned ?? prior?.searchPinned ?? false;
   const row = { ...prior, id, key, summary, start, end, pinned: pinned || searchPinned,
     ...(searchPinned || prior?.searchPinned != null ? { searchPinned, labelPinned: pinned } : {}), origin: 'jira', jiraVersion: parsed.version, cis: items.length ? items : ['(no configuration items)'] };
+  if (parsed.jiraOpen !== undefined) row.jiraOpen = parsed.jiraOpen;
   // Never persist the native service names or ids. A direct user read in
   // the sidebar provides them, independently from this coverage flag.
   if (parsed.servicesOnly) row.servicesOnly = true;

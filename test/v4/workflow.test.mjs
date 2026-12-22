@@ -166,6 +166,10 @@ site('Workflow · a burst publishes once, changes the same internal note, then c
   b.fields[ci] = 'c';
   await edit(b, 'Affected hardware');
   assert.equal(property(a).verdict, 'safe');
+  assert.equal(property(b).verdict, 'unchecked');
+  assert.match(comment(b), /cannot confirm whether the previous risk has cleared/);
+  b.fields[ci] = 'a';
+  await edit(b, 'Affected hardware');
   assert.equal(property(b).verdict, 'safe');
   assert.match(comment(b), /previous risk has cleared/);
   assert.equal(b.comments.length, 1);
@@ -326,7 +330,7 @@ site('Workflow · five persistent comment refusals cannot starve clearance after
 site('Workflow · a prior clearance is revised when the next edit makes it impossible to confirm', async () => {
   const { a, b } = await basic();
   await edit(a, ci);
-  b.fields[ci] = 'c';
+  b.fields[ci] = 'a';
   await edit(b, ci);
   assert.match(comment(a), /The previous risk has cleared/);
   b.fields[ci] = 'unknown';
@@ -435,7 +439,13 @@ site('Workflow · an unmapped item is not a clearance, a later map revision can 
   await edit(b, ci);
   assert.equal(property(b).verdict, 'unchecked');
   assert.match(comment(b), /cannot confirm whether/);
-  await store.commitMap({ ...map, cis: [...map.cis, { id: 'new-item' }] }, await store.getSettings());
+  const catalogue = { ...map, cis: [...map.cis, { id: 'new-item' }] };
+  await store.commitMap(catalogue, await store.getSettings());
+  await handlers.hourlySync();
+  assert.equal(property(b).verdict, 'unchecked');
+  assert.match(comment(b), /cannot confirm whether/);
+  const other = { id: 'other', name: 'Mail', structure: { k: 1, of: ['ci:c', 'ci:new-item'] } };
+  await store.commitMap({ ...catalogue, services: [...map.services, other] }, await store.getSettings());
   await handlers.hourlySync();
   assert.match(comment(b), /The previous risk has cleared/);
   assert.equal(b.comments.length, 1);

@@ -137,7 +137,8 @@ site('check-window validates both inputs, rounds percentages once, and never wri
   assert.match(answer, /Rolling \(25 % = 2 of 8 items at a time\)/);
   assert.match(answer, /Planned outage/);
   assert.match(await check(2), /Rolling \(2 items at a time\)/);
-  assert.match(await check('1', true), /On its own: safe/);
+  assert.match(await check('1', true), /No service depends on c, d, e, f, g, h in this map/);
+  assert.match(await check('1', true, 'a,b'), /On its own: safe/);
   assert.match(await check('12%', 'true'), /1 of 8/);
   assert.match(await check('100%', false), /batch covers all items/);
   assert.match(await check('25%', true), /disagree.*batchSize alone/);

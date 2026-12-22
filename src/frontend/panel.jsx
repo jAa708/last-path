@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, Checkbox, DatePicker, Inline, Label, LinkButton, LoadingButton, SectionMessage, SectionMessageAction, Select, Stack, Text,
+  Box, Button, Checkbox, DatePicker, Inline, Label, LinkButton, List, ListItem, LoadingButton, SectionMessage, SectionMessageAction, Select, Stack, Text,
   Textfield, TimePicker, xcss,
 } from '@forge/react';
 import { batchName, rateNote, riskAmount, riskEstimate, serviceImpacts, acceptSave, replacementEnd, rollingMessage } from './forms';
@@ -32,6 +32,22 @@ const durLabel = (m) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h
 const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
+// One sentence per service repeats the same dates. Several needs in the same hours share one lead.
+function spareNotes(paths) {
+  const groups = [];
+  for (const p of paths) {
+    const last = groups.at(-1);
+    if (p.lead && last?.[0].lead === p.lead) last.push(p);
+    else groups.push([p]);
+  }
+  return groups.map((rows, i) => rows.length === 1 ? <Box key={i}><Text>{rows[0].text}</Text></Box> : (
+    <Stack key={i} space="space.050">
+      <Box><Text>{`${rows[0].lead}, these services have no spare:`}</Text></Box>
+      <List type="unordered">{rows.map((p) => <ListItem key={p.need}>{`${p.need}.`}</ListItem>)}</List>
+    </Stack>
+  ));
+}
+
 // Affected services describe intent. Keep them separate from the services
 // the engine can prove depend on the listed items.
 function affectedDetails(view) {
@@ -55,7 +71,7 @@ function affectedDetails(view) {
 }
 
 const PREVIEW_LABELS = {
-  safe: 'Safe', outage: 'Outage', 'no-spare': 'No redundancy left',
+  safe: 'Safe', outage: 'Outage', 'no-spare': 'No redundancy left', freeze: 'In a freeze',
   'planned-outage': 'Planned outage', 'not-checked': 'Not checked', done: 'Done',
 };
 
@@ -305,9 +321,11 @@ function Editor({ view: opened, onSaved, onCancel }) {
           </Inline>
         ) : null}
         {preview ? (
-          <SectionMessage appearance={preview.verdict === 'safe' ? 'success' : 'warning'}>
-            <Text weight="bold">{previewLine(preview)}</Text>
-            {(preview.warnings || []).map((message) => <Text key={message}>{message}</Text>)}
+          <SectionMessage appearance={preview.verdict === 'safe' && !preview.warnings?.length ? 'success' : 'warning'}>
+            <Stack space="space.050">
+              <Rich weight="bold">{previewLine(preview)}</Rich>
+              {(preview.warnings || []).map((message) => <Rich key={message}>{message}</Rich>)}
+            </Stack>
           </SectionMessage>
         ) : null}
         <Inline space="space.100" shouldWrap>
@@ -367,6 +385,8 @@ const slotLabel = (slot, tz) => {
 const diagramsForFinding = ({ diagrams, unfixed }) => unfixed
   ? diagrams.map((diagram) => ({ ...diagram, scenario: true, at: undefined })) : diagrams;
 
+const warningFor = (view) => view.warning ? <SectionMessage appearance="warning"><Text>{view.warning}</Text></SectionMessage> : null;
+
 function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, actions, contextNotes, onMoved }) {
   const ch = view.change || { cis: [] };
   const v = verdictOf(view.status);
@@ -375,7 +395,7 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
   const planned = view.alone || [];
   const om = view.omitted || {};
   const omittedN = (om.collisions || 0) + (om.exposures || 0) + (om.alone || 0);
-  const risky = !!(collisions.length || exposures.length || om.collisions || om.exposures || ['red', 'amber'].includes(view.status));
+  const risky = !!(collisions.length || exposures.length || om.collisions || om.exposures || ['red', 'amber', 'freeze'].includes(view.status));
   const alone = view.aloneVerdict || {};
   const [suggestions, setSuggestions] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -421,6 +441,8 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
         <StatusLabel appearance={v.appearance}>{v.text}</StatusLabel>
         <Text>{`${ch.when || ''}${ch.past ? ' (already happened)' : ''}`}</Text>
       </Inline>
+      {contextNotes}
+      {warningFor(view)}
       {collisions.map((c) => (
         <SectionMessage key={c.id} appearance={c.coveredByPlanned ? 'warning' : 'error'} title={`${c.coveredByPlanned ? 'During planned downtime, together' : 'Together'} ${partnersTitle(c, view.key)}: ${goesDown(c)}`}>
           <Stack space="space.100">
@@ -501,12 +523,14 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
       ) : null}
       {actions?.(busy || !!choice)}
       {alone.completed ? <Rich>On its own: this change has already happened and its rollback time has passed.</Rich> : null}
-      {!alone.completed && alone.safe ? <Rich>On its own: <Text as="strong">safe</Text>. Every affected service keeps a working path.</Rich> : null}
+      {!alone.completed && alone.safe ? view.warning || view.status === 'freeze'
+        ? <Rich>On its own, this change leaves every affected service with a working path.</Rich>
+        : <Rich>On its own: <Text as="strong">safe</Text>. Every affected service keeps a working path.</Rich> : null}
       {!alone.completed && alone.services?.length ? <Rich>On its own: <Text as="strong">{view.rolling && alone.services.length > 1
         ? `can take down ${alone.services.join(', ')} depending on the batch`
         : `takes ${alone.services.join(', ')} down`}</Text> (a planned outage).</Rich> : null}
-      {!view.servicesOnly && !alone.completed && !alone.safe && alone.unchecked && !alone.services?.length ? <Rich>On its own: <Text as="strong">not checked</Text>, because part of it is outside the service map.</Rich> : null}
-      {(view.lastPaths || []).map((p, i) => <Box key={i}><Text>{p.text}</Text></Box>)}
+      {!view.servicesOnly && !ch.unlinkedCis?.length && !alone.completed && !alone.safe && alone.unchecked && !alone.services?.length ? <Rich>On its own: <Text as="strong">not checked</Text>, because part of it is outside the service map.</Rich> : null}
+      {spareNotes(view.lastPaths || [])}
       {view.lastPathsOmitted ? <Text size="small">{`See the change board for ${view.lastPathsOmitted} more last-path ${view.lastPathsOmitted === 1 ? 'note' : 'notes'}.`}</Text> : null}
       {!view.servicesOnly ? (
         <Stack space="space.050">
@@ -524,7 +548,6 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
       ) : null}
       {view.labelWarning ? <Text color="color.text.warning">Check how this change is done and how long it interrupts the service.</Text> : null}
       {view.visibilityFailed ? <Small>Jira could not confirm which other work items you can see, so they are not named.</Small> : null}
-      {contextNotes}
       {affectedDetails(view)}
       {view.assets ? <Text>Items come from the Assets field. Edit them in Jira.</Text> : null}
       {fromJira(view) ? <Small>{`From Jira: ${[view.fromFields.start, view.fromFields.end, view.fromFields.ci].filter(Boolean).join(', ')}.`}</Small> : null}
@@ -592,7 +615,6 @@ const App = () => {
   if (!view && error) return <Failure error={error} onRetry={() => { setError(null); load(true); }} />;
   if (!view) return <Loading text="Checking this change…" />;
   const pin = view.pinned ? <Box><Text weight="bold">{view.searchPinned ? 'This change matches the keep-in-place search.' : 'This change is kept in place.'}</Text></Box> : null;
-  const warning = view.warning ? <SectionMessage appearance="warning"><Text>{view.warning}</Text></SectionMessage> : null;
   const sourceWarning = view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null;
 
   if (view.isCabPack) {
@@ -609,7 +631,7 @@ const App = () => {
     return (
       <Stack space="space.150">
         {pin}
-        {warning}
+        {warningFor(view)}
         {affectedDetails(view)}
         {sourceWarning}
         {view.sourceHint === 'missing-dates' ? <SectionMessage appearance="information"><Text>{view.pinned
@@ -635,16 +657,15 @@ const App = () => {
 
   const mayEdit = view.canEdit !== false;
   const canEdit = mayEdit && !stale;
-  const contextNotes = (
+  const contextNotes = pin || sourceWarning || !mayEdit ? (
     <Stack space="space.075">
       {pin}
-      {warning}
       {sourceWarning}
       {!mayEdit ? <Text size="small" color="color.text.subtle">{view.teamPaused
         ? 'Editing your team’s changes resumes when the demo is removed.'
         : 'You can see this change but not edit it.'}</Text> : null}
     </Stack>
-  );
+  ) : null;
   const actions = (disabled) => (
     <Stack space="space.100">
       {error ? <Failure error={error} /> : null}
@@ -675,6 +696,7 @@ const App = () => {
   return (
     <Stack space="space.150">
       {contextNotes}
+      {warningFor(view)}
       <Editor view={view} onSaved={saved} onCancel={cancelEdit} />
     </Stack>
   );

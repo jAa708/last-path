@@ -8,6 +8,7 @@ import { assetField, ciMatcher, fieldIds, isPinned, parseIssue } from './fields.
 import { completedAt, mirrorEvent, refreshPins, requireAdmin, scheduleWarning } from './service.js';
 import { range, safeZone } from './time.js';
 import * as engine from '../engine/index.js';
+import { brokenDates } from './undated.js';
 
 // A demo has its own switch. Loading it must never opt a real change into
 // automatic comments, even when existing rows are retained on the board.
@@ -76,16 +77,36 @@ async function refresh(id, deadline, admitted) {
   // that another worker has since tracked. Those may require removal.
   const matched = candidate && ((!before && admitted && admitted.sourceVersion === settings.sourceVersion &&
     admitted.demoSource === settings.demoSource) || (await jira.pinMatches(jira.sourceJql(s), [id], deadline)).has(id));
-  if (!matched && !before) return;
+  const draft = candidate && source.isUndatedIssue(s.lastSync, id);
+  if (!matched && !before && !draft) return;
   timeLeft(deadline);
-  let state = await store.readState();
-  if (state.rolling || paused(state.settings, id) || settings.sourceVersion !== state.settings.sourceVersion ||
-      settings.demoSource !== state.settings.demoSource || settings.seeded !== state.settings.seeded) {
-    throw new Error('The change source is updating.');
+  async function snapshot() {
+    const state = await store.readState();
+    if (state.rolling || paused(state.settings, id) || settings.sourceVersion !== state.settings.sourceVersion ||
+        settings.demoSource !== state.settings.demoSource || settings.seeded !== state.settings.seeded ||
+        settings.topologyVersion !== state.settings.topologyVersion) {
+      throw new Error('The change source is updating.');
+    }
+    return state;
   }
-  const prior = state.changes.find((c) => c.id === id);
+  const previous = await snapshot();
+  const prior = previous.changes.find((c) => c.id === id);
+  let state = previous;
+  let pending = false;
+  let draftItems;
+  if (draft && (!prior || prior.origin === 'jira')) {
+    // Another draft may name the same item. Only a complete search can
+    // subtract it from the union. Keep the old warning on failed or partial
+    // scans and give the direct read below the last word on this edit.
+    await source.requestRecheck();
+    const report = await source.refreshIfDue({ deadline: Math.min(deadline - 4000, Date.now() + 2500) });
+    pending = !report || !!report.errors?.length || !!report.continuing;
+    timeLeft(deadline);
+    state = await snapshot();
+  }
   if (matched) {
     const hit = await source.readCurrent(id, state, deadline, { asAppIdentity: true });
+    if (brokenDates(hit.parsed)) draftItems = hit.parsed.cis;
     let pinsFailed = false;
     try { hit.parsed.searchPinned = (await jira.pinMatches(s.pinJql, [id], deadline)).has(id); }
     catch { pinsFailed = true; } // Preserve cached pins and still mirror the verdict.
@@ -98,7 +119,7 @@ async function refresh(id, deadline, admitted) {
       // certify a clearance. Leave that decision to a fresh schedule.
       state.settings.source.lastSync = { ...state.settings.source.lastSync, pinWarning: jira.pinWarning };
     }
-  } else if (candidate && prior?.origin === 'jira') {
+  } else if (candidate && state.changes.some((c) => c.id === id && c.origin === 'jira')) {
     // A *complete*, reconciled negative result for this id is evidence
     // of removal. A timeout or a partial page never reaches this branch.
     state = await source.refreshOne(id, state, { parsed: { problem: 'not-in-jql' } });
@@ -106,9 +127,10 @@ async function refresh(id, deadline, admitted) {
     const info = await jira.getIssueBasics(id, { deadline });
     state = await refreshPins(state, { [id]: info }, true, { confirm: !!s.pinJql, deadline });
   }
-  if (!prior && !state.changes.some((c) => c.id === id)) return;
+  if (!pending && !prior && !draftItems && !state.changes.some((c) => c.id === id) && state.revision === previous.revision) return;
   timeLeft(deadline);
-  return { ...await mirrorEvent(state, id, prior, deadline), prior };
+  const checked = await mirrorEvent(state, id, prior, deadline, { previous, draftItems });
+  return { ...checked, prior, pending: pending || checked.pending };
 }
 
 const appId = 'beab026c-3b77-4029-bd1b-0fed859c32bd';
@@ -150,9 +172,10 @@ async function paragraphsFor(row, risks, { state, res }, deadline) {
   const tz = safeZone(settings.tz);
   const note = [];
   const shared = { names: new Map() };
-  const warning = scheduleWarning(settings, res.rollingFallback, res.rollingTimedOut);
+  const warning = [scheduleWarning(settings, res.rollingFallback, res.rollingTimedOut),
+    ...(res.perChange[id].gaps || []), res.perChange[id].freeze && 'In a freeze. Check the dates before proceeding.'].filter(Boolean).join(' ');
   const unchecked = state.changes.some((c) => overlaps(row, c, settings.bufferMin) &&
-    (res.perChange[c.id].unknownCis?.length || res.perChange[c.id].rollingFallback));
+    (res.perChange[c.id].unknownCis?.length || res.perChange[c.id].unlinkedCis?.length || res.perChange[c.id].rollingFallback));
   const review = !!(warning || settings.sourceCursor || settings.source.lastSync?.partial ||
     settings.source.lastSync?.pinWarning || unchecked || (settings.mapSource === 'assets' && settings.assets?.error));
   if (risks.length) {
@@ -302,7 +325,7 @@ async function checkIssue(id, deadline, current, existingOnly = false, admitted)
   // it too without starting conversations on unrelated neighbours. A busy
   // site gets the rest of the existing notes checked by hourly maintenance.
   const peers = state.changes.filter((row) => row.id !== id &&
-    (overlaps(row, changed, state.settings.bufferMin) || overlaps(row, prior, state.settings.bufferMin)));
+    (checked.coveragePeers.has(row.id) || overlaps(row, changed, state.settings.bufferMin) || overlaps(row, prior, state.settings.bufferMin)));
   if (peers.length > 4) {
     const notes = await store.workflowRows(RECEIPT, deadline - 1000);
     const known = new Set(notes.map(({ key }) => key.slice(RECEIPT.length)));
@@ -336,7 +359,8 @@ export async function handleIssue(event) {
   const settings = await store.getSettings();
   if (!relevant(event, settings.source) || paused(settings, id)) return;
   const tracked = await store.getChange(id);
-  if (!tracked) {
+  const known = tracked || source.isUndatedIssue(settings.source.lastSync, id);
+  if (!known) {
     if (settings.source.mode !== 'jira' || settings.demoSource && !settings.demoIds?.includes(id)) return;
     // Most site events are unrelated. Let Jira evaluate the full predicate
     // (including OR, project aliases and security) for just this id before
@@ -361,8 +385,8 @@ export async function handleIssue(event) {
   // Forge workers. Out-of-order deliveries are harmless: read Jira now.
   const token = randomUUID();
   await kvs.set(latest(id), token, { ttl: { value: 1, unit: 'MINUTES' } });
-  if (tracked) await new Promise((resolve) => { setTimeout(resolve, WAIT); });
-  await run(id, deadline, async () => await kvs.get(latest(id)) === token, false, tracked ? undefined : settings);
+  if (known) await new Promise((resolve) => { setTimeout(resolve, WAIT); });
+  await run(id, deadline, async () => await kvs.get(latest(id)) === token, false, known ? undefined : settings);
 }
 
 // Retry only deferred events or existing notes after schedule changes.

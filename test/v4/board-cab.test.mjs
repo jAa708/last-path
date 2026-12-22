@@ -365,7 +365,7 @@ site('Board · the three numbers and the night lead, the method opens on demand,
   assert.equal(data.totals.exposures, 1);
   assert.equal(data.changes.filter((c) => c.status === 'amber').length, 2);
   const steps = () => app().nodes.filter((n) => n.type === 'Step').map((n) => [n.props.value, n.props.label]);
-  assert.deepEqual(steps(), [[38, 'calendar warnings'], [3, 'combinations take a service down']]);
+  assert.deepEqual(steps(), [[38, 'overlap warnings'], [3, 'combinations take a service down']]);
   assert.equal(app().child('Frame').resource, 'path-view');
   assert.equal(app().child('SourceLine').expanded, false);
   assert.doesNotMatch(app().text, /lastPathVerdict|rollback time after/);

@@ -3,7 +3,7 @@ import * as engine from '../engine/index.js';
 import * as extras from '../engine/extras.js';
 import { changedMessage, isPinned, rowFrom } from './fields.js';
 import * as jira from './jira.js';
-import { findStarts, unlinkedItems } from './planningTools.js';
+import { coverageWarnings, findStarts } from './planningTools.js';
 import { applyRequestedWindow, asEngineChanges, effective, editedTimes, editorBuffer, editorItems,
   issueView, keepDemoFresh, loadAll, pricing, refreshPins, requireBrowse, requireEdit, scheduleWarning,
   visibility } from './service.js';
@@ -11,8 +11,8 @@ import { lookup } from './source.js';
 import { getBuffer } from './store.js';
 import { parseTime, safeZone } from './time.js';
 import { mapWarning } from './toolReport.js';
-import { schedulingWindows } from './windows.js';
-import { displayWork, editorLabelRules, readWork } from './work.js';
+import { bookingWindow, schedulingWindows } from './windows.js';
+import { displayWork, editorLabelRules, readWork, unlinkedNote } from './work.js';
 
 const MIN = 60_000;
 const noStart = 'No safe time found in the available maintenance windows.';
@@ -59,7 +59,7 @@ function planStarts(state, row, earliest, windows) {
   let warning = report?.warnings?.join(' ');
   if (!report) warning = startUnchecked;
   else if (report.verdict === 'planned-outage') warning = 'This work can take a service down on its own. Check the work before changing its time.';
-  else if (!starts.length) warning = [noStart, warning].filter(Boolean).join(' ');
+  else if (!starts.length && report.verdict !== 'unchecked') warning = [noStart, warning].filter(Boolean).join(' ');
   return { starts, tz, ...(warning ? { warning } : {}) };
 }
 
@@ -145,13 +145,17 @@ export async function whatIf(context, payload) {
     candidate, bufferMin: settings.bufferMin, now: Date.now() });
   const warnings = scheduleWarnings(state, result);
   if (result.error) return { verdict: 'not-checked', findings: [], warnings: [...warnings, result.error] };
-  const unlinked = unlinkedItems(topology, cis.filter((item) => known.has(item)));
-  if (result.unknownCis?.length || unlinked.length) warnings.push('Items outside the service map or without a mapped dependency were not checked.');
+  warnings.push(...coverageWarnings({ ...state, changes: others }, Date.now())(cis, times.start));
+  if (result.unknownCis?.length) warnings.push('Items outside the service map or without a mapped dependency were not checked.');
+  if (result.unlinkedCis?.length) warnings.push(unlinkedNote(result.unlinkedCis));
   if (!labels) warnings.push('Jira could not confirm how this work is done.');
   if (candidate.labelWarning) warnings.push('Check the work method and interruption length in Jira.');
   if (others.some((c) => c.start < engine.changeEnd(candidate) && times.start < engine.changeEnd(c) &&
       c.cis.some((item) => !known.has(item)))) warnings.push('Overlapping work has items outside the service map. Those items were not checked.');
   if (vis.failed) warnings.push('Jira could not confirm the details of every work item.');
+  const placement = bookingWindow(state, candidate);
+  const verdict = warnings.length ? 'not-checked' : placement.freeze ? 'freeze' : 'safe';
+  if (placement.windowWarning) warnings.push(placement.windowWarning);
 
   const finding = (event) => ({ services: event.services,
     partners: event.with.map((partner) => vis.map[partner]?.key || 'a work item you cannot see'),
@@ -161,5 +165,5 @@ export async function whatIf(context, payload) {
       ...(result.aloneServices.length ? [{ services: result.aloneServices, partners: [], alone: true }] : [])], warnings,
   };
   if (result.exposures.length) return { verdict: 'no-spare', findings: result.exposures.slice(0, 3).map(finding), warnings };
-  return { verdict: warnings.length ? 'not-checked' : 'safe', findings: [], warnings };
+  return { verdict, findings: [], warnings };
 }

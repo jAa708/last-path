@@ -239,6 +239,14 @@ function demoChecks({ tool, args, expectedError }, data) {
         Date.parse(next.rollbackEnd) - Date.parse(next.end) === data.bufferMinutes * 60000,
     };
   }
+  if (tool === 'look-back') return {
+    sample: data.sample === true && data.checked > 200 && data.checked === data.read,
+    outages: data.outages === 4 && data.findings?.length === 4 && data.findings.every((f) => reported(f.services) && f.changes.length > 1),
+  };
+  if (tool === 'draft-service-map') return {
+    saved: !!data.draftId && data.addedServices?.length === 1 && data.addedServices[0].id === 'invoicing',
+    onlyAdds: Object.values(data.counts?.changed || { missing: 1 }).every((n) => n === 0),
+  };
   throw new Error('unexpected demo tool');
 }
 
@@ -254,6 +262,8 @@ export async function runLiveTest(OUT, issueKey) {
     { tool: 'propose-reslot', args: {} },
     { tool: 'find-items', args: { query: 'storage array b' } },
     { tool: 'deployment-gate', args: { configurationItems: 'web-4', start: 'Saturday 04:00', durationMinutes: 60 } },
+    { tool: 'look-back', args: { days: 90 } },
+    { tool: 'draft-service-map', args: { map: 'type,id,name,extra\nservice,invoicing,Invoicing,\ndepends,invoicing,g-core' } },
     { tool: 'check-window', args: { configurationItems: 'web-9', start: 'Saturday 01:30', durationMinutes: 60 }, expectedError: 'unknown-item' },
   ];
   const result = { when: new Date().toISOString(), server: SERVER, calls };

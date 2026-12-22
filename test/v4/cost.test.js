@@ -441,8 +441,9 @@ test('Riverside limits the SSO joint outage to 40 minutes plus rollback at both 
   const { facts } = extras.sensitivity(input);
   assert.equal(facts[0].delta.costAtRisk, (45000 + 36000) * 3);
   assert.match(facts[0].sentence, /\$243,000 more downtime cost \(outside business hours, rates by service\)/);
-  // The entire core switch outage can miss the two reboot slots.
-  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, 149000);
+  // The core outage can miss both reboots. At 04:45 it shares 45 minutes
+  // with the Online store outage, already priced at the off-hours rate.
+  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, (137200 * 75 - 45000 * 45) / 60);
   const web = facts.find((f) => f.groupId === 'g-web' && f.direction === 'looser');
   assert.equal(web.effect.extraCost, -60000);
   assert.equal(web.effect.costBasis, 'outside business hours, $45,000/h');

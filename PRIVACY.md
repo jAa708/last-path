@@ -46,7 +46,18 @@ installed.
 A proposed re-slot plan, including one requested over MCP, holds work item identifiers, proposed and original
 windows, reasons for the moves and checks for changes since the proposal. It also holds the Atlassian account ID
 of the person who asked for it, so that only that person can apply it. The app refuses a plan
-older than one hour. Forge storage deletes expired entries on its own schedule, which can take longer than the hour.
+older than one hour. A pointer from the account ID to its latest plan lasts the same hour. Forge storage deletes expired
+entries on its own schedule, which can take longer than the hour.
+
+A map draft, sent from Rovo or an MCP client, holds the CSV or JSON as it was sent, an optional note on where it came from,
+the Atlassian account ID of the sender, counts of what it adds or changes and its dates. There is one per account and at
+most five per site. Anyone signed in who can use the tool can send one. Only a Jira administrator can list, open, add or
+discard them. A draft is removed when it is added, discarded or replaced, when the demo is reset or removed, or after 14 days.
+
+A look back at past changes keeps one record per site: the administrator's search, the period, the counts and estimates and
+up to ten findings with the ids of the work items behind them. Each new run replaces it. Loading, resetting or removing the
+demo deletes it.
+
 Last Path does not copy names or email addresses from user profiles. Free text in work item summaries, map labels
 and queries can contain anything the author wrote.
 
@@ -86,6 +97,10 @@ and status as the app. It does not store event payloads. For an Assets field it 
 identity and may store a short identity digest to detect ambiguous matches. After a move it reads assignee and
 reporter account ids as the person applying, for Jira mentions. It does not keep their profiles.
 
+*Look back* runs the administrator's search over closed changes with the Jira access of the person asking. It reads the same
+fields for up to 1,000 work items, writes nothing to Jira and does not change the schedule. A saved finding is shown only
+to people who can see every work item in it.
+
 **What it writes to Jira.**
 - *Load demo:* creates demo work items labelled `last-path-demo`. In a project whose work type has planned start and
   end fields, it fills them and the items field. The two SSO reboots also carry `last-path-downtime-40m`.
@@ -112,7 +127,8 @@ reporter account ids as the person applying, for Jira mentions. It does not keep
 - If an administrator turns on external MCP access, the [tools](docs/mcp.md) send answers in prose and JSON
   to the connected client. This may be a third-party AI client. Answers can include service and item names,
   single points of failure, estimated costs, times, visible work item keys and summaries, warnings and proposed
-  moves with a plan id. The tools cannot apply a plan or edit Jira.
+  moves with a plan id. The client can also send a map draft, which waits for a Jira administrator. The tools cannot
+  apply a plan, change the map or edit Jira.
 
 **Retention and deletion.**
 - **Reset demo to its starting state** puts back the demo map, the demo times and the demo changes, and untracks any

@@ -576,7 +576,7 @@ export async function resetDemo({ confirmDrops } = {}) {
     if (source) localWeek(local, target, source);
     await store.withWriter(async () => {
       await store.checkRevision(revision);
-      await store.publish(target, op.drop, local, { topology: map, windows, missing: unreadable.filter((id) => rows.some((c) => c.id === id)) });
+      await store.publish(target, op.drop, local, { topology: map, windows, missing: unreadable.filter((id) => rows.some((c) => c.id === id)), clearMapDrafts: true });
     }, { resumeReset: true });
     await store.discardSeen(seenEpoch);
     let labelFailures = 0;
@@ -742,7 +742,7 @@ export async function removeDemo({ deleteIssues }) {
         op.cleared = true;
         const keepMap = imported || settings.pendingDemo;
         await store.commitMap(previous ? team.topology : keepMap ? topology : null, { ...clean, removal: op },
-          previous ? team.windows : keepMap ? windows : null);
+          previous ? team.windows : keepMap ? windows : null, undefined, { clearMapDrafts: true });
       }
     }, { maintenance: true, resumeReset: true });
     if (clearing) await store.discardSeen(seenEpoch);

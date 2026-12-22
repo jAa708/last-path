@@ -284,7 +284,8 @@ test('re-slot joining separated periods agrees with full analysis and avoids cre
   assert.ok(p.moves.length);
   const moved = changes.map((c) => ({ ...c, ...p.moves.find((m) => m.key === c.key)?.to }));
   const { totals } = engine.analyze({ topology: map, changes: moved, bufferMin: 0 });
-  assert.deepEqual(p.after, { collisions: totals.collisions, exposures: totals.exposures, costAtRisk: totals.costAtRisk });
+  assert.deepEqual(p.after, { collisions: totals.collisions, exposures: totals.exposures, costAtRisk: totals.costAtRisk,
+    noSpareServices: 1 }); // Either job alone uses Shop's spare.
   assert.equal(totals.collisions, 0);
 });
 

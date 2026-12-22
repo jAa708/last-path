@@ -348,8 +348,8 @@ async function load(planId) {
 
 // The board tells this view what to show: a finding the reader picked, a plan they asked for, or fresh data.
 let wanted = null;
-function focusOn({ service, start } = {}) {
-  if (!state.view) { wanted = { service, start }; return; }
+function focusOn({ service, start, quiet } = {}) {
+  if (!state.view) { wanted = { service, start, quiet }; return; }
   const win = state.view.windows.find((x) => start >= x.start && start < x.end);
   if (!win || !state.view.services.some((x) => x.id === service)) return;
   pause();
@@ -357,7 +357,8 @@ function focusOn({ service, start } = {}) {
   state.t = clampTime(start);
   draw();
   // The reader pressed a button further down the page. Bring the picture to them.
-  root.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+  // The first finding opens by itself, so the page stays where it is.
+  if (!quiet) root.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
 }
 events.on('last-path:focus', focusOn);
 events.on('last-path:reload', ({ planId } = {}) => load(planId));

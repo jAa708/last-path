@@ -6,6 +6,7 @@ import * as store from './store.js';
 import * as jira from './jira.js';
 import { parseWork, replaceWork, sameWork } from './work.js';
 import { literals } from './jql.js';
+import { brokenDates, hasUndated, undatedItems, undatedPositions } from './undated.js';
 import { affectedValues, ambiguousAssets, assetField, checkAssets, ciMatcher, discover, fieldIds, fieldNames, mapping, parseIssue,
   rowFrom, matchesRow, prefixOf, prefixWarning, sameItems } from './fields.js';
 
@@ -18,7 +19,7 @@ const SEARCH_LIMIT = 50 * 100;
 const blank = () => ({
   at: Date.now(), matched: 0, tracked: 0, added: 0, updated: 0, removed: 0,
   skipped: { noDates: 0, badDates: 0, declined: 0, overCap: 0 },
-  evidence: {}, unknownCis: [], unknownCount: 0, errors: [], partial: false,
+  evidence: {}, undatedCis: [], brokenDates: 0, unknownCis: [], unknownCount: 0, errors: [], partial: false,
 });
 const jiraRow = (c) => c.origin === 'jira';
 // Only count work the viewer can browse, even on the administrator's page.
@@ -89,10 +90,14 @@ async function detectServices(source, deadline, refresh = false) {
 }
 
 const eligible = (s) => s.source?.mode === 'jira' && !s.pendingDemo && !s.removal && !s.resetting;
+// A map edit, a new draft or a report saved before we tracked its items
+// needs a fresh search, even if a previous page still has a valid token.
+const rescanDrafts = (s) => hasUndated(s) && (s.source.lastSync.undatedPending || !s.source.lastSync.undatedCis);
 function stale(s, scheduled = false) {
   // Do not expire or re-import last week's demo while maintenance is due.
   if (s.demoSource && s.saturday && s.saturday <= Date.now() + 12 * 3600000) return false;
-  if (s.source?.lastSync?.errors?.length || s.source?.lastSync?.continuing) return eligible(s);
+  const sync = s.source?.lastSync;
+  if (sync?.errors?.length || sync?.continuing || rescanDrafts(s)) return eligible(s);
   const at = s.source?.lastSync?.at ?? (s.demoSource ? s.demoWrittenAt : null);
   // The hourly pass reads from Jira even if a board just synced. Respect
   // the demo's short indexing grace period after creating its work items.
@@ -118,12 +123,22 @@ const problemText = {
   declined: 'Declined or cancelled', past: 'Ended more than 14 days ago',
 };
 const problems = Object.keys(problemText);
+const problemFor = (code = '') => problems.find((k, i) => code.includes(String(i)));
+// 'd' records a direct read between searches. It is not a search result
+// and must never increment the viewer's matched or skipped totals. 'h' marks
+// a result with only one of its two dates.
+export const isUndatedIssue = (report, id) => {
+  const code = report?.evidence?.[id];
+  return !!code && (/[dh]/.test(code) || problemFor(code) === 'badDates');
+};
 const searchError = 'Jira could not finish the search. Check the JQL, fields and project access.';
 const storageError = 'Last Path could not save the sync. Try again.';
 function counts(report, visible, rows, admin) {
   if (!report) return null;
   const out = blank();
   delete out.evidence;
+  delete out.undatedCis;
+  delete out.brokenDates;
   const tracked = new Set(rows.filter((c) => jiraRow(c) && visible[c.id]).map((c) => c.id));
   const { at, partial, lastSuccessAt, continuing } = report;
   if (report.pinWarning) out.pinWarning = jira.pinWarning;
@@ -142,7 +157,7 @@ function counts(report, visible, rows, admin) {
     if (code.includes('u')) out.updated++;
     if (!code.includes('m')) continue;
     out.matched++;
-    const problem = problems.find((k, i) => code.includes(String(i)));
+    const problem = problemFor(code);
     if (problem) out.skipped[problem] = (out.skipped[problem] || 0) + 1;
     if (code.includes('a')) out.added++;
     if (code.includes('x')) out.unknownCount++;
@@ -175,7 +190,7 @@ export async function safeReport(report, rows, admin = true, known = {}) {
 // excluded rows. Confirm them as the viewer even if the app has no row.
 // For an error message we cannot rely on JQL syntax, so err on the side
 // of hiding possible issue references, including quoted numeric ids.
-async function redactReferences(text = '', map = {}, message = false) {
+export async function redactReferences(text = '', map = {}, message = false, deadline = Date.now() + 3500) {
   const allowed = new Set(Object.values(map).flatMap((v) => [String(v.id), v.key?.toUpperCase()]));
   const operands = message ? [] : literals(text);
   const refs = [];
@@ -197,7 +212,7 @@ async function redactReferences(text = '', map = {}, message = false) {
   }
   const unknown = [...new Set(refs.map((r) => r.value).filter((v) => !allowed.has(v)))];
   if (unknown.length) {
-    const visible = await jira.visibleIssues(unknown, { idsOnly: true, deadline: Date.now() + 3500 }).catch(() => ({}));
+    const visible = await jira.visibleIssues(unknown, { idsOnly: true, deadline }).catch(() => ({}));
     for (const v of Object.values(visible)) {
       allowed.add(v.id);
       allowed.add(v.key?.toUpperCase());
@@ -289,6 +304,12 @@ export async function prepareMapRefresh(topology, deadline = Date.now() + 10000)
   const matcher = ciMatcher(topology);
   const report = source.lastSync;
   if (report) {
+    // Drafts have no row to rebind. Keep the positions of surviving ids
+    // aligned with the new map and re-read Jira for new or renamed items.
+    if (hasUndated(settings) && JSON.stringify(topology.cis) !== JSON.stringify(currentTopology.cis)) {
+      report.undatedCis = undatedPositions(new Set(undatedItems(settings, currentTopology)), topology);
+      report.undatedPending = true;
+    }
     report.unknownCis = [];
     report.unknownCount = 0;
   }
@@ -360,6 +381,7 @@ async function scan(state, source, { preview = false, replacing = false, automat
   const prior = new Map(state.changes.map((c) => [c.id, c]));
   const matcher = ciMatcher(state.topology);
   const report = cursor ? { ...structuredClone(source.lastSync), at: Date.now(), errors: [], partial: false } : blank();
+  const skippedItems = new Set((cursor?.undatedCis || []).map((i) => state.topology.cis[i].id));
   delete report.timedOut;
   const query = jira.sourceJql(source);
   // A pin lookup is optional on reads. Commit the successful main page
@@ -420,7 +442,13 @@ async function scan(state, source, { preview = false, replacing = false, automat
       if (preview) sample.set(id, parsed);
       mark(id, 'm');
       if (parsed.problem) {
-        mark(id, String(problems.indexOf(parsed.problem)));
+        // Unknown Jira values, cancelled work and service-only references
+        // are not evidence of a dependency on any particular map item.
+        if (brokenDates(parsed)) {
+          for (const ci of parsed.cis) skippedItems.add(ci);
+          report.brokenDates = (report.brokenDates || 0) + 1;
+        }
+        mark(id, String(problems.indexOf(parsed.problem)) + (parsed.partialDates ? 'h' : ''));
         report.skipped[parsed.problem] = (report.skipped[parsed.problem] || 0) + 1;
         continue;
       }
@@ -493,6 +521,7 @@ async function scan(state, source, { preview = false, replacing = false, automat
       changes.push({ ...row, labelPinned, searchPinned, pinned: labelPinned || searchPinned });
     }
   }
+  report.undatedCis = undatedPositions(skippedItems, state.topology);
   report.skipped.overCap = Math.max(0, valid - active.size);
   // At capacity, an early page cannot evict unseen rows. The final
   // retirement batch may free room for just those earlier matches.
@@ -514,7 +543,7 @@ export async function preview(payload) {
     const { report, sample, cursor } = await scan(state, source, { preview: true, deadline: Date.now() + 15000 });
     const visible = await jira.visibleIssues([...sample.keys()], { idsOnly: true, deadline: Date.now() + 3500 });
     const allowed = [...sample].filter(([id]) => visible[id]);
-    result.sample = allowed.slice(0, 10).map(([, { version, assetRefs, ...item }]) => ({
+    result.sample = allowed.slice(0, 10).map(([, { version, assetRefs, jiraOpen, ...item }]) => ({
       ...item, ...servicesOnlyNote(item, source), labelPinned: item.pinned, pinned: item.pinned || item.searchPinned,
       ...(item.problem ? { problem: problemText[item.problem] } : {}),
     }));
@@ -549,7 +578,8 @@ async function reconcile({ replacement, sourceVersion, automatic = false, schedu
       diff = { report: { ...blank(), evidence, updated: converted.length }, changes: converted, drop: [] };
     } else {
       try {
-        const cursor = !replacement && !full && !source.lastSync?.errors?.length && settings.sourceCursor?.revision === state.revision ? settings.sourceCursor : null;
+        const cursor = !replacement && !full && !source.lastSync?.errors?.length && !rescanDrafts(settings) &&
+          settings.sourceCursor?.revision === state.revision ? settings.sourceCursor : null;
         const until = deadline || Date.now() + (automatic ? 1600 : 15000);
         if (!replacement && !settings.demoSource && !cursor) await detectServices(source, until, scheduled);
         diff = await scan(state, source, { automatic, cursor, replacing: !!replacement, deadline: until });
@@ -565,6 +595,17 @@ async function reconcile({ replacement, sourceVersion, automatic = false, schedu
     }
     report.at = Date.now();
     report.lastSuccessAt = report.partial ? source.lastSync?.lastSuccessAt ?? null : report.at;
+    // A failed read is not evidence that a draft was fixed or removed.
+    // Keep coverage without copying old counts into this failed receipt.
+    const priorCoverage = source.lastSync?.undatedCis || [];
+    const onFailure = hasUndated(settings) ? { undatedCis: priorCoverage, undatedPending: true } : {};
+    if (report.errors.length) Object.assign(report, onFailure);
+    if (cursor) {
+      // During a traversal keep both old and newly discovered gaps live.
+      // Only the current search's item set continues to the next page.
+      cursor.undatedCis = report.undatedCis;
+      report.undatedCis = [...new Set([...priorCoverage, ...report.undatedCis])].sort((a, b) => a - b);
+    }
     if (source.mode === 'jira') next.source = { ...source, lastSync: report };
     const committed = await store.withWriter(async () => {
       const live = await store.getSettings();
@@ -581,7 +622,8 @@ async function reconcile({ replacement, sourceVersion, automatic = false, schedu
       }
       // A completed page and its cursor must be published together.
       // Recording a no-op search must not invalidate a reviewed plan.
-      const publish = replacement || writes.length || drop.length;
+      const publish = replacement || writes.length || drop.length ||
+        JSON.stringify(priorCoverage) !== JSON.stringify(report.undatedCis);
       if (cursor) next.sourceCursor = { ...cursor, revision: state.revision + (publish ? 1 : 0) };
       try {
         if (drop.length) await store.preserveBuffers(changes, drop);
@@ -591,7 +633,7 @@ async function reconcile({ replacement, sourceVersion, automatic = false, schedu
         if (replacement || state.revision !== await store.getRevision()) throw error;
         // Keep the previous rows and restart the search next time. A failed commit must not
         // advertise the previous successful search as the latest attempt.
-        Object.assign(report, blank(), { partial: true, errors: [storageError],
+        Object.assign(report, blank(), onFailure, { partial: true, errors: [storageError],
           lastSuccessAt: source.lastSync?.lastSuccessAt ?? null });
         delete next.sourceCursor;
         await store.setSettings(next);
@@ -636,7 +678,7 @@ export async function runSync(payload) {
 
 export async function refreshIfDue({ scheduled = false, deadline } = {}) {
   if (!stale(await store.getSettings(), scheduled)) return;
-  if (!scheduled) return reconcile({ automatic: true });
+  if (!scheduled) return reconcile({ automatic: true, deadline });
   // No interactive viewer will immediately load the next page. Advance
   // the cursor in bounded commits while the hourly invocation has time,
   // leaving its remaining budget for publishing verdicts. Never begin
@@ -762,9 +804,15 @@ export async function refreshOne(id, state, hit, { reload = true } = {}) {
   if (!hit) return state;
   const prior = state.changes.find((c) => c.id === id);
   const parsed = hit.parsed;
+  const sync = state.settings.source.lastSync;
+  // The editor may already have saved a corrected draft as a normal row.
+  // Only a full search can rule out other drafts on the very same items.
+  const checkDrafts = hasUndated(state.settings) && !sync.undatedPending &&
+    (!prior || isUndatedIssue(sync, id));
   let row;
   if (parsed && !parsed.problem) {
-    if (prior?.origin === 'jira' && matchesRow(parsed, prior) && !!parsed.servicesOnly === !!prior.servicesOnly &&
+    if (!checkDrafts && prior?.origin === 'jira' && matchesRow(parsed, prior) && !!parsed.servicesOnly === !!prior.servicesOnly &&
+        (parsed.jiraOpen === undefined || parsed.jiraOpen === prior.jiraOpen) &&
         !!parsed.searchPinned === !!prior.searchPinned && prior.key === parsed.key && prior.summary === parsed.summary) return state;
     if (!prior && state.changes.length >= MAX) { hit.hint = 'overCap'; return state; }
     row = rowFrom(id, parsed, prior);
@@ -772,13 +820,33 @@ export async function refreshOne(id, state, hit, { reload = true } = {}) {
       const buffer = await store.getBuffer(id);
       if (buffer != null) row.bufferMin = buffer;
     }
-  } else if (!parsed || prior?.origin !== 'jira') return state;
+  } else if (!parsed || prior?.origin !== 'jira') {
+    if (!brokenDates(parsed) || prior) return state;
+    // A newly discovered draft can already be covered by the last sync.
+    const known = new Set(undatedItems(state.settings, state.topology));
+    if (hasUndated(state.settings) && parsed.cis.every((ci) => known.has(ci))) return state;
+  }
   await store.withWriter(async () => {
     await store.checkRevision(state.revision);
-    if (row?.assetRefs) {
+    if (brokenDates(parsed)) {
+      // A sidebar or workflow read can discover lost dates before the
+      // next scheduled scan. Publish coverage and retirement atomically.
+      const live = await store.getSettings();
+      const ids = new Set([...undatedItems(live, state.topology), ...parsed.cis]);
+      const report = live.source.lastSync ??= blank();
+      report.undatedCis = undatedPositions(ids, state.topology);
+      report.undatedPending = true;
+      if (report.evidence && !isUndatedIssue(report, id)) {
+        const evidence = { ...report.evidence, [id]: (report.evidence[id] || '') + 'd' };
+        if (Buffer.byteLength(JSON.stringify(evidence)) <= 95000) report.evidence = evidence;
+      }
+      if (prior) await store.preserveBuffers([prior], [id]);
+      await store.publish([], prior ? [id] : [], live, { fromSync: true });
+    } else if (row?.assetRefs || (row && checkDrafts)) {
       const peers = state.changes.filter((c) => c.id !== id && jiraRow(c));
       const live = await store.getSettings();
-      const writes = reconcileAssets([...peers, row], [row], live.source.lastSync, state.topology);
+      if (checkDrafts && hasUndated(live)) live.source.lastSync.undatedPending = true;
+      const writes = row.assetRefs ? reconcileAssets([...peers, row], [row], live.source.lastSync, state.topology) : [row];
       await store.publish(writes, [], live, { fromSync: true });
     } else if (row) await store.putChange(row, { fromSync: true });
     else {

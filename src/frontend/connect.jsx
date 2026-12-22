@@ -31,7 +31,7 @@ const findField = (list, id) => (list || []).find((f) => f.id === id) || null;
 
 
 // Step 2: the changes come from Jira itself.
-export function ChangeSource({ tz, locked, demo, onChanged }) {
+export function ChangeSource({ tz, locked, demo, onChanged, onMappingChanged }) {
   const [opts, setOpts] = useState(null);
   const [error, setError] = useState(null);
   const [form, setForm] = useState(null);
@@ -115,6 +115,7 @@ export function ChangeSource({ tz, locked, demo, onChanged }) {
     setConfirmStop(false);
     setMsg({ tone: mode === 'jira' ? syncTone(r.sync) : 'success', text: mode === 'jira' ? `Connected. ${syncLine(r && r.sync)}` : 'Stopped syncing. Changes on the schedule stay. You can edit them from the work item.' });
     await load();
+    onMappingChanged?.();
     if (onChanged) onChanged();
   });
   const syncNow = () => act('sync', async () => {

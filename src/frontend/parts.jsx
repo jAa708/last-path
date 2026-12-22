@@ -5,6 +5,7 @@ import {
 import { rovo } from '@forge/bridge';
 import { batchName } from './forms';
 import { plural } from './api';
+import { StatusLabel } from './statusLabel';
 
 // ---------------------------------------------------------------- typing
 // UI Kit sends every keystroke to the app and back. A field tied to that round trip drops letters when
@@ -186,6 +187,7 @@ export const BAR = {
   booked: 'color.background.accent.blue.subtler',
   amber: 'color.background.warning.bold',
   planned: 'color.background.discovery.bold',
+  freeze: 'color.background.information.bold',
   green: 'color.background.success.bold',
   unchecked: 'color.background.accent.gray.subtle',
   done: 'color.background.accent.gray.subtler',
@@ -198,13 +200,16 @@ const lane = xcss({ width: '72%' });
 const swatch = (bg) => xcss({ width: '12px', height: '12px', borderRadius: 'radius.small', backgroundColor: bg });
 const SWATCH = {
   red: swatch(BAR.red), booked: swatch(BAR.booked), amber: swatch(BAR.amber), planned: swatch(BAR.planned), green: swatch(BAR.green),
-  buffer: swatch(BUFFER), freeze: swatch(BAND.freeze), unchecked: swatch(BAR.unchecked), done: swatch(BAR.done),
+  buffer: swatch(BUFFER), freeze: swatch(BAR.freeze), freezeBand: swatch(BAND.freeze), unchecked: swatch(BAR.unchecked), done: swatch(BAR.done),
 };
 
-function Lane({ name, parts, strong, link }) {
+function Lane({ name, parts, strong, link, frozen }) {
   return (
     <Inline space="space.100" alignBlock="center">
-      <Box xcss={label}><Text size="small" maxLines={1} weight={strong ? 'bold' : undefined}>{link ? <Link href={`/browse/${link}`}>{link}</Link> : null}{link ? name.slice(link.length) : name}</Text></Box>
+      <Box xcss={label}>
+        <Text size="small" maxLines={1} weight={strong ? 'bold' : undefined}>{link ? <Link href={`/browse/${link}`}>{link}</Link> : null}{link ? name.slice(link.length) : name}</Text>
+        {frozen ? <StatusLabel appearance="moved">In a freeze</StatusLabel> : null}
+      </Box>
       <Box xcss={lane}>
         <Box xcss={track}>
           <Inline space="space.0">
@@ -235,12 +240,12 @@ function Axis({ ticks }) {
 
 function Legend({ bands, statuses = [], buffer, unchecked, done, booked }) {
   // Name only what this window draws.
-  const items = [['red', 'Outage'], ['amber', 'No redundancy left'], ['planned', 'Planned outage'], ['green', 'Safe']].filter(([k]) => statuses.includes(k));
+  const items = [['red', 'Outage'], ['amber', 'No redundancy left'], ['planned', 'Planned outage'], ['freeze', 'In a freeze'], ['green', 'Safe']].filter(([k]) => statuses.includes(k));
   if (booked || bands.booked) items.push(['booked', 'Exact time not set']);
   if (buffer) items.push(['buffer', 'Rollback time']);
   if (unchecked) items.push(['unchecked', 'Not checked']);
   if (done) items.push(['done', 'Done']);
-  if (bands.freeze) items.push(['freeze', 'Freeze']);
+  if (bands.freeze) items.push(['freezeBand', 'Freeze']);
   return (
     <Inline space="space.200" alignBlock="center" shouldWrap>
       {items.map(([k, n]) => (
@@ -304,6 +309,7 @@ export function Timeline({ t, names = {}, highlight = [] }) {
         <Lane
           key={`${r.key}-${r.leftPct}-${i}`}
           name={rowName(r, names)}
+          frozen={r.status === 'freeze'}
           link={r.key && !['hidden', 'unnamed'].includes(r.key) ? r.key : null}
           parts={[{ pct: r.leftPct }, { pct: r.widthPct, bg: booked(r) ? BAR.booked : BAR[r.status] || BAR.unchecked }, ...(r.bufferPct ? [{ pct: r.bufferPct, bg: BUFFER }] : [])]}
         />
@@ -344,6 +350,7 @@ export const StatusIcon = ({ status }) => {
     red: ['status-error', 'color.icon.danger', 'Outage'],
     amber: ['status-warning', 'color.icon.warning', 'No redundancy left'],
     planned: ['calendar', 'color.icon.discovery', 'Planned outage'],
+    freeze: ['calendar', 'color.icon.warning', 'In a freeze'],
     green: ['status-success', 'color.icon.success', 'Safe'],
     unchecked: ['question-circle', 'color.icon.subtle', 'Not checked'],
   };

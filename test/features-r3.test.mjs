@@ -213,10 +213,10 @@ test('U15 D5 X6 — dynamic status labels include planned and unchecked, and rej
     ['outage', 'Outage', 'removed'], ['no-redundancy', 'No redundancy left', 'moved'],
     ['planned-outage', 'Planned outage', 'new'], ['safe', 'Safe', 'success'], ['unchecked', 'Not checked', 'default'],
   ]) {
-    KV.set('vrd:' + item.id, { verdict: 'outage', currentVerdict: verdict, revision: 0, validUntil: sat, version: 3 });
+    KV.set('vrd:' + item.id, { verdict: 'outage', currentVerdict: verdict, revision: 0, validUntil: sat, version: 4 });
     assert.deepEqual((await issueStatus(item.id)).status.value, { label, type });
   }
-  KV.set('vrd:' + item.id, { verdict: 'safe', currentVerdict: 'safe', revision: 0, validUntil: Date.now() - 1, version: 3 });
+  KV.set('vrd:' + item.id, { verdict: 'safe', currentVerdict: 'safe', revision: 0, validUntil: Date.now() - 1, version: 4 });
   assert.equal((await issueStatus(item.id)).status.value.label, 'Outage');
 });
 

@@ -5,7 +5,7 @@ import { mountTree, text } from '../review-ui.cjs';
 const components = {
   AiAgents: 'setup/aiAgents', BusinessHours: 'businessHours', CabDestination: 'cab',
   BufferSetting: 'connect', ChangeSource: 'connect', PlanningSettings: 'connect', WindowsEditor: 'connect',
-  MapHealth: 'setup/serviceMap', MapImport: 'setup/serviceMap', Steps: 'setup/steps', WorkflowSetting: 'workflow',
+  LookBack: 'setup/lookBack', MapHealth: 'setup/serviceMap', MapImport: 'setup/serviceMap', Steps: 'setup/steps', WorkflowSetting: 'workflow',
 };
 const tabNames = ['Start', 'Service map', 'Changes and windows', 'Costs and rules', 'CAB and AI agents'];
 const event = (value) => ({ target: { value } });
@@ -31,6 +31,7 @@ function fixture(kind) {
     if (name === 'projects') return [{ key: 'OPS', name: 'Operations', type: 'software' }];
     if (name === 'mapHealth') return null;
     if (name === 'sourceOptions') return { current: settings.source, suggested: {}, datetimeFields: [], ciFields: [] };
+    if (name === 'lookBackStatus') return { available: demo, sample: demo, jql: null, days: 90, result: null, timeZone: 'UTC' };
     if (name === 'windowsGet') return { rules: [], freezes: [], upcoming: [
       { id: 'f', type: 'freeze', name: 'Year end', start: Date.UTC(2026, 11, 30), end: Date.UTC(2027, 0, 1) },
     ] };
@@ -79,12 +80,18 @@ for (const kind of ['empty', 'demo', 'assets']) {
     if (kind === 'assets') assert.match(map.text, /Map read from Assets schema Operations/);
 
     await open(render, 0);
+    render().button('Look back at your past changes').onClick();
+    render();
+    await settle();
+    assert.equal(render().id('lp-setup').selected, 2);
+    assert.match(render().text, /See what Last Path would have flagged.*Changes from Jira/s);
+    await open(render, 0);
     render().button('Open window settings').onClick();
     render();
     await settle();
     const changes = render();
     assert.equal(changes.id('lp-setup').selected, 2);
-    assert.match(changes.text, /Changes from Jira.*Maintenance windows and freezes.*Coming up.*Year end.*Alerts on changes/s);
+    assert.match(changes.text, /Changes from Jira.*Look back at your past changes.*Maintenance windows and freezes.*Coming up.*Year end.*Alerts on changes/s);
     assert.equal(changes.nodes.some((n) => n.props.id === 'lp-zone'), kind !== 'demo');
 
     const costs = await open(render, 3);

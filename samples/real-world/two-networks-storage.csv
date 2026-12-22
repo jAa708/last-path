@@ -1,4 +1,4 @@
-# Last Path pattern replay 1 of 3: two networks, one storage service.
+# Last Path pattern replay 1 of 4: two networks, one storage service.
 # Inspired by: AWS, Amazon EBS event in one US East Availability Zone, 21 April 2011.
 # Source: https://aws.amazon.com/message/65648/ (AWS summary dated 29 April 2011)
 # The summary says: during a planned upgrade of the primary EBS network's capacity, traffic meant to move off one

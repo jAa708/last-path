@@ -23,9 +23,17 @@ export function safeZone(tz) {
   if (!tz || typeof tz !== 'string') return 'UTC';
   try { formatter(tz); return tz; } catch (e) { return 'UTC'; }
 }
+// A board asks for the same few instants thousands of times, and Intl is slow.
+const parts = new Map();
 export function localParts(ms, tz) {
+  const key = `${tz}/${+ms}`;
+  const known = parts.get(key);
+  if (known) return known;
   const p = Object.fromEntries(formatter(tz).formatToParts(ms).map((x) => [x.type, x.value]));
-  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, wd: p.weekday, sec: +p.second };
+  const found = Object.freeze({ y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, wd: p.weekday, sec: +p.second });
+  if (parts.size >= 5000) parts.clear();
+  parts.set(key, found);
+  return found;
 }
 export function tzOffsetMs(ms, tz) {
   const p = localParts(ms, tz);
@@ -61,6 +69,17 @@ export function localToUtc(y, mo, d, h, mi, tz) {
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// "Tonight", "tomorrow" and "today" are relative to the real clock, even with
+// the demo loaded. "Tonight 01:30" is the coming small hours, and work that
+// late belongs to the night that starts today.
+const RELATIVE = /\b(?:(today|tonight|tomorrow)(?: (morning|afternoon|evening|night))?|this (morning|afternoon|evening))\b/;
+function relativeDay(match, h, tz) {
+  const p = localParts(Date.now(), tz);
+  const night = match[1] === 'tonight' || match[2] === 'night';
+  const add = (match[1] === 'tomorrow' ? 1 : 0) + (night && h < 6 && p.h >= 6 ? 1 : 0);
+  const base = new Date(Date.UTC(p.y, p.mo - 1, p.d + add));
+  return [base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate()];
+}
 function humanTime(s, settings, tz) {
   const clock = s.match(/\b(\d{1,2})(?:[:.](\d{2})\s*([ap]\.?m\.?)?|\s*([ap]\.?m\.?))(?=$|[\s,])/);
   if (!clock) return null;
@@ -71,7 +90,11 @@ function humanTime(s, settings, tz) {
     if (h < 1 || h > 12) return null;
     h = h % 12 + (ap[0] === 'p' ? 12 : 0);
   }
-  let rest = s.replace(clock[0], ' ').replace(/\b(?:at|on|this)\b|,/g, ' ');
+  let rest = s.replace(clock[0], ' ').replace(/\bat\b|,/g, ' ').trim().replace(/\s+/g, ' ');
+  const relative = rest.match(RELATIVE);
+  // Anything else left over ("tomorrow or Sunday") stays unread, never guessed.
+  if (relative) return relative[0] === rest ? [...relativeDay(relative, h, tz), h, mi] : null;
+  rest = rest.replace(/\b(?:on|this|coming|next)\b/g, ' ');
   const day = rest.match(/\b(sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\b/);
   const want = day ? DAYS.indexOf(day[0].slice(0, 3)) : -1;
   if (day) rest = rest.replace(day[0], ' ');
@@ -105,6 +128,8 @@ function humanTime(s, settings, tz) {
 export function parseTime(raw, settings = {}) {
   const tz = safeZone(settings.tz);
   const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  // The next whole minute, so a check for "now" is never already in the past.
+  if (/^(?:right )?now$/.test(s)) return { ms: Math.floor(Date.now() / MIN) * MIN + MIN };
   const iso = s.match(/^(\d{4})-(\d\d)-(\d\d)[ t](\d{1,2}):(\d\d)(?::(\d\d)(?:\.(\d+))?)?\s*(z|[+-]\d\d:?\d\d)?$/);
   const fields = iso ? iso.slice(1, 6).map(Number) : humanTime(s, settings, tz);
   if (!fields || !validWall(...fields) || +(iso?.[6] || 0) > 59) return { ms: NaN };

@@ -54,6 +54,33 @@ const issueData = (i, fields, expansions = []) => {
 
 // Deliberately small JQL subset for offline checks. Reject unsupported
 // predicates rather than treating every query as a match.
+function historyPredicate(text, matchClause) {
+  const value = text.trim();
+  const operators = [];
+  let depth = 0;
+  let close;
+  for (const match of value.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[()]|\b(?:AND|OR)\b/gi)) {
+    if (match[0] === '(') depth++;
+    else if (match[0] === ')') {
+      depth--;
+      if (depth === 0) close ??= match.index;
+    } else if (depth === 0 && /^(and|or)$/i.test(match[0])) operators.push(match);
+  }
+  if (value.startsWith('(') && close === value.length - 1) return historyPredicate(value.slice(1, -1), matchClause);
+  const join = operators.some(([op]) => op.toUpperCase() === 'OR') ? 'OR' : 'AND';
+  const breaks = operators.filter(([op]) => op.toUpperCase() === join);
+  if (!breaks.length) return matchClause(value);
+  let offset = 0;
+  const branches = [];
+  for (const match of breaks) {
+    branches.push(historyPredicate(value.slice(offset, match.index), matchClause));
+    offset = match.index + match[0].length;
+  }
+  branches.push(historyPredicate(value.slice(offset), matchClause));
+  if (branches.some((test) => !test)) return null;
+  return join === 'OR' ? (i) => branches.some((test) => test(i)) : (i) => branches.every((test) => test(i));
+}
+
 function search(who, body) {
   const failure = typeof J.searchError === 'function' ? J.searchError(body.jql) : J.searchError;
   if (failure) return err(400, failure);
@@ -64,6 +91,8 @@ function search(who, body) {
   if (one) predicate = one[2];
   const unclassified = predicate.match(/^\((.*)\) AND level IS EMPTY$/is);
   if (unclassified) predicate = unclassified[1];
+  const history = predicate.match(/^\(([\s\S]*)\) AND \(\(cf\[(\d+)\] >= "-(\d+)d" AND cf\[(\d+)\] <= now\(\)\) OR cf\[\2\] IS EMPTY OR cf\[\4\] IS EMPTY\)$/i);
+  if (history) predicate = history[1];
   // The workflow suggestion is a single list of double-quoted Jira names.
   const list = predicate.match(/^status in \((.*)\)$/i);
   let statuses;
@@ -71,14 +100,26 @@ function search(who, body) {
     try { statuses = JSON.parse('[' + list[1] + ']'); } catch { return err(400, 'Invalid JQL'); }
     if (!statuses.length || statuses.some((s) => typeof s !== 'string')) return err(400, 'Invalid JQL');
   }
-  const branches = statuses ? [] : predicate.split(/\s+OR\s+/i).map((branch) => branch.split(/\s+AND\s+/i)
-    .map((s) => s.trim().match(/^(project|labels|issuetype|statusCategory|status|key|id)\s*(!?=)\s*"?([\w: -]+)"?$/i)));
-  if (branches.some((conditions) => !conditions.length || conditions.some((m) => !m))) return err(400, 'Invalid JQL');
+  const clause = (s) => s.trim().match(/^(project|labels|issuetype|statusCategory|status|key|id)\s*(!?=)\s*"?([\w: -]+)"?$/i);
+  const matches = (i, [, key, op, value]) => {
+    const actual = i[key] ?? i.fields[key]?.name ?? i.fields[key];
+    return [].concat(actual).includes(value) === (op === '=');
+  };
+  const branches = statuses || history ? [] : predicate.split(/\s+OR\s+/i).map((branch) => branch.split(/\s+AND\s+/i).map(clause));
+  const testHistory = history && historyPredicate(predicate, (text) => {
+    const match = clause(text);
+    return match && ((i) => matches(i, match));
+  });
+  if ((history && !testHistory) || branches.some((conditions) => !conditions.length || conditions.some((m) => !m))) return err(400, 'Invalid JQL');
+  const dates = (i) => {
+    const start = i.fields[`customfield_${history[2]}`];
+    const end = i.fields[`customfield_${history[4]}`];
+    // Return invalid nonempty dates so the application can count them.
+    return !start || !end || !(Date.parse(start) < Date.now() - Number(history[3]) * 86_400_000 || Date.parse(end) > Date.now());
+  };
   const hits = [...J.issues.values()].filter((i) => (!one || i.id === one[1]) && (!many || many[1].split(',').includes(i.id)) && canSee(who, i) &&
-    (!unclassified || !i.security) && (statuses ? statuses.includes(i.fields.status?.name) : branches.some((conditions) => conditions.every(([, key, op, value]) => {
-      const actual = i[key] ?? i.fields[key]?.name ?? i.fields[key];
-      return [].concat(actual).includes(value) === (op === '=');
-    }))));
+    (!unclassified || !i.security) && (history ? testHistory(i) && dates(i) : statuses ? statuses.includes(i.fields.status?.name)
+      : branches.some((conditions) => conditions.every((condition) => matches(i, condition)))));
   if (/created DESC/i.test(body.jql)) hits.reverse();
   const offset = Number(body.nextPageToken || 0);
   const end = offset + Math.min(J.pageSize || 100, body.maxResults);

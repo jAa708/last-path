@@ -23,6 +23,10 @@ const demo = {
   'deployment-gate': { gate: 'fail', reasons: [{ code: 'outage', services: ['Online store'] }],
     start: '2027-01-09T04:00Z', bufferMinutes: 30,
     nextStart: { start: '2027-01-10T00:00Z', end: '2027-01-10T01:00Z', rollbackEnd: '2027-01-10T01:30Z', window: 'Sunday night window' } },
+  'look-back': { sample: true, read: 232, checked: 232, outages: 4,
+    findings: Array.from({ length: 4 }, () => ({ services: ['Payroll'], changes: [{ key: 'SAMPLE-1' }, { key: 'SAMPLE-2' }] })) },
+  'draft-service-map': { draftId: 'draft', addedServices: [{ id: 'invoicing', name: 'Invoicing' }],
+    counts: { added: { services: 1, groups: 0, cis: 0 }, changed: { services: 0, groups: 0, cis: 0 } } },
 };
 const refusal = { ok: false, verdict: 'unchecked', warnings: ['Unknown item web-9.'],
   error: { code: 'unknown-item', field: 'configurationItems', retryable: false } };
@@ -123,11 +127,11 @@ async function run(t, { names = tools, replies = {}, key, approval = 'approve', 
   return { exitCode, called, result, logs: logs.join('\n'), signals };
 }
 
-test('V28 V29 — nine environment tools and an expected refusal pass, using a listed key and releasing the timer', async (t) => {
+test('V28 V29 — eleven environment tools and an expected refusal pass, using a listed key and releasing the timer', async (t) => {
   const names = tools.map((tool) => tool + '_development');
   const { exitCode, result, called } = await run(t, { names });
   assert.equal(exitCode, 0);
-  assert.deepEqual(result.summary, { passed: 10, failed: 0, skipped: 0 });
+  assert.deepEqual(result.summary, { passed: 12, failed: 0, skipped: 0 });
   assert.deepEqual(called.map((c) => c.name), [...names, 'check-window_development']);
   assert.deepEqual(called.at(-1).arguments, { configurationItems: 'web-9', start: 'Saturday 01:30', durationMinutes: 60 });
   assert.deepEqual(called.slice(2, 4).map((c) => c.arguments.issueKey), ['OPS-7', 'OPS-7']);
@@ -138,7 +142,7 @@ test('V28 — a lookalike is missing, failed outputs never supply keys, dependen
   const replies = { 'check-window': (id) => Response.json({ id, result: { ...content('OPS-7'), isError: true } }) };
   const { exitCode, result, called, logs } = await run(t, { names, replies });
   assert.equal(exitCode, 1);
-  assert.deepEqual(result.summary, { passed: 6, failed: 2, skipped: 2 });
+  assert.deepEqual(result.summary, { passed: 8, failed: 2, skipped: 2 });
   assert.deepEqual(called.map((c) => c.name), ['check-window', ...tools.slice(4), 'check-window']);
   assert.match(logs, /list-collisions failed tool not listed/);
   assert.match(logs, /check-window failed.*isError/);
@@ -149,7 +153,7 @@ test('V28 — even a run with no visible Payroll key and no failed calls must ex
   const replies = { 'list-collisions': (id) => Response.json({ id, result: content(message('list-collisions', { ...demo['list-collisions'], changes: [] })) }) };
   const { exitCode, result } = await run(t, { replies });
   assert.equal(exitCode, 1);
-  assert.deepEqual(result.summary, { passed: 8, failed: 0, skipped: 2 });
+  assert.deepEqual(result.summary, { passed: 10, failed: 0, skipped: 2 });
 });
 
 test('V28 — RPC error, bad HTTP, empty result and text refusal each fail, LP_KEY still allows all attempts', async (t) => {
@@ -162,15 +166,15 @@ test('V28 — RPC error, bad HTTP, empty result and text refusal each fail, LP_K
   const { exitCode, result, called, logs } = await run(t, { replies, key: 'ops-7' });
   assert.equal(exitCode, 1);
   assert.equal(called[3].arguments.issueKey, 'OPS-7');
-  assert.deepEqual(result.summary, { passed: 6, failed: 4, skipped: 0 });
+  assert.deepEqual(result.summary, { passed: 8, failed: 4, skipped: 0 });
   for (const failure of ['JSON-RPC error', 'HTTP 503', 'empty or malformed', 'action refused']) assert.ok(logs.includes(failure));
 });
 
-test('V28 — a failed tools/list is distinguished from ten skipped calls', async (t) => {
+test('V28 — a failed tools/list is distinguished from twelve skipped calls', async (t) => {
   const { exitCode, result } = await run(t, { listError: { message: 'unavailable' } });
   assert.equal(exitCode, 1);
   assert.match(result.error, /tools\/list/);
-  assert.equal(result.summary.skipped, 10);
+  assert.equal(result.summary.skipped, 12);
 });
 
 for (const approval of ['deny', 'timeout', 'busy']) {
@@ -179,7 +183,7 @@ for (const approval of ['deny', 'timeout', 'busy']) {
     assert.equal(exitCode, 1);
     assert.match(result.error, /authorization failed|timed out|port busy/);
     assert.equal(called.length, 0);
-    assert.equal(result.summary.skipped, 10);
+    assert.equal(result.summary.skipped, 12);
   });
 }
 
@@ -188,7 +192,7 @@ test('W25 — a successful reply with just a candidate line fails the demo, inde
   const replies = { 'check-window': (id) => Response.json({ id, result: content(text) }) };
   const { exitCode, result } = await run(t, { replies });
   assert.equal(exitCode, 1);
-  assert.deepEqual(result.summary, { passed: 9, failed: 1, skipped: 0 });
+  assert.deepEqual(result.summary, { passed: 11, failed: 1, skipped: 0 });
   const check = result.calls[1];
   assert.equal(check.transport, 'passed');
   assert.match(check.reason, /JSON block/);
@@ -239,12 +243,12 @@ for (const [label, action, fields] of [
     const replies = { [action]: (id) => Response.json({ id, result: content(message(tool, fields)) }) };
     const { exitCode, result } = await run(t, { replies, key: 'OPS-7' });
     assert.equal(exitCode, 1);
-    assert.deepEqual(result.summary, { passed: 9, failed: 1, skipped: 0 });
+    assert.deepEqual(result.summary, { passed: 11, failed: 1, skipped: 0 });
     assert.equal(result.calls.find((c) => c.status === 'failed').transport, 'passed');
   });
 }
 
-test('W25 — all nine real actions and a refusal on the seeded demo pass the transcript checks offline', async (t) => {
+test('W25 — all eleven real actions and a refusal on the seeded demo pass the transcript checks offline', async (t) => {
   await import('./backend/register.mjs');
   const actions = await import('../src/index.js');
   const { __jira: jira, __kvs: kvs } = globalThis;
@@ -261,7 +265,7 @@ test('W25 — all nine real actions and a refusal on the seeded demo pass the tr
   assert.equal(seed.ok, true, seed.error);
   const replies = {};
   const handlers = ['actListCollisions', 'actCheckWindow', 'actExplainChange', 'actWhatIfMove', 'actSuggestSafeStart',
-    'actMapHealth', 'actProposeReslot', 'actFindItems', 'actDeploymentGate'];
+    'actMapHealth', 'actProposeReslot', 'actFindItems', 'actDeploymentGate', 'actLookBack', 'actDraftServiceMap'];
   for (const [i, tool] of tools.entries()) replies[tool] = async (id, args) => {
     const answer = await actions[handlers[i]](args, { principal: { accountId: 'admin' } });
     return Response.json({ id, result: content(answer) });
@@ -322,7 +326,7 @@ for (const [step, part] of [
     const { exitCode, result, signals } = await run(t, { stall: { step, part } });
     assert.equal(exitCode, 1);
     assert.match(result.error, /timed out/);
-    assert.deepEqual(result.summary, { passed: 0, failed: 0, skipped: 10 });
+    assert.deepEqual(result.summary, { passed: 0, failed: 0, skipped: 12 });
     assert.ok(signals.every((s) => s.aborted));
   });
 }
@@ -334,7 +338,7 @@ for (const part of ['fetch', 'body', 'stream']) {
     assert.match(result.calls[0].reason, /timed out/);
     assert.equal(result.calls[0].transport, 'failed');
     assert.equal(result.calls[1].status, 'passed');
-    assert.deepEqual(result.summary, { passed: 7, failed: 1, skipped: 2 });
+    assert.deepEqual(result.summary, { passed: 9, failed: 1, skipped: 2 });
     assert.ok(signals.every((s) => s.aborted));
   });
 }

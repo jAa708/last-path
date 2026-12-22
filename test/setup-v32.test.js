@@ -152,6 +152,7 @@ test('F22 · the group selector submits the exact map revision shown', async () 
     if (name === 'setup') return { settings: { tz: 'UTC', topologyVersion: 17 }, groups: [group], services: [] };
     if (name === 'projects') return [];
     if (name === 'mapHealth') return null;
+    if (name === 'mapDrafts') return [];
     writes.push([name, payload]);
     return {};
   });
@@ -212,6 +213,7 @@ test('F24 · fresh setup uses browser time for the demo and first map, while an 
         mapCsv: tzSet ? '# Last Path service map.\ntype,id,name,extra-json\nci,a,A,{}' : 'type,id,name,extra' };
       if (name === 'projects') return [{ key: 'OPS', name: 'Operations' }];
       if (name === 'mapHealth') return null;
+      if (name === 'mapDrafts') return [];
       if (name === 'importPreview') return { format: 'csv', ok: true, report: { errors: [], warnings: [] } };
       calls.push([name, payload]);
       if (name === 'seed') { settings.seeded = true; settings.tzSet = true; settings.tz = payload.tz; }

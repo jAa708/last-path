@@ -107,8 +107,9 @@ test('sensitivity on the flat-rate demo: plain facts, sorted by cost, k kept wit
   // Store database needing both paths: SAN-A firmware and the store-db-2 rebuild each take two services down.
   assert.equal(facts[0].groupId, 'g-store-db');
   assert.deepEqual(facts[0].delta, { outages: 2, exposures: 0, costAtRisk: 345000 });
-  // The full 75-minute core outage can occur separately from either reboot.
-  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, 235625);
+  // Both reboots can miss the 04:45–06:00 core outage. Online store
+  // is already down 04:45–05:30, so 45 minutes must be counted only once.
+  assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, (214500 * 75 - 65000 * 45) / 60);
   assert.equal(facts[0].sentence, 'If the group "Store database (primary / replica)" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $345,000 more downtime cost.');
   // The web farm going 1-of-4 turns the triple collision into a period with no redundancy left.
   const web = facts.find((f) => f.groupId === 'g-web' && f.direction === 'looser');

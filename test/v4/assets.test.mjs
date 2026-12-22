@@ -865,6 +865,19 @@ site('Map preview · a planned outage on a different service with the same name 
   assert.equal(verdicts.same, false);
 });
 
+site('Map preview · a service left out of the new map is no longer checked, not safer', async () => {
+  await svc.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
+  const topology = demo.topology();
+  const without = { ...topology, services: topology.services.filter((s) => s.name !== 'Payroll') };
+  const removed = (await invoke('importPreview', { text: JSON.stringify(without) })).verdicts;
+  assert.deepEqual([removed.newlyDown, removed.noLongerDown, removed.noLongerChecked], [[], [], ['Payroll']]);
+  // A third way to run Payroll's database is a real reason for it to stay up.
+  const spare = { ...topology, cis: [...topology.cis, { id: 'pay-db-3' }],
+    groups: topology.groups.map((g) => g.id === 'g-pay-db' ? { ...g, of: [...g.of, 'ci:pay-db-3'] } : g) };
+  const safer = (await invoke('importPreview', { text: JSON.stringify(spare) })).verdicts;
+  assert.deepEqual([safer.newlyDown, safer.noLongerDown, safer.noLongerChecked], [[], ['Payroll'], []]);
+});
+
 site('Map preview · a due local demo week is projected without advancing the stored week', async (_, advance) => {
   await svc.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
   const { saturday } = await store.getSettings();

@@ -1,4 +1,4 @@
-# Last Path pattern replay 2 of 3: one data centre, two power feeds plus generators.
+# Last Path pattern replay 2 of 4: one data centre, two power feeds plus generators.
 # Inspired by: Cloudflare control plane and analytics outage, Flexential PDX-04 (Hillsboro, Oregon), 2 November 2023.
 # Source: https://blog.cloudflare.com/post-mortem-on-cloudflare-control-plane-and-analytics-outage/
 # The post-mortem says: the utility's "unplanned maintenance event" shut down one of the facility's two power feeds,

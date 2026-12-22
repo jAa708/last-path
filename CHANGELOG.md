@@ -4,7 +4,40 @@ Last Path was built for Codegeist 2026. The public repository uses squashed snap
 [Forge production versions](https://developer.atlassian.com/platform/forge/versions/) count deployments to
 production, with the major number increasing for changes such as adding or removing permission scopes.
 
-## Version 4.2 · 22-Dec-2026
+## Version 4.3 · 21-Dec-2026
+- **Look back.** Replay the changes you closed in the last 30, 90 or 180 days against today's map and list the joint outages
+  the calendar allowed. Read-only, in setup, in Rovo and over MCP. The demo includes an invented quarter.
+- **Map drafts.** A coding agent or CAB Prep writes a service map from infrastructure code, a wiki page or a description. Last
+  Path validates it, says which minimums it assumed and how the verdicts would change, and leaves it in setup for an
+  administrator, who sees what each service needs and how many of each group must stay up before using it. A draft that only
+  mentions an item keeps its saved name, type and data centre. A group that is already on the map, with the same members or
+  more detail, stays as it is. If a new map predicts fewer outages, the preview says that only the map changed.
+  The item search also lists the redundancy groups each item belongs to, so an agent can reuse them. The preview names the
+  services that a new map adds to an outage, and when.
+- **Rovo skills.** *Vet a deployment*, *prepare the CAB*, *move changes safely* and *map a service* are packaged steps that
+  declare the actions they may use.
+- **Fewer false "Safe" answers.** The panel, the board, the agent and the gate now say *Not checked* or name the problem when:
+  - another change on the same services has incomplete or invalid dates in Jira;
+  - a change, or its rollback, runs into a freeze;
+  - its rollback ends after the maintenance window closes;
+  - an item is in the catalog but no service on the map depends on it;
+  - an earlier change on the same services was due to end and is still open in Jira.
+- **A clearer board.** It opens on the first confirmed outage of the week. Pairs that only overlap are called *overlap
+  warnings*. A step that needs the rest of the plan says *Part of the fix*. The board says when setup still uses the
+  default maintenance windows.
+- A device inventory pasted as a map gets directions for turning it into one.
+- In the sidebar, services left with no spare in the same hours share one short list.
+- When a busy page loses a request, the screens ask again once (never for something that edits Jira or the settings) and then
+  say what to do in plain words.
+- The deployment gate accepts work whose own downtime is agreed and then asks for a person's review, takes rolling jobs, names
+  the items it could not find and says when a service has no spare while the work runs. When no start can avoid the downtime,
+  it says so and how to check again once that downtime is agreed.
+- The tools understand "tonight 22:00", "tomorrow morning" and "next Saturday", and find items from everyday words.
+- `what-if-move` compares the whole schedule before and after the move.
+- CAB Prep applies your latest plan from its confirmed times. The confirmation card no longer shows a plan id.
+- A fourth public incident pattern: two database nodes under maintenance at once (November 2026).
+
+## Version 4.2 · 21-Dec-2026
 - **New board.** This week’s problems come first, one at a time, with the paths that fail. *Play the night* moves along
   the timeline and shows each path going dark and the service that falls with it.
 - **Since you last looked.** The board lists new and cleared risks and moved changes since your last visit.

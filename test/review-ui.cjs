@@ -85,7 +85,7 @@ function contents(node) {
 }
 const text = (node) => contents(node).filter((n) => typeof n === 'string').join(' ');
 
-async function prepare(file, name, call) {
+async function prepare(file, name, call, pathView = {}) {
   const source = readFileSync(join(__dirname, '../src/frontend', file + '.jsx'), 'utf8');
   const code = source.split('ForgeReconciler.render(')[0]
     .replace(/^import [^;]+;/gm, '').replace(/^export /gm, '').replace(/\{\/\*.*?\*\/\}/g, '');
@@ -103,7 +103,8 @@ async function prepare(file, name, call) {
   const environment = {
     ...parts,
     element: (tag, attrs, children) => ({ type: tag.name || tag, props: { ...attrs, children } }),
-    call, tellPathView: () => {}, xcss: (x) => x, appLinks: async () => ({}), useRovo: () => false, money: (v) => '$' + v,
+    call, tellPathView: pathView.tellPathView || (() => {}), onPathViewReady: pathView.onPathViewReady || (() => {}),
+    xcss: (x) => x, appLinks: async () => ({}), useRovo: () => false, money: (v) => '$' + v,
     verdictOf: (status) => ({ text: status }),
   };
   const compile = compileFunction(lower(code) + '\nreturn ' + name, [...Object.keys(environment), 'useState', 'useRef', 'useEffect'], { filename: file + '.jsx' });
@@ -123,7 +124,14 @@ async function prepare(file, name, call) {
       effect();
     };
     const component = compile(...Object.values(environment), useState, (current) => useState({ current })[0], useEffect);
-    return (props) => { index = 0; return component(props); };
+    // React stops drawing the whole page when a hook sits below an early return, so count them on every render.
+    let hooks;
+    return (props) => {
+      index = 0;
+      const drawn = component(props);
+      assert.equal(index, hooks ??= index, `${file}.jsx ${name} calls a different number of hooks between renders`);
+      return drawn;
+    };
   };
 }
 
@@ -143,8 +151,8 @@ function screen(tree) {
   };
 }
 
-async function mount(file, name, props = {}, call = async () => {}) {
-  const component = (await prepare(file, name, call))();
+async function mount(file, name, props = {}, call = async () => {}, pathView) {
+  const component = (await prepare(file, name, call, pathView))();
   const render = (next = props) => {
     props = next;
     return screen(component(props));

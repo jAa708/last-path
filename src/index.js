@@ -3,8 +3,11 @@ import Resolver from '@forge/resolver';
 import * as svc from './backend/service.js';
 import * as feat from './backend/features.js';
 import * as assets from './backend/assetsSync.js';
+import * as store from './backend/store.js';
 import { pathView } from './backend/pathView.js';
-import { toolAction } from './backend/toolReport.js';
+import { lookBackText, toolAction } from './backend/toolReport.js';
+import { draftServiceMap, mapDrafts, mapDraftOpen, mapDraftApply, mapDraftDiscard } from './backend/mapDrafts.js';
+import { getLookBack, lookBack } from './backend/lookBack.js';
 import { cabDestination, cabTypes, saveCabDestination } from './backend/cabSettings.js';
 import { handleIssue, retryWorkflow, saveWorkflow } from './backend/workflow.js';
 
@@ -72,6 +75,8 @@ admin.define('saveCabDestination', wrap(({ payload }) => saveCabDestination(payl
 admin.define('sourceOptions', wrap(() => svc.sourceOptions()));
 admin.define('sourcePreview', wrap(({ payload }) => svc.sourcePreview(payload || {})));
 admin.define('sourceSave', wrap(({ payload }) => svc.sourceSave(payload || {})));
+admin.define('lookBackStatus', wrap(() => getLookBack()));
+admin.define('lookBack', wrap(({ payload }) => lookBack({ jql: payload?.jql, days: payload?.days })));
 admin.define('syncNow', wrap(() => svc.syncNow()));
 admin.define('setTimeZone', wrap(({ payload }) => svc.setTimeZone(payload || {})));
 admin.define('setBuffer', wrap(({ payload }) => svc.setBuffer(payload || {})));
@@ -92,7 +97,11 @@ admin.define('assetsPreview', wrap(({ payload }) => assets.assetsPreview(payload
 admin.define('assetsApply', wrap(({ payload }) => assets.assetsApply(payload || {})));
 admin.define('switchMapSource', wrap(({ payload }) => assets.switchMapSource(payload?.topologyVersion)));
 admin.define('importPreview', wrap(({ payload }) => feat.importPreview(payload?.text, payload?.topologyVersion)));
-admin.define('importApply', wrap(({ payload }) => feat.importApply(payload?.text, payload?.accept, payload?.force, payload?.tz, payload?.previewHash || '')));
+admin.define('importApply', wrap(({ payload }) => payload?.draftId !== undefined ? mapDraftApply(payload)
+  : feat.importApply(payload?.text, payload?.accept, payload?.force, payload?.tz, payload?.previewHash || '')));
+admin.define('mapDrafts', wrap(() => mapDrafts()));
+admin.define('mapDraftOpen', wrap(({ payload }) => mapDraftOpen(payload?.id)));
+admin.define('mapDraftDiscard', wrap(({ payload }) => mapDraftDiscard(payload?.id)));
 export const adminHandler = admin.getDefinitions();
 
 // Sidebar lozenge for jira:issueContext (dynamic properties). Never throws: no status is better than an error.
@@ -129,10 +138,11 @@ export const actExplainChange = toolAction('explain-change', (payload, _, report
 });
 export const actProposeReslot = toolAction('propose-reslot', (payload, context, report) =>
   svc.proposeText({ accountId: accountOf(payload, context) }, report, payload.scope));
-export const actApplyReslot = actionText((payload, context) => {
-  const planId = String(payload.planId || '').trim();
-  if (!/^plan-[a-z0-9]+$/.test(planId)) return 'I need the plan id from propose-reslot (it starts with "plan-"), and the user must confirm first.';
-  return svc.applyText({ accountId: accountOf(payload, context) }, planId, payload.moveIds, payload.confirmedMoves);
+export const actApplyReslot = actionText(async (payload, context) => {
+  const accountId = accountOf(payload, context);
+  const planId = String(payload.planId || await store.latestPlanId(accountId) || '').trim();
+  if (!/^plan-[a-z0-9]+$/.test(planId)) return 'There is no recent plan of yours to apply. Propose safe times first, then confirm the moves.';
+  return svc.applyText({ accountId }, planId, payload.moveIds, payload.confirmedMoves);
 });
 export const actSetChangeWindow = actionText((payload, context) => {
   const key = typeof payload.key === 'string' && issueKeyFrom(payload.key);
@@ -144,8 +154,13 @@ export const actCheckWindow = toolAction('check-window', (payload, _, report) =>
     rolling: payload.rolling, batchSize: payload.batchSize }, report));
 export const actDeploymentGate = toolAction('deployment-gate', (payload, _, report) =>
   feat.deploymentGateText({ cis: payload.configurationItems, start: payload.start,
-    durationMinutes: payload.durationMinutes, batchSize: payload.batchSize }, report));
+    durationMinutes: payload.durationMinutes, rolling: payload.rolling, batchSize: payload.batchSize,
+    acceptPlannedOutage: payload.acceptPlannedOutage }, report));
 export const actFindItems = toolAction('find-items', (payload, _, report) => feat.findItemsText(payload.query, report));
+export const actDraftServiceMap = toolAction('draft-service-map', (payload, context, report) =>
+  draftServiceMap(accountOf(payload, context), payload, report));
+export const actLookBack = toolAction('look-back', async (payload, _, report) =>
+  lookBackText(await lookBack({ days: payload.days }, { useSaved: true }), report));
 export const actSuggestSafeStart = toolAction('suggest-safe-start', (payload, _, report) => {
   const issueKey = typeof payload.issueKey === 'string' && issueKeyFrom(payload.issueKey);
   if (payload.issueKey !== undefined && !issueKey) return 'Give one visible Jira work item key, for example ITC-1.';

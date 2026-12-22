@@ -1288,7 +1288,7 @@ function splitExposure(ev, collisions, now, byOwner = false, checkBudget) {
 
 // A last-path note answers a single-change question. It never marks
 // participants. Group on the full set before abbreviating either list.
-function lastPathsFor(change, services, bufferMin, checkBudget) {
+function lastPathsFor(change, services, bufferMin, checkBudget, noSpare) {
   const grouped = new Map();
   const down = new Set(change.cis);
   for (const svc of services) {
@@ -1318,6 +1318,9 @@ function lastPathsFor(change, services, bufferMin, checkBudget) {
       }
     } else items = newPoints(down);
     if (!items.length) continue;
+    // Count distinct services before names are shortened for display.
+    // Several jobs can use the same spare, and service names can repeat.
+    noSpare.add(svc.id);
     const signature = JSON.stringify([whileDown, items]);
     if (!grouped.has(signature)) {
       grouped.set(signature, { items: items.slice(0, 5), moreItems: Math.max(0, items.length - 5),
@@ -1401,7 +1404,7 @@ function classifySpan(services, active, t0, t1, checkBudget, fallback, markLimit
 // Callers running many analyses may supply a budget check that throws to abandon an unfinished result.
 // The board and whatIf request the original slices for clipping. Other callers
 // receive only the merged events and per-change verdicts.
-function analyze({ topology, changes, bufferMin = 30, services: compiled, now = null, checkBudget, includeSlices = false,
+function analyze({ topology, changes, windows = [], bufferMin = 30, services: compiled, now = null, checkBudget, includeSlices = false,
   businessHours, timeZone,
   planning = false, rollingBudgetMs, rollingBudget: budget = rollingBudget(rollingBudgetMs) }) {
   const services = compiled || compileServices(topology, checkBudget);
@@ -1560,12 +1563,11 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
   }
   exposures.sort((a, b) => b.usersAffected - a.usersAffected);
 
-  // Trials use the exact risks but never display calendar pairs, individual
+  // Trials use the exact risks but never display overlap pairs, individual
   // verdicts or a downtime bill. Avoid building those large, unused views.
   if (planning) return { collisions, coveredCollisions, alone, exposures, runUps, rollingFallback, rollingTimedOut };
 
-  // What a plain change calendar flags: pairs of changes whose planned windows overlap (no rollback time: a calendar
-  // only knows planned times) and that touch a common service.
+  // Overlap checks compare planned times only, for changes sharing a service.
   const svcOf = new Map(list.map((c) => [c.key, services.filter((s) => c.cis.some((ci) => s.cis.has(ci))).map((s) => s.id)]));
   const naive = [];
   for (let a = 0; a < list.length; a += 1) {
@@ -1581,37 +1583,45 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
     }
   }
 
-  // Does a plain calendar warn about this finding at all? Only if two of its changes overlap in planned time. A
-  // collision that exists only through the rollback time is invisible to it.
+  // A collision that exists only during rollback is missed by overlap checks.
   const naiveKeys = new Set(naive.map((n) => n.changes.join('|')));
   const calendarSees = (ev) => ev.changes.some((a, i) => ev.changes.slice(i + 1).some((b) => naiveKeys.has([a, b].sort().join('|'))));
   for (const ev of [...collisions, ...coveredCollisions, ...exposures]) ev.calendarFlags = calendarSees(ev);
 
   const perChange = {};
+  const freezes = windows.filter((w) => w.type === 'freeze');
+  const noSpare = new Set();
+  const linked = new Set(services.flatMap((s) => [...s.cis]));
   // Small programmatic callers may omit the CI catalogue and declare CIs directly in the structure.
-  const known = new Set(topology?.cis ? topology.cis.map((ci) => ci.id) : services.flatMap((s) => [...s.cis]));
+  const known = topology?.cis ? new Set(topology.cis.map((ci) => ci.id)) : linked;
   for (const c of list) {
     const unknownCis = c.cis.filter((ci) => !known.has(ci));
+    const unlinkedCis = c.cis.filter((ci) => known.has(ci) && !linked.has(ci));
     const entry = { key: c.key, status: 'green', collisions: [], alone: [], exposures: [], partners: [], lastPaths: [],
       ...limited.get(c.key) };
-    if (entry.rollingFallback) entry.status = 'unchecked';
-    if (now == null || changeEnd(c, bufferMin) > now) {
+    const end = changeEnd(c, bufferMin);
+    // Jira can receive the first historical verdict after a booking ends.
+    const freeze = freezes.find((w) => overlaps(c.start, end, w.start, w.end));
+    if (freeze) Object.assign(entry, { status: 'freeze', freeze });
+    if (now == null || end > now) {
       try {
-        entry.lastPaths = lastPathsFor(c, services, bufferMin, c.rolling ? rollingCheck(budget, checkBudget) : checkBudget);
+        entry.lastPaths = lastPathsFor(c, services, bufferMin, c.rolling ? rollingCheck(budget, checkBudget) : checkBudget, noSpare);
       } catch (error) {
         if (!rollingLimit(error)) throw error;
         // These notes are informational. If only this last step runs out
         // of time, the previously proved participant verdict still holds.
         rollingFallback = true;
         rollingTimedOut ||= error === ROLLING_TIMEOUT;
-        entry.lastPaths = lastPathsFor({ ...c, rolling: false }, services, bufferMin, checkBudget)
+        entry.lastPaths = lastPathsFor({ ...c, rolling: false }, services, bufferMin, checkBudget, noSpare)
           .map((p) => ({ ...p, rollingFallback: true, rollingTimedOut: error === ROLLING_TIMEOUT }));
       }
     }
-    if (unknownCis.length) Object.assign(entry, { status: 'unchecked', unknownCis });
+    if (unknownCis.length) entry.unknownCis = unknownCis;
+    if (unlinkedCis.length) entry.unlinkedCis = unlinkedCis;
+    if (entry.rollingFallback || unknownCis.length || unlinkedCis.length) entry.status = 'unchecked';
     perChange[c.key] = entry;
   }
-  const rank = { green: 0, unchecked: 0, amber: 1, planned: 2, red: 3 };
+  const rank = { green: 0, freeze: 0, unchecked: 0, amber: 1, planned: 2, red: 3 };
   const mark = (arr, field, status) => {
     for (const ev of arr) {
       checkBudget?.();
@@ -1666,6 +1676,7 @@ function analyze({ topology, changes, bufferMin = 30, services: compiled, now = 
 
   return {
     collisions, coveredCollisions, alone, exposures, runUps, naive, naiveCount: naive.length, perChange, rollingFallback, rollingTimedOut,
+    noSpareServices: rollingFallback ? null : noSpare.size,
     totals: {
       collisions: liveCollisions.length,
       exposures: exposures.filter((e) => !e.past).length,
@@ -2057,7 +2068,7 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   }
 
   const relocate = (jobs, step) => jobs.map((c) => c.key === step.key ? { ...c, ...step.to } : c);
-  // Keep only findings for the intermediate copies. Calendar pairs and
+  // Keep only findings for the intermediate copies. Overlap pairs and
   // sidebar rows can dwarf the actual plan on a thousand-job schedule.
   const snapshot = ({ collisions, exposures, alone, coveredCollisions, runUps }) =>
     ({ collisions, exposures, alone, coveredCollisions, runUps });
@@ -2242,10 +2253,16 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
     const context = risk.alternativesComplete && risk.alternatives.length === 1 && !risk.rollingAlternatives
       ? `${lead}${jobs.join(' + ')} ${earlier ? '' : 'together '}${effect}`
       : `${lead}${finding} on ${names} during work by ${jobs.join(', ')}`;
-    const change = partial ? 'changes the overlap, but some of this risk remains'
+    // Preserve partial for callers applying one move at a time. Claim a
+    // full fix only if all the named services lose every joint finding,
+    // including run-ups and combinations covered by planned downtime.
+    const clearsInPlan = partial && !risk.services.some((s) => remainingServices.has(s.id));
+    const change = clearsInPlan ? 'is one step in the fix. The full plan clears this risk'
+      : partial ? 'changes the overlap, but some of this risk remains'
       : outage ? 'removes the overlap' : 'restores redundancy';
     const action = step.exact ? 'Setting an exact time for' : 'Moving';
     return { ...move, ...kind(outage ? 'outage' : 'redundancy'), partial, resolves: risk.id,
+      ...(clearsInPlan && { clearsInPlan }),
       reason: `${context}. ${action} ${displayKey(ch.key)} ${change}.` };
   }
 
@@ -2297,10 +2314,11 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   // If even the baseline ran out of time there are no reliable counts or target ids yet. Unknown
   // values must not be read as a clean schedule. Otherwise retain the last fully evaluated plan.
   const summary = (res) => {
-    if (!res) return { collisions: null, exposures: null, costAtRisk: null };
+    if (!res) return { collisions: null, exposures: null, costAtRisk: null, noSpareServices: null };
     const { collisions, exposures, costAtRisk } = res.totals;
     const basis = costBasis(live(res));
-    return { collisions, exposures, costAtRisk, ...unfixedSummary(live(res)), ...(basis && { costBasis: basis }) };
+    return { collisions, exposures, costAtRisk, noSpareServices: res.noSpareServices,
+      ...unfixedSummary(live(res)), ...(basis && { costBasis: basis }) };
   };
   const collisions = current ? live(current) : [];
   const exposures = current ? liveExposures(current) : [];
@@ -2308,7 +2326,11 @@ function proposeReslot({ topology, changes, windows, bufferMin = 30, now = 0, sl
   // for new cases, and also for previously safe minutes on any service
   // affected by an existing pair, including the run-up to an outage.
   const newExposures = [];
+  const remainingServices = new Set();
   if (steps.length) {
+    for (const e of [...collisions, ...current.coveredCollisions, ...amber(current)]) {
+      if (!e.past) for (const s of e.services) remainingServices.add(s.id);
+    }
     const beforeIds = new Set(liveExposures(before).map((e) => e.id));
     const prior = exposureBaseline(before);
     for (const e of amber(current)) {

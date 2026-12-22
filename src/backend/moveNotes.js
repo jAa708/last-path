@@ -124,7 +124,8 @@ export async function moveComments(moves, latest, tz, accountId, deadline, recei
           ? `Last Path set an exact time inside the booked window (${booking}) for this change, ${m.toLabel} (${m.window}).`
           : `Last Path moved this change from ${booking} to ${m.toLabel} (${m.window}).`;
         sending = true;
-        await jira.addComment(m.id, [when, why, who, ...(ask.length ? [ask] : [])], deadline);
+        // Nobody else to ask: still say what a later reader must know.
+        await jira.addComment(m.id, [when, why, who, ask.length ? ask : 'If this change was already approved, that approval was for the old time.'], deadline);
         receipt.commented = true;
       } catch (e) {
         receipt.commentUnconfirmed = sending && jira.uncertainWrite(e);

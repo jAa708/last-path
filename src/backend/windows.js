@@ -1,12 +1,22 @@
 // Recurrences are local calendar dates. Adding 24 hours to an instant would move
 // the window by an hour on a clock change. Freezes, by contrast, are absolute.
-import { localParts, safeZone, tzOffsetMs, zonedToUtc } from './time.js';
+import { localParts, range, safeZone, tzOffsetMs, zonedToUtc } from './time.js';
 
 const DAY = 86400000;
 export const defaultRules = () => [
   { id: 'w-sat', name: 'Saturday night window', weekday: 6, start: '00:00', end: '06:00' },
   { id: 'w-sun', name: 'Sunday night window', weekday: 0, start: '00:00', end: '06:00' },
 ];
+
+// A time-zone edit also changes windowsVersion. Only an explicit save of
+// the rules confirms the defaults. Older custom rules are not defaults.
+export function usingDefaults(settings) {
+  const rules = settings.windowRules;
+  const defaults = defaultRules();
+  return !settings.seeded && !settings.windowsConfirmed &&
+    (settings.autoWindows === true || (rules?.length === defaults.length && defaults.every((d) =>
+      rules.some((rule) => Object.keys(d).every((key) => d[key] === rule[key])))));
+}
 
 export function validateWindows({ rules, freezes }, now = Date.now()) {
   const errors = [];
@@ -126,4 +136,28 @@ export function schedulingWindows({ settings, windows }, at) {
   if (Number.isFinite(at) && settings.windowRules) windows = materialize(settings, at);
   if (!settings.freezes?.length) return windows;
   return [...windows.filter((w) => w.type !== 'freeze'), ...settings.freezes.map((f) => ({ ...f, type: 'freeze' }))];
+}
+
+// Bookings are half open. Finishing rollback at the exact end of the
+// maintenance window or start of a freeze is allowed. Check each rule on
+// its own, even if the next maintenance window starts at the same instant.
+export function windowFit(start, through, windows) {
+  const freeze = windows.find((w) => w.type === 'freeze' && start < w.end && w.start < through);
+  const opening = windows.find((w) => w.type !== 'freeze' && start >= w.start && through <= w.end);
+  return { freeze, opening };
+}
+
+export function bookingWindow(state, change) {
+  const { start, end, bufferMin = state.settings.bufferMin ?? 30 } = change;
+  const through = end + bufferMin * 60000;
+  const { freeze, opening } = windowFit(start, through, schedulingWindows(state, start));
+  const tz = safeZone(state.settings.tz);
+  const times = (a, b) => range(a, b, tz, { exact: true, showUtc: true });
+  const notes = [];
+  if (freeze) notes.push(`In a freeze. The work or its rollback overlaps ${freeze.name} (${times(freeze.start, freeze.end)}).`);
+  if (!opening) {
+    notes.push(`The work or its rollback is outside every maintenance window. Work runs ${times(start, end)}.`);
+    if (through > end) notes.push(`Rollback runs ${times(end, through)}.`);
+  }
+  return { windowFit: !!opening && !freeze, window: opening?.name, freeze: freeze?.name, windowWarning: notes.join(' ') };
 }

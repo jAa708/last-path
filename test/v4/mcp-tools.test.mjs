@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { site, item, enable, start, minute, now, time, jira, store, map, svc, handlers, context, evaluationDemo } from '../v3/site.mjs';
+import { site, item, enable, start, day, minute, now, time, jira, store, map, svc, handlers, context, evaluationDemo } from '../v3/site.mjs';
 import { toolAction } from '../../src/backend/toolReport.js';
 import { parseWhen } from '../../src/backend/time.js';
 
@@ -11,7 +11,7 @@ const toolNames = manifest.split('\n  rovo:mcp:')[1].split('\n  function:')[0].s
 const actions = {
   'list-collisions': 'actListCollisions', 'explain-change': 'actExplainChange', 'check-window': 'actCheckWindow',
   'what-if-move': 'actWhatIfMove', 'suggest-safe-start': 'actSuggestSafeStart', 'map-health': 'actMapHealth', 'propose-reslot': 'actProposeReslot',
-  'deployment-gate': 'actDeploymentGate', 'find-items': 'actFindItems',
+  'deployment-gate': 'actDeploymentGate', 'find-items': 'actFindItems', 'look-back': 'actLookBack',
 };
 function json(reply) {
   assert.ok(Buffer.byteLength(JSON.stringify(reply), 'utf8') <= 24_000);
@@ -47,18 +47,19 @@ const window = { name: 'Night', type: 'maintenance', id: 'slot', start, end: sta
 const withSpare = { ...map, cis: [...map.cis, { id: 'spare', name: 'Third server' }],
   groups: [{ ...map.groups[0], of: [...map.groups[0].of, 'ci:spare'] }] };
 
-test('MCP exposes exactly the nine GET actions, also bound to CAB Prep, with the same required inputs', () => {
-  assert.deepEqual(toolNames, Object.keys(actions));
+test('MCP exposes ten GET actions and the map draft CREATE action, all bound to CAB Prep', () => {
+  assert.deepEqual(toolNames, [...Object.keys(actions).slice(0, -1), 'draft-service-map', 'look-back']);
   const agent = manifest.split('\n      actions:')[1].split('\n  action:')[0];
   const specs = manifest.split('\n  action:')[1].split('\n  rovo:mcp:')[0].split('\n    - key: ').slice(1);
   const required = {
     'explain-change': ['issueKey'], 'what-if-move': ['issueKey', 'newStart'],
     'check-window': ['configurationItems', 'start', 'durationMinutes'],
     'deployment-gate': ['configurationItems', 'start', 'durationMinutes'],
-    'apply-reslot': ['planId', 'moveIds', 'confirmedMoves'],
+    'apply-reslot': ['moveIds', 'confirmedMoves'],
     'set-change-window': ['key', 'start'],
+    'draft-service-map': ['map'],
   };
-  assert.equal(specs.length, 12);
+  assert.equal(specs.length, 14);
   for (const spec of specs) {
     const name = spec.split('\n')[0];
     assert.ok(agent.includes('- ' + name));
@@ -69,6 +70,12 @@ test('MCP exposes exactly the nine GET actions, also bound to CAB Prep, with the
     if (name in actions) {
       assert.equal(verb, 'GET');
       assert.equal(bound, 'handler: index.' + actions[name]);
+    } else if (name === 'draft-service-map') {
+      assert.equal(verb, 'CREATE');
+      assert.equal(bound, 'handler: index.actDraftServiceMap');
+      assert.match(spec, /name: Draft a service map\n/);
+      assert.match(spec, /map:\s+title: Service map\s+type: string\s+required: true/);
+      assert.match(spec, /source:\s+title: Source\s+type: string\s+required: false/);
     } else {
       assert.ok(!toolNames.includes(name));
       assert.equal(verb, name === 'create-cab-pack' ? 'CREATE' : 'UPDATE');
@@ -79,14 +86,18 @@ test('MCP exposes exactly the nine GET actions, also bound to CAB Prep, with the
       if (name === 'apply-reslot') assert.equal(bound, 'handler: index.actApplyReslot');
       if (name === 'create-cab-pack') assert.equal(bound, 'handler: index.actCabPack');
     }
-    const inputs = spec.split('inputs:')[1].split(/\n {8}(?=\w)/).slice(1);
+    const inputs = (spec.split('inputs:')[1] || '').split(/\n {8}(?=\w)/).slice(1);
     assert.deepEqual(inputs.filter((i) => i.includes('required: true')).map((i) => i.split(':')[0]).sort(), (required[name] || []).sort());
     if (name === 'suggest-safe-start') {
       assert.deepEqual(inputs.map((i) => i.split(':')[0]).sort(),
         ['acceptPlannedOutage', 'batchSize', 'configurationItems', 'durationMinutes', 'earliestStart', 'issueKey', 'rolling']);
     }
+    if (name === 'look-back') {
+      assert.equal(inputs.length, 1);
+      assert.match(inputs[0], /^days:\s+title: Days to look back\s+type: number\s+required: false/);
+    }
   }
-  assert.match(manifest, /final fenced JSON block.*Never display it to people/);
+  assert.match(manifest, /final fenced JSON block is for software\. Answer people only in sentences, lists and tables/);
 });
 
 site('MCP · the nine demo tools match the skill, use visible keys and leave Jira unchanged', async () => {
@@ -169,12 +180,75 @@ site('MCP · the nine demo tools match the skill, use visible keys and leave Jir
   assert.equal(p.after.collisions, 0);
   // The two SSO reboots get exact 40-minute times; other moves keep their booked length.
   assert.deepEqual(p.moves.filter((m) => m.kind === 'exact').map((m) => m.to.minutes), [40, 40]);
-  assert.match(p.planId, /^plan-/);
+  // Rovo offered the internal id as a download. The person confirms destinations, so no answer needs it.
+  const planId = await store.latestPlanId(context.accountId);
+  assert.match(planId, /^plan-/);
+  assert.ok(!proposal.includes(planId) && !Object.hasOwn(p, 'planId'));
   assert.equal(Date.parse(p.expires), now + 3600000);
-  await assert.rejects(svc.apply({ accountId: 'different' }, p.planId), /only|person|own/i);
+  await assert.rejects(svc.apply({ accountId: 'different' }, planId), /only|person|own/i);
   assert.deepEqual([...jira.issues], original);
   assert.deepEqual(jira.log.filter((r) => r.method !== 'GET' &&
     !(r.method === 'POST' && /\/(?:issue\/bulkfetch|permissions\/check|search\/jql)$/.test(r.path))), []);
+});
+
+site('history tool uses the administrator’s search and the current caller’s Jira access', async () => {
+  const setup = await handlers.actLookBack({});
+  assert.match(setup, /^Ask a Jira administrator to set up Look back/);
+  assert.equal(json(setup).error.code, 'not-configured');
+
+  await enable();
+  const visible = item('a', now - day);
+  const partner = item('b', now - day);
+  const hidden = item('b', now - day);
+  hidden.security = true;
+  hidden.securityUsers = ['admin'];
+  hidden.summary = 'Restricted history summary';
+  const predicate = `key = ${visible.key} OR key = ${partner.key} OR key = ${hidden.key}`;
+  const jql = `${predicate} ORDER BY created DESC`;
+  const saved = await handlers.adminHandler.lookBack({ payload: { jql, days: 30 } });
+  assert.equal(saved.ok, true, saved.error);
+  assert.ok(saved.data.search.includes(`(${predicate})`));
+  assert.match(saved.data.search, /ORDER BY created DESC$/);
+
+  jira.users.reader = { admin: false, perms: { OPS: ['BROWSE_PROJECTS'] } };
+  jira.user = 'reader';
+  const reply = await handlers.actLookBack({ jql: 'project = OTHER', accountId: 'admin' }, { principal: { accountId: 'reader' } });
+  assert.ok(!reply.includes(hidden.key) && !reply.includes(hidden.summary));
+  const data = json(reply);
+  assert.equal(data.period.days, 90);
+  assert.equal(data.outages, 1);
+  assert.equal(data.checked, 2);
+  assert.deepEqual(data.findings.flatMap(({ changes }) => changes.map(({ key }) => key)).sort(), [visible.key, partner.key].sort());
+  assert.match(reply, /Uses today's service map and the planned times in Jira\. It cannot tell whether an outage really happened\./);
+  jira.user = 'admin';
+  const status = await handlers.adminHandler.lookBackStatus({});
+  assert.equal(status.data.jql, jql);
+  assert.equal(status.data.days, 30);
+});
+
+site('the history tool labels the sample and demo reset and removal erase saved history', async (t, advance) => {
+  await evaluationDemo(advance, false);
+  const run = () => handlers.adminHandler.lookBack({ payload: { days: 90 } });
+  const status = () => handlers.adminHandler.lookBackStatus({});
+  const sample = await run();
+  assert.equal(sample.ok, true, sample.error);
+  assert.equal(sample.data.sample, true);
+  assert.ok((await status()).data.result);
+  const reply = await handlers.actLookBack({});
+  assert.match(reply, /^Sample history \(invented\)/);
+  const data = json(reply);
+  assert.equal(data.sample, true);
+  assert.equal(data.outages, sample.data.outages);
+  assert.ok(data.findings.flatMap(({ changes }) => changes).every(({ key }) => key.startsWith('SAMPLE-')));
+
+  const reset = await handlers.adminHandler.reset({ payload: {} });
+  assert.equal(reset.ok, true, reset.error);
+  assert.equal((await status()).data.result, null);
+  assert.equal((await run()).ok, true);
+  const removed = await handlers.adminHandler.remove({ payload: { deleteIssues: false } });
+  assert.equal(removed.ok, true, removed.error);
+  assert.equal((await status()).data.result, null);
+  assert.equal(json(await handlers.actLookBack({})).error.code, 'not-configured');
 });
 
 site('MCP · even refusals have a single valid block and ambiguous input never chooses a change', async () => {
@@ -192,6 +266,7 @@ site('MCP · even refusals have a single valid block and ambiguous input never c
     ['deployment-gate', { configurationItems: 'a', start: time(start), durationMinutes: 4 }, 'invalid-duration', 'durationMinutes'],
     ['propose-reslot', { scope: 42 }, 'unknown-window', 'scope'],
     ['find-items', { query: 42 }, 'failed', 'query'],
+    ['look-back', { days: 42 }, 'invalid-period', 'days'],
   ];
   assert.deepEqual(badInputs.map(([tool]) => tool).sort(), Object.keys(actions).sort());
   for (const [tool, args, code, field] of badInputs) {
@@ -691,11 +766,11 @@ test('MCP · bounded blocks preserve complete sets and neutralize embedded fence
   assert.ok(result.findings.length && result.findings.length < 400);
   assert.deepEqual(result.findings, data.findings.slice(0, result.findings.length));
   const tooLong = toolAction('propose-reslot', (_, __, report) => {
-    report({ ...data, planId: 'plan-secret' }); return 'Plan plan-secret';
+    report({ ...data, verdict: 'proposed' }); return 'Proposed plan: 6 moves take outages from 3 to 0.';
   });
   const short = await tooLong();
   assert.equal(json(short).truncated, true);
-  assert.doesNotMatch(short, /plan-secret/);
+  assert.doesNotMatch(short, /6 moves/);
   const refusal = await toolAction('list-collisions', () => { throw new Error('secret query'); })();
   assert.equal(json(refusal).error.code, 'failed');
   assert.doesNotMatch(refusal, /secret query/);

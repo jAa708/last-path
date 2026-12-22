@@ -40,6 +40,17 @@ site('Demo · the Payroll last-path note reaches the Jira sidebar, Rovo, MCP and
   assert.deepEqual(payroll?.slice(1), ['Payroll', 'pay-db-1 and san-a', 'Sat, Dec 26, 01:00 – 03:30 UTC-05:00']);
 });
 
+test('Several services with no spare in the same hours share one lead in the sidebar', async () => {
+  const lead = 'While this change runs alone (Sat, 01:30 – 03:00, rollback included)';
+  const row = (need, from = lead) => ({ lead: from, need, text: `${from}, ${need}. If either item fails, the service goes down.` });
+  const view = { key: 'OPS-1', change: { when: 'Sat', cis: ['a'] }, status: 'planned', aloneVerdict: { safe: true }, exposures: [], collisions: [],
+    lastPaths: [row('Payroll needs a and b to stay up'), row('Online store needs c and d to stay up'), row('Email needs e and f to stay up', 'While this change runs alone (Sun)')] };
+  const text = (await mount('panel', 'Verdict', { view, links: {} }))().text;
+  assert.equal(text.split(lead).length, 2);
+  assert.match(text, /these services have no spare:.*Payroll needs a and b to stay up\..*Online store needs c and d to stay up\./);
+  assert.ok(text.includes(view.lastPaths[2].text));
+});
+
 test('Last-path copy agrees with the number of services and critical items, including abbreviated names', () => {
   const span = { from: Date.parse('2026-12-26T01:00Z'), to: Date.parse('2026-12-26T03:30Z') };
   const intro = 'While this change runs alone (Sat, Dec 26, 01:00 – 03:30, rollback included)';

@@ -1,0 +1,27 @@
+# Last Path pattern replay 4 of 4: one cluster, two database nodes.
+# Inspired by: Bandwidth voice incident in the JFK data center, 19 November 2026 (13:27 to 14:39 UTC).
+# Source: https://www.bandwidth.com/support/en/articles/19021934-rfo-20261119-voice-jfk (Bandwidth incident report)
+# The report says: "The incident was caused by overlapping maintenance activities on the two database nodes of a
+# cluster, which left both nodes unavailable for new connections at the same time." Calls that needed a number
+# profile lookup did not complete.
+# This is a simplified pattern inspired by the public post-mortem, not the company's architecture.
+# Every id, name, k value and change used with this map is illustrative. Users and cost per hour are left out.
+# The report does not say when each maintenance was scheduled; the replay books both in a change calendar.
+type,id,name,extra
+service,profile-lookup,Number profile lookup
+service,call-routing,Call routing
+ci,db-node-1,Profile database node 1,type=Database;dc=Site-1
+ci,db-node-2,Profile database node 2,type=Database;dc=Site-1
+ci,route-1,Call routing server 1,type=App server;dc=Site-1
+ci,route-2,Call routing server 2,type=App server;dc=Site-1
+ci,route-3,Call routing server 3,type=App server;dc=Site-1
+group,g-profile-db,Profile database nodes,k=1
+member,g-profile-db,db-node-1
+member,g-profile-db,db-node-2
+group,g-routing,Call routing servers (1 of 3 must run),k=1
+member,g-routing,route-1
+member,g-routing,route-2
+member,g-routing,route-3
+depends,profile-lookup,g-profile-db
+depends,call-routing,g-routing
+depends,call-routing,g-profile-db

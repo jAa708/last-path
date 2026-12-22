@@ -4,6 +4,7 @@
 // property current never rewrites a change record (a stale copy could otherwise undo someone's edit).
 // Plans live under plan:<id> with a one-hour TTL; locks use FAIL_IF_EXISTS keys with a TTL.
 import { kvs, WhereConditions } from '@forge/kvs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { upsertTrend } from './trend.js';
 
@@ -17,8 +18,13 @@ export const manualSource = () => ({
   mode: 'manual', jql: '', startField: null, endField: null, ciField: null, ciPrefix: '', lastSync: null,
 });
 const PREVIOUS_MAP = 'demo:previous-map';
+const LOOK_BACK = 'look-back';
 const RESET_MESSAGE = 'The demo schedule is updating. Finish the reset in Last Path setup.';
 const HOUR = { value: 1, unit: 'HOURS' };
+const DRAFT_TTL = { value: 14, unit: 'DAYS' };
+const draftKeys = Array.from({ length: 5 }, (_, i) => `map-draft:${i}`);
+const draftReview = new AsyncLocalStorage();
+export const MAP_DRAFT_BYTES = 100_000;
 const fits = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8') < 240 * 1024;
 function bounded(value) {
   if (!fits(value)) throw new Error('This value is too large for Last Path storage. Reduce its size and try again.');
@@ -39,6 +45,55 @@ export async function getWindows() {
 const defaults = (s) => ({ bufferMin: 30, tz: 'UTC', source: manualSource(), ...s });
 export async function getSettings() { return defaults(await kvs.get(KEYS.settings)); }
 export async function setSettings(s) { await kvs.set(KEYS.settings, bounded(s)); }
+
+// Fixed keys give the site cap a strongly consistent read. Draft writes
+// use the same writer as map edits, including reset and removal.
+export async function listMapDrafts() {
+  const records = await Promise.all(draftKeys.map((key) => kvs.get(key)));
+  const now = Date.now();
+  return records.flatMap((record, i) => record?.expiresAt > now ? [{ ...record, key: draftKeys[i] }] : []);
+}
+
+export async function putMapDraft(data) {
+  const active = await listMapDrafts();
+  const slot = active.find((record) => record.accountId === data.accountId)?.key
+    || draftKeys.find((key) => !active.some((record) => record.key === key));
+  if (!slot) return { full: true };
+  const createdAt = Date.now();
+  const record = { ...data, createdAt, expiresAt: createdAt + DRAFT_TTL.value * 86_400_000 };
+  if (Buffer.byteLength(JSON.stringify(record), 'utf8') > MAP_DRAFT_BYTES) return { tooLarge: true };
+  await kvs.set(slot, record, { ttl: DRAFT_TTL });
+  return { record };
+}
+
+export const deleteMapDraft = (key) => kvs.delete(key);
+
+// Bind the reviewed draft to the existing import transaction. The key and
+// id come from storage, and the context belongs only to this invocation.
+export const withMapDraftReview = (draft, apply) => draftReview.run({ key: draft.key, id: draft.id }, apply);
+
+async function removeReviewedDraft(tx) {
+  const review = draftReview.getStore();
+  if (!review) return tx;
+  const current = await kvs.get(review.key);
+  if (!current || current.expiresAt <= Date.now() || current.id !== review.id) {
+    throw new Error('This draft is no longer waiting.');
+  }
+  return tx.delete(review.key);
+}
+
+export const getLookBackRecord = () => kvs.get(LOOK_BACK);
+export const saveLookBackRecord = (record) => kvs.set(LOOK_BACK, bounded(record));
+
+// History reads need the map and settings, without reading or refreshing the live work items.
+export async function readLookBackSetup() {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const index = await schedule();
+    const [settings, topology] = await Promise.all([getSettings(), getTopology()]);
+    if (index.revision === await getRevision()) return { settings, topology, index };
+  }
+  throw new Error('The schedule is updating. Try again in a moment.');
+}
 
 async function listPrefix(prefix, deadline = Infinity) {
   const out = [];
@@ -229,6 +284,20 @@ export async function getChange(id, index) {
 // An override belongs to the work item, even when a JQL or date change
 // takes it off the schedule. Explicit removal and inheritance clear it.
 export const getBuffer = (id) => kvs.get('buffer:' + id);
+// One history page may contain many completed work items, most without an
+// override. Use groups of 25 keys to keep that read inside the Forge budget.
+export async function getLookBackBuffers(ids, index) {
+  const { successfulKeys, failedKeys } = await kvs.batchGet(ids.map((id) => ({ key: 'buffer:' + id })));
+  const saved = new Map(successfulKeys.map(({ key, value }) => [key.slice('buffer:'.length), value]));
+  const retry = new Set(failedKeys.filter(({ error }) => error?.code !== 'NOT_FOUND').map(({ key }) => key.slice('buffer:'.length)));
+  return Promise.all(ids.map(async (id) => {
+    // A single read tells absence apart from a batch error for this key.
+    const override = retry.has(id) ? await getBuffer(id) : saved.get(id);
+    if (override != null || !index.ids?.includes(id)) return override;
+    // Old rows can predate the separate override key.
+    return (await getChange(id, index))?.bufferMin;
+  }));
+}
 // Upgrade pre-v3-fix rows on the way out, before the only copy of
 // an existing override could be lost to the search or housekeeping.
 export async function preserveBuffers(changes, ids) {
@@ -302,7 +371,7 @@ export async function publish(rows, drop, settings, options = {}) {
     for (const id of drop) tx = tx.delete(CHANGE_PREFIX + id);
   }
   if (reset) {
-    tx = tx.set(KEYS.topology, bounded(reset.topology)).set(KEYS.windows, bounded(reset.windows));
+    tx = tx.set(KEYS.topology, bounded(reset.topology)).set(KEYS.windows, bounded(reset.windows)).delete(LOOK_BACK);
     tx = reset.missing.length ? tx.set('missing', reset.missing) : tx.delete('missing');
   }
   // Rebinding Jira names can update the entire schedule. Flip the staged
@@ -313,12 +382,14 @@ export async function publish(rows, drop, settings, options = {}) {
     if (windows !== undefined) tx = tx.set(KEYS.windows, bounded(windows));
     if (importedTeam) tx = tx.set('team:map', bounded(topology)).set('team:settings', bounded(importedTeam));
   }
+  if (options.clearMapDrafts) for (const key of draftKeys) tx = tx.delete(key);
   try {
     if (stage) await batchSetChecked(rows.map((value) => ({ key: 'stage:' + value.id, value })), checkTime);
     await queueCleanup(drop);
     // Stop before the atomic switch if staging consumed the read budget.
     // Once committed, the next writer can resume promotion instead.
     checkTime?.();
+    if (options.mapImport) tx = await removeReviewedDraft(tx);
     await tx.execute();
   } catch (error) {
     // A lost receipt is not evidence that the switch failed. Do not
@@ -386,18 +457,22 @@ export async function cancelSeed(previous, settings) {
   await deleteChanges(seeding);
   await commitMap(previous, settings);
 }
-export async function commitMap(topology, settings, windows, importedTeam) {
+export async function commitMap(topology, settings, windows, importedTeam, { clearMapDrafts } = {}) {
   const index = nextIndex(await schedule());
   const staged = index.seeding;
-  if ((staged && settings.seeded) || settings.removal) resetMonitoring(index);
+  const demoChanged = (staged && settings.seeded) || settings.removal;
+  if (demoChanged) resetMonitoring(index);
   delete index.resetting;
   delete index.seeding;
   delete index.rollover;
   let tx = kvs.transact().set(SCHEDULE, index).set(KEYS.settings, bounded(settings));
+  if (demoChanged) tx = tx.delete(LOOK_BACK);
   if (staged) tx = tx.delete(PREVIOUS_MAP);
   if (importedTeam) tx = tx.set('team:map', bounded(topology)).set('team:settings', bounded(importedTeam));
   if (topology !== undefined) tx = topology ? tx.set(KEYS.topology, bounded(topology)) : tx.delete(KEYS.topology);
   if (windows !== undefined) tx = windows ? tx.set(KEYS.windows, bounded(windows)) : tx.delete(KEYS.windows);
+  if (clearMapDrafts) for (const key of draftKeys) tx = tx.delete(key);
+  else tx = await removeReviewedDraft(tx);
   await tx.execute();
 }
 export async function rollWeek({ changes, windows, settings }) {
@@ -457,7 +532,13 @@ export async function getFactsCache() { return kvs.get('facts-cache'); }
 export async function setFactsCache(v) { if (fits(v)) await kvs.set('facts-cache', v); }
 
 // ----- plans (expire after an hour; callers also check createdAt, because expired keys can linger before deletion) -----
-export async function savePlan(plan) { await kvs.set(`plan:${plan.id}`, bounded(plan), { ttl: HOUR }); }
+// Rovo confirms times, never an internal id. Remember only which plan each
+// person asked for last. Applying still checks its owner, age and exact moves.
+export async function savePlan(plan) {
+  await kvs.set(`plan:${plan.id}`, bounded(plan), { ttl: HOUR });
+  if (plan.by) await kvs.set(`plan-latest:${plan.by}`, plan.id, { ttl: HOUR });
+}
+export async function latestPlanId(accountId) { return accountId ? kvs.get(`plan-latest:${accountId}`) : undefined; }
 export async function getPlan(id) { return kvs.get(`plan:${id}`); }
 export async function deletePlan(id) { await kvs.delete(`plan:${id}`); }
 export async function saveCabLinks(token, data) { await kvs.set(`cab-links:${token}`, bounded(data), { ttl: HOUR }); }

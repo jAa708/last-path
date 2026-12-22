@@ -14,6 +14,14 @@ test('empty and whole-schedule phrases mean every window', () => {
   }
 });
 
+test('a weekend is one window when only one falls on it, and the whole schedule when several do', () => {
+  for (const s of ['weekend', 'this weekend', "this weekend's CAB", 'the weekend']) {
+    assert.equal(resolveScope(windows, s), null, s);
+    assert.equal(resolveScope(windows.slice(1), s).id, 'w-sun', s);
+  }
+  assert.throws(() => resolveScope(windows, 'next weekend'), /window/i);
+});
+
 test('a window id, a name or a weekday picks one window', () => {
   assert.equal(resolveScope(windows, 'w-sun').id, 'w-sun');
   assert.equal(resolveScope(windows, 'Saturday night window').id, 'w-sat');

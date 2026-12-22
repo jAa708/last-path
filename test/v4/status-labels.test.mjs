@@ -15,19 +15,20 @@ async function checkLabel(props, expected, tone) {
   assert.ok(!label.nodes.some((n) => n.type === 'Lozenge'));
 }
 
-test('Window header keeps all five counts readable together, including singular and plural amber', async () => {
-  const totals = { changes: 1000, naive: 2345, collisions: 3, exposures: 1, alone: 2, unchecked: 12, coveredCollisions: 23 };
+test('Window header keeps all six counts readable together, including singular and plural amber', async () => {
+  const totals = { changes: 1000, naive: 2345, collisions: 3, exposures: 1, alone: 2, unchecked: 12, freeze: 1, coveredCollisions: 23 };
   const w = { label: 'Saturday night', totals, collisions: [], exposures: [], alone: [] };
   const render = await mount('board', 'WindowHeader', { w });
   const header = render().child('Inline');
   assert.ok(header.shouldWrap);
   const labels = header.children.filter((n) => n.type === 'StatusLabel');
-  assert.equal(labels.length, 5);
+  assert.equal(labels.length, 6);
   await checkLabel(labels[0].props, '3 outages', 'danger');
   await checkLabel(labels[1].props, '1 combination with no redundancy left', 'warning');
   await checkLabel(labels[2].props, '2 planned outages', 'discovery');
   await checkLabel(labels[3].props, '12 not checked', 'neutral');
-  await checkLabel(labels[4].props, '23 during planned downtime', 'discovery');
+  await checkLabel(labels[4].props, '1 change in a freeze', 'warning');
+  await checkLabel(labels[5].props, '23 during planned downtime', 'discovery');
   const other = render({ w: { ...w, totals: { exposures: 1000 } } });
   await checkLabel(other.child('StatusLabel'), '1000 combinations with no redundancy left', 'warning');
 });
@@ -143,7 +144,7 @@ site('Demo shows the SSO outage once on Saturday and explains both exact-time st
   const rows = proposal().child('DynamicTable').rows.filter((_, i) => plan.moves[i].kind === 'exact');
   assert.equal(rows.length, 2);
   for (const [i, slot, effect] of [
-    [0, '00:00 – 00:40', 'Partial improvement'], [1, '01:10 – 01:50', 'Removes an outage'],
+    [0, '00:00 – 00:40', 'Part of the fix'], [1, '01:10 – 01:50', 'Removes an outage'],
   ]) {
     const cell = (key) => rows[i].cells.find((c) => c.key === key).content;
     assert.equal(cell('k').type, 'Checkbox');

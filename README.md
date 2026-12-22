@@ -11,13 +11,31 @@ combinations that cut every working path to a service, and finds times that keep
 
 ![The Last Path board: three outages this week, the timeline, and the paths that stop working](docs/images/board.jpg)
 
-| 25 changes in the [demo week](src/engine/demo.js) | |
+| 25 changes in the [demo week](src/engine/demo.js) of a fictional company | |
 |---|---|
-| A calendar that flags every overlap | **38** warnings to review |
-| Last Path | **3** real joint outages |
-| After applying the [re-slot plan](test/v4/demo.test.mjs) (six moves) | **0** joint outages |
+| Pairs that overlap in time | **97** |
+| Pairs that overlap on a service they share | **38** to review |
+| Combinations that take a service down, found by Last Path | **3** |
+| After applying the [re-slot plan](test/v4/demo.test.mjs) (six moves) | **0** |
 
 Applying the plan takes predicted joint outages from **3 → 0**. The planned Reporting outage still needs approval.
+
+## Who it is for
+
+Teams that run services on redundant equipment and book enough work for changes to overlap. The person who approves them
+usually sits on a change advisory board (CAB) and reads each change on its own.
+
+It happens to teams that prepare. On 19 November 2026 a voice provider lost number lookups in one data centre for 72
+minutes. Its [report](https://www.bandwidth.com/support/en/articles/19021934-rfo-20261119-voice-jfk) names the cause:
+“overlapping maintenance activities on the two database nodes of a cluster”. The repository
+[replays that pattern](samples/real-world/two-database-nodes.csv) with invented names and times. Cloudflare wrote
+[its own scheduler](https://blog.cloudflare.com/building-our-maintenance-scheduler-on-workers/) to keep at least one edge
+router active in an area while others are under maintenance.
+
+**What Jira already does.** The change calendar shows changes, freezes and maintenance windows, and Atlassian’s risk view
+[highlights concurrent changes](https://support.atlassian.com/jira-service-management-cloud/docs/incident-prevention-centre-in-service-collection/)
+on overlapping services or assets. **What Last Path adds.** It counts, minute by minute, whether enough of each redundant
+group is still up. Most overlaps drop out, and two changes on different items stay in when together they are the last two paths.
 
 ## What you can do with it
 
@@ -27,9 +45,11 @@ Applying the plan takes predicted joint outages from **3 → 0**. The planned Re
   ones to apply, and Last Path writes the new dates to Jira. For a single change, use *Find a safe time* in its sidebar.
 - **Watch it.** The board says what changed since you last looked. If a new risk appears, Last Path can leave one comment
   on the change and keep it up to date.
-- **Bring your own map.** Read it from Assets, choose a CSV or JSON file, or build it on screen. You always see what will
-  change before saving.
-- **Ask it.** CAB Prep answers in Rovo. Coding agents and pipelines use nine read-only [MCP tools](docs/mcp.md).
+- **Look back.** Replay the changes you closed last quarter against your map and list the joint outages the calendar
+  allowed. It tells you whether Last Path is worth it for your team before you rely on it.
+- **Bring your own map.** Read it from Assets, choose a CSV or JSON file, or build it on screen. A coding agent can
+  [draft it](docs/mcp.md#draft-a-service-map) from your infrastructure code. You always see what will change before saving.
+- **Ask it.** CAB Prep answers in Rovo. Coding agents use eleven [MCP tools](docs/mcp.md).
 
 ![A change in Jira with the Last Path sidebar: outage, what fails, and Find a safe time](docs/images/sidebar.jpg)
 
@@ -38,7 +58,7 @@ Applying the plan takes predicted joint outages from **3 → 0**. The planned Re
 Use the installation link from the submission. You need a Jira administrator account and must be
 able to create, edit and comment on work items in a disposable project.
 
-1. Open **Apps → Last Path → Open Last Path setup**, choose a project and click **Load demo**. It creates Jira work items
+1. Open **Apps → Last Path → Get started**, choose a project and click **Load demo**. It creates Jira work items
    labelled `last-path-demo`, with a fictional map and schedule. Where the project lacks date fields, Last Path keeps
    the demo times in the app.
 2. Open **Apps → Last Path**. The first problem is there with the paths that fail. Use **Next problem** to reach
@@ -52,7 +72,9 @@ able to create, edit and comment on work items in a disposable project.
 
 ## Set it up for your team
 
-Start with one service whose owner knows which machines can cover for each other. Setup has a tab for each step.
+You need two things: a map that says which items can cover for each other, and changes that name the items they take
+down. Start with one service whose owner knows the answer. A service with two redundant pairs is about a dozen lines of
+CSV. Setup has a tab for each step.
 
 1. **Service map.** In Assets, choose a schema and your business service type, or filter with AQL. Follow outgoing
    dependency references only and untick unrelated links such as owners. When a service links to several items of the same
@@ -98,12 +120,19 @@ you confirm, and `set-change-window` rechecks the time you asked for before savi
 [15 of its answers with the engine](docs/agent-eval.md), including the ones it got wrong.
 
 Connect a coding agent with [MCP setup, examples and live results](docs/mcp.md) and the
-[agent skill](skills/last-path-cab/SKILL.md). The nine MCP tools cannot edit Jira. In a pipeline, `find-items` identifies the equipment and `deployment-gate` answers
+[agent skill](skills/last-path-cab/SKILL.md). None of the eleven tools can edit Jira. One, `draft-service-map`, saves a
+proposed map for an administrator to review. Before a deployment, `find-items` identifies the equipment and `deployment-gate` answers
 `pass`, `fail` or `review`, with the reasons and a next start when there is one. For planning, use `suggest-safe-start`,
 `check-window` and `what-if-move`. For the CAB, use `list-collisions`, `explain-change`, `map-health` and
-`propose-reslot`. A pass still needs your normal approvals.
+`propose-reslot`. `look-back` checks closed changes. A pass still needs your normal approvals.
+
+CAB Prep also carries four [Rovo skills](rovo-skills): vet a deployment, prepare the CAB, move changes safely and map a
+service. Each one lists its steps and the only actions it may use.
 
 ## Evidence from real calendars
+
+We read the public maintenance calendars of 74 companies. Overlap is concentrated: 36 of them had none, the median company
+had 4% of its windows overlap, and ten companies hold 441 of the 551 overlapping pairs. Last Path is for calendars like those ten.
 
 [Published maintenance windows](docs/statuspage-study/REPORT.md) supply the dates. The [simulation](bench/real-calendars/RESULTS.md)
 assumes five minutes per review. These are medians per company per 30 days at the middle setting
@@ -113,6 +142,14 @@ assumes five minutes per review. These are medians per company per 30 days at th
 - **All 74 calendars** including those 13 — **0** joint outages (0–0.13) and **0** net review minutes saved (−0.5–36.7). Review time rose in 29% of simulations.
 
 No team ran a pilot in this study. Public notices cannot establish actual dependencies, outages or time saved.
+
+### Would a simpler rule do?
+
+A script can warn whenever two changes touch the same redundancy group. On 1,000 generated companies that rule missed none of
+the 3,861 joint outages, and 77% of its warnings belonged to one. It gave about twice as many warnings as Last Path (7.6 per
+company against 3.9). A stricter rule, that the pair takes a group below its minimum, gave no wrong warning and missed the 782
+outages that needed three or more changes. Neither rule says which service stops, for how long, or when to run the change
+instead. [Compare the rules](bench/simple-rules/RESULTS.md).
 
 ## Limits
 

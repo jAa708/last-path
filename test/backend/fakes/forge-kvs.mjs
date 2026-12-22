@@ -23,6 +23,13 @@ export const kvs = {
     mem.set(k, clone(v));
   },
   async delete(k) { mem.delete(k); },
+  async batchGet(items) {
+    validate(items);
+    return {
+      successfulKeys: items.filter(({ key }) => mem.has(key)).map(({ key }) => ({ key, value: clone(mem.get(key)) })),
+      failedKeys: items.filter(({ key }) => !mem.has(key)).map(({ key }) => ({ key, error: { code: 'NOT_FOUND' } })),
+    };
+  },
   async batchSet(items) {
     validate(items);
     for (const it of items) mem.set(it.key, clone(it.value));

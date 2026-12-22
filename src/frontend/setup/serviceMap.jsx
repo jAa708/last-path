@@ -7,6 +7,7 @@ import { call, plural } from '../api';
 import { Failure, Loading, Small, TypedField } from '../parts';
 import { AssetsPicker } from '../assetsPicker';
 import { MapEditor } from '../mapEditor';
+import { MapDrafts } from './mapDrafts';
 
 const card = xcss({ padding: 'space.200', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
 const prose = xcss({ maxWidth: '720px' });
@@ -81,6 +82,7 @@ function automaticUpdate({ at, added = [], removed = [], changed = 0 }, tz) {
 // including its map revision, until the admin applies it or edits the draft.
 export function MapImport({
   onReplaced, demoMap, locked, onBusy, onOpen, tz, topology, topologyVersion, assets, draftItems = EMPTY_ITEMS, onDraftItemsHandled,
+  mapDrafts, onReloadDrafts, onDraftDiscarded,
 }) {
   const [text, setText] = useState('');
   const [fileName, setFileName] = useState('');
@@ -132,11 +134,15 @@ export function MapImport({
       onDraftItemsHandled?.();
     }
   }, [draftItems, assets, disabled, onOpen, onDraftItemsHandled]);
-  const run = async (key, fn) => {
+  const run = async (key, fn, refreshDraftsOnError = false) => {
     if (sending.current || locked) return;
     sending.current = true;
     setBusy(key); onBusy(true); setErr(null);
-    try { await fn(); } catch (e) { setErr(e.message); }
+    try { await fn(); }
+    catch (e) {
+      setErr(e.message);
+      if (refreshDraftsOnError) onReloadDrafts?.();
+    }
     finally { sending.current = false; setBusy(null); onBusy(false); }
   };
   const sample = (kind) => run(kind, async () => {
@@ -146,6 +152,9 @@ export function MapImport({
     setFileName('');
   });
   const tooBig = text && payloadBytes(text) > MAX_BYTES;
+  const editing = ['assets', 'editor', 'disconnect'].includes(mode);
+  const previewDraftId = preview?.payload?.draftId;
+  const previewDraftGone = previewDraftId && mapDrafts && !mapDrafts.list.some(({ id }) => id === previewDraftId);
   const previewMap = async (payload, page = 0) => {
     if (assets && !payload.config) return;
     // The picker and Read again still hold the original settings. Reusing
@@ -161,12 +170,29 @@ export function MapImport({
     if (payload.config && bytes(JSON.stringify(payload)) > MAX_BYTES) {
       throw new Error('Too many Assets settings to send. Narrow the selection and preview again.');
     }
-    const result = await call(payload.config ? 'assetsPreview' : 'importPreview', payload);
+    const result = payload.draftId
+      ? await call('mapDraftOpen', { id: payload.draftId })
+      : await call(payload.config ? 'assetsPreview' : 'importPreview', payload);
     reviewedGroups.current = payload.config?.overrides || null;
     if (page && result.suggestions?.length > page * GROUP_PAGE) setGroupPage(page);
     setPreview({ ...result, payload, revision: revision.current });
   };
   const check = (payload, page) => run('preview', () => previewMap(payload, page));
+  const reviewDraft = (id) => run(`review:${id}`, async () => {
+    if (assets || editing) return;
+    setMode('draft');
+    onOpen?.(true);
+    await previewMap({ draftId: id });
+  }, true);
+  const discardDraft = (id) => run(`discard:${id}`, async () => {
+    await call('mapDraftDiscard', { id });
+    if (previewDraftId === id) {
+      clear();
+      setMode('summary');
+      onOpen?.(false);
+    }
+    onDraftDiscarded?.(id);
+  }, true);
   const pickFile = (files) => {
     if (sending.current || locked || assets || mode !== 'csv' || !files?.length) return;
     setFileName(files.map(({ name }) => name).join(', '));
@@ -201,7 +227,7 @@ export function MapImport({
     await onReplaced('You can now edit this map in Last Path. Hourly reads from Assets have stopped.');
   });
   const replace = () => run('replace', async () => {
-    if (!preview?.ok || preview.revision !== revision.current || (preview.orphans > 0 && !orphansOk)) return;
+    if (!preview?.ok || previewDraftGone || preview.revision !== revision.current || (preview.orphans > 0 && !orphansOk)) return;
     const { payload, previewHash } = preview;
     if (assets && !payload.config) return;
     if (payload.text && payloadBytes(payload.text, accept) > MAX_BYTES) throw new Error('The map and selected groups are too large to save together.');
@@ -209,9 +235,11 @@ export function MapImport({
     clear(); // A failure or stale schedule always requires a fresh preview.
     const r = payload.config
       ? await call('assetsApply', { config: payload.config, ...confirmation })
-      : await call('importApply', { text: payload.text, accept, ...confirmation });
-    await onReplaced(`Service map replaced: ${plural(r.cis, 'configuration item')}, ${plural(r.groups, 'redundancy group')}, ${plural(r.services, 'business service')}.${r.rewired ? ` ${plural(r.rewired, 'service dependency', 'service dependencies')} now use the redundancy you confirmed.` : ''}${r.windowsAdded ? ' Added two night maintenance windows next weekend so Last Path has somewhere to re-slot changes.' : ''}${r.orphans ? ` Last Path marks ${plural(r.orphans, 'tracked change')} with missing or unmapped items as “Not checked”.` : ''}`);
-  });
+      : await call('importApply', { ...(payload.draftId ? { draftId: payload.draftId } : { text: payload.text }), accept, ...confirmation });
+    const saved = payload.draftId ? 'Map draft added to the service map.'
+      : `Service map replaced: ${plural(r.cis, 'configuration item')}, ${plural(r.groups, 'redundancy group')}, ${plural(r.services, 'business service')}.`;
+    await onReplaced(`${saved}${r.rewired ? ` ${plural(r.rewired, 'service dependency', 'service dependencies')} now use the redundancy you confirmed.` : ''}${r.windowsAdded ? ' Added two night maintenance windows next weekend so Last Path has somewhere to re-slot changes.' : ''}${r.orphans ? ` Last Path marks ${plural(r.orphans, 'tracked change')} with missing or unmapped items as “Not checked”.` : ''}`, payload.draftId);
+  }, !!previewDraftId);
   const hasMap = !!topology?.services.length;
   const date = assets?.readAt ? new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: tz,
@@ -234,7 +262,11 @@ export function MapImport({
           <Text>Read it from Assets, import a CSV or JSON file, or build it here. You see what changes before anything is saved.</Text>
           <Box><Text>Your team adds how many members of each group must stay up (for example, 2 of the 4 web servers). Allow about an hour to map your five most critical services.</Text></Box>
         </Stack></Box>}
-        {mode === 'assets' ? (
+        {mapDrafts ? <MapDrafts {...mapDrafts} onRetry={onReloadDrafts} tz={tz} assets={!!assets} editing={editing}
+          locked={disabled} busy={busy} onReview={reviewDraft} onDiscard={discardDraft} /> : null}
+        {mode === 'draft' ? (
+          <Inline><Button appearance="subtle" isDisabled={disabled} onClick={() => choose('summary')}>Close review</Button></Inline>
+        ) : mode === 'assets' ? (
           <AssetsPicker saved={assets?.config} locked={disabled} loading={busy === 'preview'} onEdit={edit}
             onPreview={check} onCancel={() => choose('summary')} />
         ) : mode === 'editor' ? (
@@ -359,8 +391,9 @@ export function MapImport({
             ) : null}
           </Stack>
         ) : null}
-        {preview?.report ? (
-          <MapPreview preview={preview} csv={mode === 'csv'} demoMap={demoMap} accept={accept} setAccept={setAccept}
+        {previewDraftGone ? <Small>This draft is no longer waiting.</Small> : null}
+        {preview?.report && !previewDraftGone ? (
+          <MapPreview preview={preview} allowSuggestions={mode === 'csv' || mode === 'draft'} demoMap={demoMap} accept={accept} setAccept={setAccept}
             showNames={showNames} setShowNames={setShowNames} orphansOk={orphansOk} setOrphansOk={setOrphansOk}
             locked={disabled} saving={busy === 'replace'} onApply={replace} />
         ) : null}
@@ -376,15 +409,15 @@ const verdictMetrics = [
   ['covered', 'Joint outages during planned downtime'], ['unchecked', 'Changes with missing or unmapped items'],
 ];
 
-// Only outages carry a color: fewer “no redundancy left” can mean they became outages.
-const outageColor = (key, before, after) => (key !== 'collisions' || before[key] === after[key] ? 'color.text'
-  : after[key] > before[key] ? 'color.text.danger' : 'color.text.success');
+// Only more outages carry a color. Fewer is not good news here: the schedule is the same, only the map changed.
+const outageColor = (key, before, after) => (key === 'collisions' && after[key] > before[key] ? 'color.text.danger' : 'color.text');
 
 function VerdictComparison({ verdicts }) {
   if (verdicts.timedOut) return <Text>The schedule comparison timed out. Preview again to check the verdicts.</Text>;
   if (verdicts.empty) return <Text>No upcoming changes to compare with this map.</Text>;
-  const { before, after } = verdicts;
+  const { before, after, newlyDown = [], noLongerDown = [], noLongerChecked = [], moreServices } = verdicts;
   const equalCounts = verdictMetrics.every(([key]) => before[key] === after[key]);
+  const named = newlyDown.length + noLongerDown.length + noLongerChecked.length > 0;
   return (
     <Stack space="space.100">
       <Box><Text weight="bold">Schedule verdicts before → after</Text></Box>
@@ -399,13 +432,22 @@ function VerdictComparison({ verdicts }) {
       {verdictMetrics.slice(3).filter(([key]) => before[key] || after[key]).map(([key, label]) => (
         <Small key={key}>{`${label}: ${before[key]} → ${after[key]}`}</Small>
       ))}
-      {equalCounts ? <Small>{verdicts.same ? 'Same findings as now.' : 'The counts stay the same. The findings change.'}</Small> : null}
+      {newlyDown.map((row) => (
+        <Box key={`${row.service} ${row.start}`}><Text weight="medium" color="color.text.danger">{`${row.text}.`}</Text></Box>
+      ))}
+      {noLongerDown.length ? <Box><Text>{`No longer predicted to go down: ${noLongerDown.join(', ')}.`}</Text></Box> : null}
+      {noLongerChecked.length ? <Box><Text>{`Not on this map, so their predicted downtime is no longer checked: ${noLongerChecked.join(', ')}.`}</Text></Box> : null}
+      {moreServices ? <Small>{`And ${plural(moreServices, 'more service')}.`}</Small> : null}
+      {after.collisions < before.collisions ? (
+        <Text>The schedule is the same, so fewer outages come only from the new map. Check that each group it changes really has that spare.</Text>
+      ) : null}
+      {equalCounts && !named ? <Small>{verdicts.same ? 'Same findings as now.' : 'The counts stay the same. The findings change.'}</Small> : null}
       {verdicts.limited ? <Small>Some rolling work was checked with all items down.</Small> : null}
     </Stack>
   );
 }
 
-export function MapPreview({ preview, csv, demoMap, accept, setAccept, showNames, setShowNames, orphansOk, setOrphansOk, locked, saving, onApply }) {
+export function MapPreview({ preview, allowSuggestions, demoMap, accept, setAccept, showNames, setShowNames, orphansOk, setOrphansOk, locked, saving, onApply }) {
   const { report, diff, verdicts } = preview;
   const rows = diff && diffKinds.map(([key, label]) => ({
     key,
@@ -461,7 +503,14 @@ export function MapPreview({ preview, csv, demoMap, accept, setAccept, showNames
           {accept.length ? <Small>These counts are before adding the suggested groups you selected.</Small> : null}
         </Stack>
       ) : null}
-      {csv && preview.suggestions?.length ? (
+      {preview.draftDetails?.lines.length ? (
+        <Stack space="space.050">
+          <Heading size="small">What the draft says</Heading>
+          {preview.draftDetails.lines.map((line) => <Box key={line}><Text>{line}</Text></Box>)}
+          {preview.draftDetails.more ? <Small>{`And ${plural(preview.draftDetails.more, 'more entry', 'more entries')}.`}</Small> : null}
+        </Stack>
+      ) : null}
+      {allowSuggestions && preview.suggestions?.length ? (
         <Stack space="space.050">
           <Text weight="bold">Possible redundancy the map does not record</Text>
           <Text>Tick the groups whose items can cover for each other. Last Path uses the shown minimum to check those services.</Text>
@@ -476,7 +525,7 @@ export function MapPreview({ preview, csv, demoMap, accept, setAccept, showNames
         <SectionMessage appearance="warning" title="Minimum assumed">
           <Stack space="space.050">
             <Text>These groups do not say how many members must stay up, so Last Path assumes one is enough (the most forgiving reading) until you set it:</Text>
-            <Text>{report.unconfirmedGroups.join(', ')}</Text>
+            <Text>{(report.unconfirmedNames || report.unconfirmedGroups).join(', ')}</Text>
           </Stack>
         </SectionMessage>
       ) : null}

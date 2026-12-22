@@ -17,11 +17,11 @@ async function offer(advance) {
   assert.equal(report.truncated, false);
   const card = lines.map(([, key, , target]) => `${key} → ${target}`);
   assert.ok(card.includes('ITC-5 → Sat, Dec 26, 02:30 – 03:30 UTC-05:00'));
-  return { issue, card, report };
+  return { issue, card, report, planId: await store.latestPlanId(context.accountId) };
 }
 
 site('P9 · a Sunday confirmation cannot apply Saturday, consume the plan, or change Jira or KVS', async (t, advance) => {
-  const { card, report: { planId } } = await offer(advance);
+  const { card, planId } = await offer(advance);
   const before = structuredClone([jira.issues, memory]);
   jira.log.length = 0;
   const writes = ['set', 'delete', 'batchSet', 'batchDelete', 'transact'].map((name) => t.mock.method(kvs, name));
@@ -58,11 +58,11 @@ site('Rovo · after a mismatch the same owner can confirm just the actual destin
 });
 
 site('P6–P7 · confirming the six printed destinations applies the demo plan once, 3 outages → 0', async (_, advance) => {
-  const { issue, card, report } = await offer(advance);
+  const { issue, card, report, planId } = await offer(advance);
   assert.equal((await svc.board()).totals.collisions, 3);
   jira.log.length = 0;
   const confirmed = card.join('; ');
-  const answer = await apply(report.planId, 'all', confirmed);
+  const answer = await apply(planId, 'all', confirmed);
   assert.match(answer, /Applied 6 moves.*3 outages → 0/);
   assert.equal(edits().length, 6);
   assert.equal(Date.parse(issue.fields[from]), Date.UTC(2026, 11, 26, 7, 30));
@@ -72,7 +72,7 @@ site('P6–P7 · confirming the six printed destinations applies the demo plan o
     assert.equal(Date.parse(actual.fields[to]), Date.parse(m.to.end));
   }
   assert.equal((await svc.board()).totals.collisions, 0);
-  assert.match(await apply(report.planId, 'all', confirmed), /expired/);
+  assert.match(await apply(planId, 'all', confirmed), /expired/);
   assert.equal(edits().length, 6);
 });
 

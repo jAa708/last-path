@@ -245,7 +245,7 @@ site('F32 · the board and Rovo identify the move whose unmapped work was not ch
   assert.match(card().text, /Only mapped items were checked.*currently-unmapped/);
   assert.match(plan.warning, /estimates cover only/);
   const text = await handlers.actProposeReslot({}, { principal: context });
-  assert.match(text, /move OPS-1 .*Only mapped items were checked.*currently-unmapped/);
+  assert.match(text, /Move OPS-1 .*Only mapped items were checked.*currently-unmapped/);
   assert.match(text, /estimates cover only/);
 });
 

@@ -6,7 +6,7 @@ import { Small } from '../parts';
 const card = xcss({ padding: 'space.200', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
 const riskSearch = '/issues/?jql=lastPathVerdict%20in%20(outage%2C%20%22no-redundancy%22)';
 
-export function Steps({ hasMap, demo, mapSource, source, rules = [], tz, alerts, onOpen }) {
+export function Steps({ hasMap, demo, mapSource, source, rules = [], defaultWindows, tz, alerts, onOpen }) {
   const own = hasMap && mapSource !== 'demo';
   const connected = source?.mode === 'jira';
   const mapText = mapSource === 'assets' ? 'Read from Assets.' : 'Your service map is saved.';
@@ -14,13 +14,16 @@ export function Steps({ hasMap, demo, mapSource, source, rules = [], tz, alerts,
   const jiraStatus = demo ? 'Demo' : connected && syncTone(source.lastSync) === 'success' ? 'Done' : 'To do';
   const jiraText = demo ? 'Connect your search after removing the demo.'
     : connected ? syncLine(source.lastSync) : 'Connect a Jira search or track work from each item’s Outage check.';
-  const windowsStatus = demo ? 'Demo' : rules.length ? 'Done' : 'To do';
+  const windowsStatus = demo ? 'Demo' : defaultWindows ? 'Check' : rules.length ? 'Done' : 'To do';
+  const windowsText = demo ? 'The demo has its own windows and freeze.'
+    : defaultWindows ? 'Using the default windows: Saturday and Sunday, 00:00 to 06:00. Change them if your team works at other times.'
+      : rules.length ? `${plural(rules.length, 'weekly window')} in ${tz}.` : 'Set the hours when changes can run.';
   const steps = [
     { title: 'Service map', tab: 'Service map', button: 'Open service map', status: mapStatus,
       text: own ? mapText : hasMap ? 'The demo map is loaded.' : 'Bring a map from Assets or a file, or build one in the editor.' },
     { title: 'Changes from Jira', tab: 'Changes and windows', button: 'Open Jira change settings', status: jiraStatus, text: jiraText },
     { title: 'Maintenance windows', tab: 'Changes and windows', button: 'Open window settings', status: windowsStatus,
-      text: demo ? 'The demo has its own windows and freeze.' : rules.length ? `${plural(rules.length, 'weekly window')} in ${tz}.` : 'Set the hours when changes can run.' },
+      text: windowsText },
     { title: 'Alerts', tab: 'Changes and windows', button: 'Open alert settings',
       status: alerts ? 'On' : 'Off', text: alerts ? 'Last Path adds internal comments for risky changes.' : 'Automatic comments on risky changes are off.' },
   ];
@@ -44,7 +47,7 @@ export function Steps({ hasMap, demo, mapSource, source, rules = [], tz, alerts,
             <Stack space="space.050">
               <Inline space="space.100" alignBlock="center">
                 <Text weight="bold">{title}</Text>
-                <Lozenge appearance={status === 'Done' || status === 'On' ? 'success' : 'default'}>{status}</Lozenge>
+                <Lozenge appearance={status === 'Done' || status === 'On' ? 'success' : status === 'Check' ? 'moved' : 'default'}>{status}</Lozenge>
               </Inline>
               <Small>{text}</Small>
             </Stack>

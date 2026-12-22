@@ -3,8 +3,49 @@
 import * as engine from '../engine/index.js';
 import { jobTime } from './time.js';
 import { iso, span } from './toolReport.js';
+import { undatedItems } from './undated.js';
+import { unlinkedNote } from './work.js';
 
 const MIN = 60_000;
+const DAY = 1440 * MIN;
+export const omittedDates = 'Changes with incomplete or invalid planned dates in Jira are not in this schedule.';
+export const dateGap = 'At least one change on the same services has incomplete or invalid planned dates in Jira, so it was not compared.';
+export const overdue = 'A change on the same services was due to end and is still open in Jira. Confirm it has finished.';
+
+// Expand only through a common service, never transitively via another
+// service that uses the same infrastructure. A display name is not an ID.
+export function itemsOnSameServices(items, services) {
+  const result = new Set();
+  if (items.size) for (const service of services) {
+    for (const ci of service.cis) if (items.has(ci)) {
+      for (const id of service.cis) result.add(id);
+      break;
+    }
+  }
+  return result;
+}
+
+// Build the two sets once per snapshot, including work hidden from the viewer.
+// Only the fixed sentences below may leave this check.
+export function coverageWarnings({ topology, settings, changes }, now, services) {
+  const withoutDates = new Set(undatedItems(settings, topology));
+  const open = new Set();
+  for (const c of changes) {
+    if (!c.jiraOpen || c.demo) continue;
+    const due = engine.changeEnd(c, settings.bufferMin);
+    if (due <= now && due >= now - 7 * DAY) for (const id of c.cis) open.add(id);
+  }
+  if (!withoutDates.size && !open.size) return () => [];
+  services ??= engine.compileServices(topology);
+  const skipped = itemsOnSameServices(withoutDates, services);
+  const overdueItems = itemsOnSameServices(open, services);
+  return (cis, start) => {
+    const messages = [];
+    if (cis.some((id) => skipped.has(id))) messages.push(dateGap);
+    if (start >= now && start <= now + DAY && cis.some((id) => overdueItems.has(id))) messages.push(overdue);
+    return messages;
+  };
+}
 const timeout = new Error('Planning budget exhausted');
 function budget(deadline = Date.now() + 8000) {
   return () => { if (Date.now() >= deadline) throw timeout; };
@@ -46,7 +87,16 @@ export function findStarts({ state, list, mode, t, tz, dur, known, issueKey, buf
     const services = engine.compileServices(topology, checkBudget);
     base.services = services.filter((s) => list.some((id) => s.cis.has(id))).map((s) => s.name);
     const unused = unlinkedItems(topology, list, services);
-    if (unused.length) return `Not checked · No service depends on ${unused.join(', ')} in this map. Verify the dependencies first.`;
+    const coverage = coverageWarnings(state, now, services);
+    const unchecked = (warnings) => {
+      report?.({ ...base, ...(unused.length && { ok: false }), verdict: 'unchecked', warnings });
+      return ['Not checked.', ...warnings, 'No start suggested.'].join(' ');
+    };
+    // Undated work affects every start. A recently overdue job matters
+    // only at an actual opening, which can be days after the lower bound.
+    const missing = coverage(list);
+    if (unused.length) missing.unshift(unlinkedNote(unused));
+    if (missing.length) return unchecked(missing);
     const candidate = at(first);
     const analyze = (jobs) => engine.analyze({ topology, services, changes: jobs, bufferMin: siteBuffer, now, checkBudget,
       timeZone: tz, businessHours: settings.businessHours, rollingBudgetMs: 1200 });
@@ -95,6 +145,8 @@ export function findStarts({ state, list, mode, t, tz, dur, known, issueKey, buf
       const result = test.perChange[work.key];
       if (result.status !== 'green' && !(planned.length && result.status === 'planned')) continue;
       if (result.collisions.length || result.exposures.length || test.runUps.some((e) => e.changes.includes(work.key))) continue;
+      const gaps = coverage(list, start);
+      if (gaps.length) return unchecked(gaps);
       starts.push({ ...span(work), rollbackEnd: iso(through), window: available[0].name });
       for (const w of available) used.add(w);
       if (starts.length === limit) break;
@@ -113,6 +165,30 @@ export function findStarts({ state, list, mode, t, tz, dur, known, issueKey, buf
   }
 }
 
+// People say "the storage arrays" for an item typed "Storage array". Only
+// loosen a search that found nothing, so an exact word always wins and
+// "storage array a" keeps its last letter.
+const FILLER = new Set(['the', 'an', 'our', 'all', 'my', 'both', 'of', 'for', 'and', 'items', 'item', 'pair', 'group']);
+const singular = (word) => word.length < 4 ? word : word.replace(/ies$/, 'y').replace(/(ss|sh|ch|x)es$/, '$1').replace(/([^su])s$/, '$1');
+export function looseWords(words) {
+  return words.filter((w, i) => !FILLER.has(w) && !(w === 'a' && i < words.length - 1)).map(singular);
+}
+
+const GROUPS_SHOWN = 40;
+const memberText = (node) => typeof node === 'string' ? node.replace(/^(ci|grp):/, '')
+  : node.all ? node.all.map(memberText).join(' + ') : `${node.k ?? 1} of (${node.of.map(memberText).join(', ')})`;
+const itemsIn = (node) => typeof node === 'string' ? (node.startsWith('ci:') ? [node.slice(3)] : [])
+  : (node.all || node.of || []).flatMap(itemsIn);
+
+// Without these ids an agent that adds a service has to guess that two items
+// cover for each other, and may write that the service needs both.
+function groupsOf(topology, items) {
+  const wanted = new Set(items.map((row) => row.id));
+  return (topology.groups || []).filter((group) => group.of.some((node) => itemsIn(node).some((id) => wanted.has(id))))
+    .map((group) => ({ id: group.id, name: group.name === group.id ? undefined : group.name, minimum: Number(group.k ?? 1),
+      assumed: group.kAssumed === true || undefined, members: group.of.map(memberText) }));
+}
+
 // This catalogue uses only public map fields. No change rows, import
 // metadata or Jira visibility queries are needed to look up an item.
 export function findItems(topology, query = '', report, deadline, warning) {
@@ -125,32 +201,44 @@ export function findItems(topology, query = '', report, deadline, warning) {
     const services = compiled.map(({ id, name }) => ({ id, name }));
     const needle = query.trim().toLowerCase();
     const words = needle.split(/[\s,]+/).filter(Boolean);
-    const direct = [];
-    const related = [];
+    let direct = [];
+    let related = [];
     // A service name may occur more than once. Include the dependencies
     // of every exact match, and leave actual scope selection to the caller.
     const matches = compiled.filter((s) => [s.id, s.name].some((v) => v.toLowerCase() === needle));
-    for (const { id, name, type, dc } of topology.cis) {
-      check();
-      if (matches.length && !matches.some((s) => s.cis.has(id))) continue;
-      const dependencies = compiled.filter((s) => s.cis.has(id)).map((s) => s.name);
-      const text = [id, name, type, dc].join(' ').toLowerCase();
-      const row = { id, name: name === id ? undefined : name, type, location: dc, services: dependencies };
-      if (matches.length || words.every((w) => text.includes(w))) direct.push(row);
-      else if (!direct.length) {
-        const all = text + ' ' + dependencies.join(' ').toLowerCase();
-        if (words.every((w) => all.includes(w))) related.push(row);
+    const search = (terms) => {
+      [direct, related] = [[], []];
+      for (const { id, name, type, dc } of topology.cis) {
+        check();
+        if (matches.length && !matches.some((s) => s.cis.has(id))) continue;
+        const dependencies = compiled.filter((s) => s.cis.has(id)).map((s) => s.name);
+        const text = [id, name, type, dc].join(' ').toLowerCase();
+        const row = { id, name: name === id ? undefined : name, type, location: dc, services: dependencies };
+        if (matches.length || terms.every((w) => text.includes(w))) direct.push(row);
+        else if (!direct.length) {
+          const all = text + ' ' + dependencies.join(' ').toLowerCase();
+          if (terms.every((w) => all.includes(w))) related.push(row);
+        }
       }
-    }
+    };
+    search(words);
+    const loose = looseWords(words);
+    if (!direct.length && !related.length && loose.length && loose.join(' ') !== words.join(' ')) search(loose);
     check();
     const found = direct.length ? direct : related;
     const items = found.slice(0, 100);
-    const warnings = [warning, matches.length > 1 && 'Several services match. These are their combined dependencies.'].filter(Boolean);
-    report?.({ verdict: items.length ? 'found' : 'not-found', query, total: found.length, items,
-      services, warnings, truncated: found.length > items.length });
+    const inGroups = groupsOf(topology, items);
+    const groups = inGroups.slice(0, GROUPS_SHOWN);
+    const warnings = [warning, matches.length > 1 && 'Several services match. These are their combined dependencies.',
+      found.length > items.length && `Showing the first ${items.length}. Add a type, a location or a service to see the others.`,
+      inGroups.length > groups.length && `Showing ${groups.length} of ${inGroups.length} redundancy groups. Search for fewer items to see the others.`].filter(Boolean);
+    report?.({ verdict: items.length ? 'found' : 'not-found', query, total: found.length, items, groups,
+      services, warnings, truncated: found.length > items.length || inGroups.length > groups.length });
     if (!items.length) return [...warnings, `No map item matches. Omit the query to list all ${topology.cis.length} items.`].join('\n');
     return [...warnings, words.length ? `Matching map items · ${found.length} of ${topology.cis.length}.` : `Map items · ${found.length}.`,
-      ...items.map((r) => `- ${r.id} · ${[r.name, r.type, r.location].filter(Boolean).join(', ')} · ${r.services.join(', ') || 'no service depends on it'}`)].join('\n');
+      ...items.map((r) => `- ${r.id} · ${[r.name, r.type, r.location].filter(Boolean).join(', ')} · ${r.services.join(', ') || 'no service depends on it'}`),
+      ...(groups.length ? ['Redundancy groups with these items',
+        ...groups.map((g) => `- ${g.id}${g.name ? ` · ${g.name}` : ''} · ${g.minimum} of ${g.members.length} must stay up${g.assumed ? ' (assumed)' : ''} · ${g.members.join(', ')}`)] : [])].join('\n');
   } catch (error) {
     if (error !== timeout) throw error;
     return 'Not checked · The map analysis reached its time limit. Try a narrower query.';

@@ -39,7 +39,7 @@ export function sourceProblem(form, fields) {
   return null;
 }
 
-export { batchName, basis as rateNote, bookingNote, impactMinutes, planRisk, riskAmount, riskEstimate, serviceImpacts } from '../backend/work.js';
+export { batchName, basis as rateNote, bookingNote, impactMinutes, noSpareNote, overlapHelp, planRisk, riskAmount, riskEstimate, serviceImpacts, unlinkedNote } from '../backend/work.js';
 export const rollingWarning = 'Rolling work checked as all items down: too many rolling combinations.';
 export const rollingMessage = (event) => event.rollingTimedOut
   ? 'Rolling work checked as all items down because the time limit was reached.' : rollingWarning;
@@ -73,14 +73,16 @@ export function syncTone(report) {
   return report.partial || report.countsUnavailable || report.pinWarning ? 'warning' : 'success';
 }
 
-export function syncLine(r) {
+// The board carries a single schedule-wide date warning, even if the viewer
+// cannot see the omitted changes. Only Setup needs the visible date counts.
+export function syncLine(r, { includeDateCounts = true } = {}) {
   if (!r) return 'First sync in a moment: Jira is still indexing.';
   if (r.errors?.length) return [`Last sync failed. ${r.errors[0]} The schedule may be out of date.`, r.pinWarning].filter(Boolean).join(' ');
   if (r.countsUnavailable) return ['Jira could not verify the sync counts. Sync again.', r.pinWarning].filter(Boolean).join(' ');
   const sk = r.skipped || {};
   const skipped = [
-    sk.noDates && `${plural(sk.noDates, 'work item')} without planned dates`,
-    sk.badDates && `${sk.badDates} with invalid dates`,
+    includeDateCounts && sk.noDates && `${plural(sk.noDates, 'work item')} without planned dates`,
+    includeDateCounts && sk.badDates && `${sk.badDates} with invalid dates`,
     sk.declined && `${sk.declined} cancelled or turned down`,
     sk.past && `${sk.past} ended more than 14 days ago`,
     sk.overCap && `${sk.overCap} over the limit`,
@@ -88,7 +90,7 @@ export function syncLine(r) {
   return [
     r.partial ? 'Sync incomplete.' : `Synced ${ago(r.at)}.`,
     `The search found ${plural(r.matched, 'visible work item')}. ${plural(r.tracked, 'change')} on the schedule.`,
-    skipped.length && `Left out · ${skipped.join(', ')}.`,
+    skipped.length && `The sync left out ${skipped.join(', ')}.`,
     r.unknownCount && `${plural(r.unknownCount, 'work item')} with items outside the map.`,
     sk.overCap ? 'Narrow the Jira search.' : r.continuing && 'The next refresh will continue the search.',
     r.pinWarning,

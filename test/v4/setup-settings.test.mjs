@@ -16,7 +16,7 @@ test('the AI agents card shows the read-only server and the two Jira Automation 
   assert.match(screen.text, /Ask Rovo → CAB Prep \(Last Path\)/);
   assert.equal(screen.child('CodeBlock').text, `claude mcp add --transport http last-path https://mcp.atlassian.com/forge/${appId}`);
   assert.match(screen.text, /Connected apps → Last Path → Tools.*Expose tools to MCP-compatible apps.*Enable tools/);
-  assert.match(screen.text, /Nine tools that read and check\. Nothing is written to Jira\./);
+  assert.match(screen.text, /Ten tools read and check\. One drafts a service map for you to review here\. None of them edits Jira\./);
   const lists = screen.nodes.filter((node) => node.type === 'List');
   assert.equal(lists.length, 3);
   for (const list of lists) assert.equal([list.props.children].flat(9).length, 3);

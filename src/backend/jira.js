@@ -264,12 +264,24 @@ export async function findSeeded(projectKey, operationId, deadline = Date.now() 
   return out;
 }
 
+// A workflow can use a localised status name. Prefer the stable category
+// key, then its id. A partial read must not erase an earlier observation.
+export function openStatus(status) {
+  const category = status?.statusCategory;
+  if (category?.key) return !/^done$/i.test(category.key);
+  if (category?.id != null) return String(category.id) !== '3';
+  if (category?.name) return !/^done$/i.test(category.name);
+  const name = status?.name || status;
+  if (/^implementing$/i.test(name)) return true;
+  if (/^done$/i.test(name)) return false;
+}
+
 // The subset of issue ids the current user can see, with key, summary, project and whether an issue security level
 // restricts it. Bulk fetch returns the visible ones and lists the others as errors, so one deleted or hidden work
 // item never makes the whole check fail (a JQL `id in (...)` query would).
 export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsOnly = false, owners = false } = {}) {
   const map = {};
-  const fields = idsOnly ? ['id'] : ['summary', 'project', 'security', 'labels', 'updated'];
+  const fields = idsOnly ? ['id'] : ['summary', 'project', 'security', 'labels', 'updated', 'status'];
   // Only the caller's read of the moved issues needs these two fields.
   if (owners && asUserIdentity) fields.push('assignee', 'reporter');
   const clean = [...new Set(ids.map(String).filter((x) => /^(?:[A-Z][A-Z0-9_]*-)?\d+$/i.test(x)))];
@@ -285,6 +297,7 @@ export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsO
       const f = it.fields || {};
       // Only an explicit null confirms that names and links can appear in a shared artifact.
       map[String(it.id)] = { id: String(it.id), key: it.key, summary: f.summary, projectKey: f.project && f.project.key,
+        ...(!idsOnly && { jiraOpen: openStatus(f.status) }),
         ...(owners && asUserIdentity ? { ownerIds: [f.assignee?.accountId, f.reporter?.accountId] } : {}),
         restricted: f.security !== null, labels: f.labels || [], labelsKnown: Array.isArray(f.labels), updated: f.updated };
     }
@@ -293,8 +306,9 @@ export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsO
 }
 
 export async function getIssueBasics(idOrKey, { asUserIdentity = false, deadline } = {}) {
-  const body = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/issue/${idOrKey}?fields=summary,labels,updated`, {}, deadline);
+  const body = await (asUserIdentity ? asUser : asApp)(route`/rest/api/3/issue/${idOrKey}?fields=summary,labels,updated,status`, {}, deadline);
   return { id: String(body.id), key: body.key, summary: body.fields?.summary || body.key,
+    jiraOpen: openStatus(body.fields?.status),
     labels: body.fields?.labels || [], labelsKnown: Array.isArray(body.fields?.labels), updated: body.fields?.updated };
 }
 

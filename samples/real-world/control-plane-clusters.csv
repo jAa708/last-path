@@ -1,4 +1,4 @@
-# Last Path pattern replay 3 of 3: a network control plane run in several locations.
+# Last Path pattern replay 3 of 4: a network control plane run in several locations.
 # Inspired by: Google Cloud networking incident, 2 June 2019.
 # Source: https://status.cloud.google.com/incident/cloud-networking/19009 (Google Cloud incident report)
 # The report says: routine maintenance began in one physical location. "Two normally-benign misconfigurations,

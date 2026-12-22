@@ -12,6 +12,7 @@ import { WorkflowSetting } from './workflow';
 import { CabDestination } from './cab';
 import { initialZone, zoneOptions } from './forms';
 import { AiAgents } from './setup/aiAgents';
+import { LookBack } from './setup/lookBack';
 import { MapImport, MapHealth } from './setup/serviceMap';
 import { Steps } from './setup/steps';
 
@@ -33,6 +34,7 @@ const App = () => {
   const [tab, setTab] = useState(0);
   const [zoneDraft, setZoneDraft] = useState(null);
   const [lifecycleGeneration, setLifecycleGeneration] = useState(0);
+  const [sourceGeneration, setSourceGeneration] = useState(0);
   const [projects, setProjects] = useState({ status: 'idle', list: [] });
   const [project, setProject] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -48,11 +50,27 @@ const App = () => {
   const [importing, setImporting] = useState(false);
   const [openMap, setOpenMap] = useState(null);
   const [draftItems, setDraftItems] = useState([]);
+  const [mapDrafts, setMapDrafts] = useState({ list: [], error: null });
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [lookFirst, setLookFirst] = useState(false);
   const [confirmPending, setConfirmPending] = useState(null); // 'recover' | 'cancel'
   const request = useRef(0);
+  const draftRequest = useRef(0);
 
+  const loadMapDrafts = async () => {
+    const n = ++draftRequest.current;
+    try {
+      const list = await call('mapDrafts');
+      if (n === draftRequest.current) setMapDrafts({ list: list || [], error: null });
+    } catch (e) {
+      if (n === draftRequest.current) setMapDrafts((current) => ({ ...current, error: e.message }));
+    }
+  };
+  const removeMapDraft = (id) => {
+    draftRequest.current++;
+    setMapDrafts((current) => ({ ...current, list: current.list.filter((draft) => draft.id !== id) }));
+  };
   const loadHealth = async () => {
     const n = request.current;
     const health = await call('mapHealth').catch(() => null);
@@ -79,6 +97,7 @@ const App = () => {
       if (!keepDrafts || !setup || setup.settings.seeded !== s.settings.seeded) setLifecycleGeneration(n);
       setLoadError(null);
       loadHealth();
+      loadMapDrafts();
       if (!s.settings.removal && !keepDrafts) loadProjects();
     } catch (e) { if (n === request.current) setLoadError(e.message); }
   };
@@ -176,18 +195,26 @@ const App = () => {
   const resetting = !!s.resetting;
   const pending = s.pendingDemo || null;
   const locked = !!busy || importing || !!removal || resetting || !!pending;
-  const openTab = (name) => setTab(tabs.indexOf(name));
+  const selectTab = (index) => {
+    setLookFirst(false);
+    setTab(index);
+    if (index === 0 || index === 1) loadMapDrafts();
+  };
+  const openTab = (name) => selectTab(tabs.indexOf(name));
   const hasDomainHint = isDemoMap && setup.groups.some((g) => g.name === 'Domain controllers');
   const fromAssets = s.mapSource === 'assets';
   const mapKey = `map-${s.mapSource}-${s.topologyVersion}`;
   // Keep the demo's one-click experiment away from an open map draft.
   const quickDemoEdit = !fromAssets && openMap !== mapKey && (isDemoMap || !setup.topology);
-  const mapSaved = async (text) => {
+  const mapSaved = async (text, draftId) => {
+    if (draftId) removeMapDraft(draftId);
     await refreshSummary();
     setMsg({ where: 'map', text });
     // Saving closes a tall form, which can leave the message above the visible part of the page.
     try { showFlag({ id: `map-${Date.now()}`, title: 'Service map saved', description: text, type: 'success', isAutoDismiss: true }); } catch (e) { /* the message on the page stays */ }
   };
+  // The Start button opens this card at the top of the tab. It sits below the search form otherwise.
+  const lookBack = <LookBack key={`look-back-${lifecycleGeneration}-${sourceGeneration}`} locked={locked} />;
   const errAt = (where) => (error && error.where === where ? <Failure error={error.text} /> : null);
   const msgAt = (where) => (msg && msg.where === where ? <Note m={msg} /> : null);
 
@@ -209,13 +236,16 @@ const App = () => {
   return (
     <Stack space="space.300">
       {staleBanner}
-      <Tabs id="lp-setup" selected={tab} onChange={setTab} shouldUnmountTabPanelOnChange={false}>
+      <Tabs id="lp-setup" selected={tab} onChange={selectTab} shouldUnmountTabPanelOnChange={false}>
         <TabList>{tabs.map((name) => <Tab key={name}>{name}</Tab>)}</TabList>
         <TabPanel>
           <Box xcss={panel}><Stack space="space.250">
             <Box xcss={prose}>
               <Text size="large">Last Path checks scheduled Jira changes against your service map to find changes that are safe alone but take a service down together. It explains each risk and proposes safer times you can apply in Jira.</Text>
             </Box>
+            {mapDrafts.list.length ? (
+              <Inline><Button appearance="link" onClick={() => openTab('Service map')}>Review map drafts in Service map</Button></Inline>
+            ) : null}
             <Box xcss={hero}>
               {resetting ? (
                 <Stack space="space.150">
@@ -368,7 +398,11 @@ const App = () => {
             {s.demoWaiting && !s.demoWarning ? <SectionMessage appearance="warning"><Text>The new demo week is pending. Reset the demo to try again.</Text></SectionMessage> : null}
             {s.demoWarning ? <SectionMessage appearance="warning"><Text>{s.demoWarning}</Text></SectionMessage> : null}
             <Steps hasMap={setup.ciCount > 0} demo={s.seeded} mapSource={s.mapSource} source={s.source}
-              rules={s.windowRules} tz={tzLabel} alerts={s.workflowComments} onOpen={openTab} />
+              rules={s.windowRules} defaultWindows={s.defaultWindows} tz={tzLabel} alerts={s.workflowComments} onOpen={openTab} />
+            <Inline space="space.100" alignBlock="center" shouldWrap>
+              <Button onClick={() => { openTab('Changes and windows'); setLookFirst(true); }}>Look back at your past changes</Button>
+              <Small>See what Last Path would have caught last quarter.</Small>
+            </Inline>
           </Stack></Box>
         </TabPanel>
         <TabPanel>
@@ -377,6 +411,8 @@ const App = () => {
             <MapImport key={mapKey} tz={initialTz} onReplaced={mapSaved} demoMap={isDemoMap}
               onOpen={(opened) => { setOpenMap(opened ? mapKey : null); setMsg((m) => m?.where === 'map' ? null : m); }}
               draftItems={draftItems} onDraftItemsHandled={() => setDraftItems([])}
+              mapDrafts={mapDrafts} onReloadDrafts={loadMapDrafts}
+              onDraftDiscarded={(id) => { removeMapDraft(id); loadMapDrafts(); }}
               topology={setup.topology} topologyVersion={s.topologyVersion} assets={fromAssets ? s.assets : null}
               locked={!!busy || !!removal || resetting || !!pending} onBusy={setImporting} />
 
@@ -421,7 +457,10 @@ const App = () => {
         </TabPanel>
         <TabPanel>
           <Box xcss={panel}><Stack space="space.250">
-            <ChangeSource key={`source-${lifecycleGeneration}`} demo={s.seeded} tz={s.tz} locked={locked} onChanged={refreshSummary} />
+            {lookFirst ? lookBack : null}
+            <ChangeSource key={`source-${lifecycleGeneration}`} demo={s.seeded} tz={s.tz} locked={locked} onChanged={refreshSummary}
+              onMappingChanged={() => setSourceGeneration((n) => n + 1)} />
+            {lookFirst ? null : lookBack}
             {!s.seeded ? <Box xcss={card}>
               <Stack space="space.100">
                 <Label labelFor="lp-zone">Time zone</Label>

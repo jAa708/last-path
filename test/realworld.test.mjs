@@ -1,4 +1,4 @@
-// Three pattern replays inspired by public post-mortems (samples/real-world/). Each map is a simplified pattern,
+// Four pattern replays inspired by public post-mortems (samples/real-world/). Each map is a simplified pattern,
 // not the company's architecture; the schedules are illustrative. Every verdict below comes from importing the
 // CSV with the real importer and running the real engine on it.
 // Run: node --test test/realworld.test.mjs
@@ -230,5 +230,45 @@ describe('Pattern 3: a network control plane in several locations (inspired by G
 
   test('re-slot removes the outage by moving one of its changes', () => {
     assertReslotFixes(imported, changes, ['CTL-1', 'CTL-2']);
+  });
+});
+
+describe('Pattern 4: two database nodes of one cluster (inspired by Bandwidth, November 2026)', () => {
+  // Two teams, two tickets, one cluster. Each node can be worked on alone.
+  const changes = [
+    change('DB-1', 'Database node 1 maintenance', ['db-node-1'], '2027-01-16T01:00Z', '2027-01-16T02:30Z'),
+    change('DB-2', 'Database node 2 maintenance', ['db-node-2'], '2027-01-16T02:00Z', '2027-01-16T03:00Z'),
+    change('APP-3', 'Call routing server 1 patch', ['route-1'], '2027-01-16T02:00Z', '2027-01-16T02:45Z'),
+  ];
+  const { text, imported, res, statuses } = replay('two-database-nodes.csv', changes);
+
+  test('the map names its source and imports cleanly', () => {
+    assertSource(text, { incident: 'Bandwidth voice incident', date: '19 November 2026',
+      url: 'https://www.bandwidth.com/support/en/articles/19021934-rfo-20261119-voice-jfk' });
+    assertCleanImport(imported, { cis: 5, groups: 2, services: 2 });
+  });
+
+  test('each change is safe on its own, and neither ticket mentions the other node', () => {
+    assertSafeAlone(imported, changes, ['DB-1', 'DB-2', 'APP-3']);
+    assert.deepEqual(changes[0].cis.filter((id) => changes[1].cis.includes(id)), [], 'a same-item check has nothing to compare');
+  });
+
+  test('outage: the overlap leaves no node for new connections, so lookups and call routing stop', () => {
+    assert.deepEqual(ids(res.collisions), ['DB-1+DB-2']);
+    const outage = res.collisions[0];
+    assert.deepEqual(outage.services.map((s) => s.id).sort(), ['call-routing', 'profile-lookup']);
+    for (const id of ['call-routing', 'profile-lookup']) {
+      assert.deepEqual(svc(outage, id).cutSets, [['db-node-1', 'db-node-2']], id);
+      assert.equal(svc(outage, id).minutes, 60, '02:00 to 03:00: node 1 may still be rolling back until 03:00');
+    }
+  });
+
+  test('per change: the patch at the same hour stays safe, although a service overlap check warns about it', () => {
+    assert.deepEqual(statuses, { 'DB-1': 'red', 'DB-2': 'red', 'APP-3': 'green' });
+    assert.ok(pairs(res).includes('APP-3+DB-1') || pairs(res).includes('DB-1+APP-3'));
+  });
+
+  test('re-slot removes the outage by moving one of its changes', () => {
+    assertReslotFixes(imported, changes, ['DB-1', 'DB-2']);
   });
 });

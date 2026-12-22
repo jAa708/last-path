@@ -7,6 +7,11 @@ export function resolveScope(windows, scope) {
   if (!query) return null;
   // “this week”, “this week's CAB”, “all windows”, “everything” mean the whole schedule, like an empty scope.
   if (/^(?:(?:for )?this week|all(?: (?:the )?windows)?|everything|the whole schedule|whole schedule|the cab|cab)(?: cab)?$/.test(query)) return null;
+  if (/^(?:(?:for )?(?:this |the )?weekend)(?: cab)?$/.test(query)) {
+    // Two or more windows cannot be one scope. The full review names the window of every finding.
+    const nights = windows.filter((w) => weekdays(normalize(w.name)).some((day) => day === 'sat' || day === 'sun'));
+    return nights.length === 1 ? nights[0] : null;
+  }
   const exact = windows.filter((w) => normalize(w.id) === query || normalize(w.name) === query);
   if (exact.length === 1) return exact[0];
   const days = weekdays(query);

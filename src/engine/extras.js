@@ -454,6 +454,14 @@ function entityDetails(extra) {
   return JSON.parse(json);
 }
 
+const equipmentHint = 'This looks like a list of equipment. Last Path also needs to know which items can replace each other. Start from the template with one service, or ask CAB Prep or your coding agent to draft the map from this list.';
+
+function equipmentHeader(fields) {
+  const columns = fields.length === 1 ? fields[0].split(/[;\t]/) : fields;
+  const names = new Set(columns.map((c) => c.replace(/[\s_-]/g, '')));
+  return ['name', 'ciid', 'class', 'type', 'location'].filter((c) => names.has(c)).length >= 2;
+}
+
 function fromCsv(text, report) {
   const { errors, warnings } = report;
   let cols = null;
@@ -468,8 +476,12 @@ function fromCsv(text, report) {
       if (lower.includes('type') && lower.includes('id')) {
         cols = { type: lower.indexOf('type'), id: lower.indexOf('id'), name: lower.indexOf('name'), extra: lower.indexOf('extra') };
         cols.standard = cols.type === 0 && cols.id === 1 && cols.name === 2 && (cols.extra === 3 || cols.extra === -1);
+        // Some inventories also have type and id columns. Give actual
+        // map rows precedence, even if the columns have been reordered.
+        cols.inventory = cols.extra < 0 && (!cols.standard || lower.length > 3) && equipmentHeader(lower);
         continue;
       }
+      if (equipmentHeader(lower)) { errors.push(equipmentHint); return null; }
       errors.push(`Line ${line}: the first line must be the header type,id,name,extra.`);
       cols = { type: 0, id: 1, name: 2, extra: 3, standard: true };
     }
@@ -489,6 +501,10 @@ function fromCsv(text, report) {
   }
   if (errors.length) return null;
   if (!cols) { errors.push('The file has no header line (type,id,name,extra) and no rows.'); return null; }
+  if (cols.inventory && !rows.some((r) => ROW_TYPES.includes(r.fields[cols.type]?.toLowerCase()))) {
+    errors.push(equipmentHint);
+    return null;
+  }
 
   const kinds = new Map();
   const cis = [];
@@ -1106,7 +1122,9 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
   result.lastPaths = res.perChange[key]?.lastPaths || [];
   const unknown = res.perChange[key]?.unknownCis;
   if (unknown) result.unknownCis = unknown;
-  result.aloneSafe = result.aloneServices.length ? false : unknown ? null : true;
+  const unlinked = res.perChange[key]?.unlinkedCis;
+  if (unlinked) result.unlinkedCis = unlinked;
+  result.aloneSafe = result.aloneServices.length ? false : unknown || unlinked ? null : true;
   result.servicesTouched = services.filter((s) => cand.cis.some((c) => s.cis.has(c))).map((s) => s.name);
   const collisions = mine([...res.collisions, ...res.coveredCollisions]);
   const exposures = mine([...res.exposures, ...res.runUps]);

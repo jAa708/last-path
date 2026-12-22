@@ -97,5 +97,8 @@ test('a bounded cause search can give an extra red verdict with exact service do
   const exactTopology = { ...topology, services: [{ id: 'shop', structure: simplified }] };
   const exact = engine.analyze({ topology: exactTopology, changes, now: 0 });
   assert.equal(exact.collisions[0].services[0].minutes, 90);
-  assert.equal(exact.perChange.X.status, 'green');
+  // The simplified service no longer has a dependency on X.
+  assert.deepEqual(exact.perChange.X.collisions, []);
+  assert.deepEqual(exact.perChange.X.unlinkedCis, ['x']);
+  assert.equal(exact.perChange.X.status, 'unchecked');
 });

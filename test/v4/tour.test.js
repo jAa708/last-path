@@ -105,12 +105,12 @@ test('the two evidence lines compare both cohorts at the same setting and distin
 
 test('the onboarding, changelog and privacy policy describe the same update', () => {
   assert.match(guide, /same type.*every item.*docs\/assets-starter-schema.md.*2,000 objects.*hourly refresh.*Affected services.*Not checked/);
-  assert.match(guide, /docs\/mcp.md.*skills\/last-path-cab\/SKILL.md.*cannot edit Jira/);
+  assert.match(guide, /docs\/mcp.md.*skills\/last-path-cab\/SKILL.md.*None of the eleven tools can edit Jira/);
   const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
   assert.match(changelog, /Forge production versions.*count deployments[\s\S]*?major number.*scopes\./);
   assert.match(changelog, /^## Version 4\.1 /m);
   assert.doesNotMatch(changelog, /^## .*\d\d:\d\d/m);
   const privacy = read('PRIVACY.md');
   assert.match(privacy, /local override.*Affected services.*viewer’s Jira access/);
-  assert.match(privacy, /external MCP access.*prose and JSON.*cannot apply a plan or edit Jira/);
+  assert.match(privacy, /external MCP access.*prose and JSON.*cannot apply a plan, change the map or edit Jira/);
 });
