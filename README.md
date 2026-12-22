@@ -27,7 +27,7 @@ are about ten maintenance windows a month or more. These outages are rare, expen
 
 - **It happens to teams that prepare.** On 19 November 2026 a voice provider lost some calls for 72 minutes. Its
   [report](https://www.bandwidth.com/support/en/articles/19021934-rfo-20261119-voice-jfk) gives the cause: “overlapping maintenance activities on the two database nodes of a cluster”.
-  *Replay a real outage* on the board shows that afternoon.
+  *Replay a real outage* on the board shows it.
 - **It happens to software teams.** GitLab publishes the changes behind GitLab.com. In November 2026 two of them were requested for the same four database servers at the
   same hour, and a person noticed seven minutes later. In two years, people moved or held 14 changes because of other planned work. We read 514 of those changes: 41 pairs overlapped, and
   Last Path would have called none an outage. [The study](docs/gitlab-look-back/REPORT.md) also says what it would have missed.
