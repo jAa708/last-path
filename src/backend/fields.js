@@ -6,6 +6,7 @@ import * as jira from './jira.js';
 import { parseTime } from './time.js';
 import { isWorkLabel, parseWork, replaceWork, reservedPrefix, sameWork, workFields, workLabels } from './work.js';
 import { literals } from './jql.js';
+import { mayBeUnderWay } from './undated.js';
 
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 const system = 'com.atlassian.jira.plugin.system.customfieldtypes:';
@@ -90,6 +91,18 @@ export function discover(fields, issueTypes = []) {
 // an empty or unsafe prefix use the same safe default as the editor.
 const validPrefix = (value) => typeof value === 'string' && /^[^\s]{1,99}[:._/-]$/.test(value);
 export const prefixOf = (source) => validPrefix(source.ciPrefix) ? source.ciPrefix : 'ci:';
+export function itemFieldBlank(value, source) {
+  // A missing response property is not evidence that Jira returned an empty field.
+  if (value === undefined) return false;
+  if (value === null) return true;
+  if (source.ciField.kind === 'text') return typeof value === 'string' && !value.trim();
+  if (!Array.isArray(value)) return false;
+  if (source.ciField.kind === 'labels') {
+    const prefix = lower(prefixOf(source));
+    return value.every((label) => typeof label === 'string' && !lower(label).startsWith(prefix));
+  }
+  return value.length === 0;
+}
 const PIN = 'last-path-pinned';
 const ROLLING = 'last-path-rolling';
 const RESERVED = [PIN, ROLLING, jira.MOVED];
@@ -195,11 +208,20 @@ export function ciMatcher(topology) {
       for (const group of String(value ?? '').split(/[,;\r\n]+/)) {
         const matches = [...group.matchAll(/\S+/g)];
         const words = matches.map((m) => m[0]);
+        let joined = false;
         for (let i = 0; i < words.length;) {
           let n = Math.min(width, words.length - i);
           while (n > 1 && !resolve(words.slice(i, i + n).join(' '))) n--;
+          // Only standalone connectors between items are punctuation.
+          // Keep a longer mapped name intact and never swallow an id.
+          if (n === 1 && i > 0 && i + 1 < words.length && /^(and|&|y)$/i.test(words[i]) && !ids.has(lower(words[i]))) {
+            joined = true;
+            i++;
+            continue;
+          }
           const last = matches[i + n - 1];
-          const gap = i && group.slice(matches[i - 1].index + words[i - 1].length, matches[i].index);
+          const gap = !joined && i && group.slice(matches[i - 1].index + words[i - 1].length, matches[i].index);
+          joined = false;
           accept(words.slice(i, i + n).join(' '), group.slice(matches[i].index, last.index + last[0].length), gap);
           i += n;
         }
@@ -326,11 +348,21 @@ export function parseIssue(issue, source, matcher, settings, prior) {
   const items = matcher.parse(f[source.ciField.id], source, undefined, assetRefs);
   const servicesOnly = !items.cis.length && !items.unknown.length && affectedValues(f, source).length > 0;
   const work = historical ? workFields(prior) : parseWork(labels, items.cis.length + items.unknown.length, start, end);
-  return { version, pinned, jiraOpen: jira.openStatus(f.status), ...work, ...(Array.isArray(f.labels) ? { labelRules: labels } : {}),
+  const jiraOpen = jira.openStatus(f.status);
+  const partialDates = problem === 'noDates' && !!(a || b);
+  const possiblyActive = problem === 'noDates' && !a && !b && mayBeUnderWay(f.status);
+  const category = f.status?.statusCategory;
+  const notStarted = category?.key ? /^new$/i.test(category.key) : String(category?.id) === '2';
+  const unscopedUndated = (problem === 'badDates' || partialDates || possiblyActive) && !items.cis.length &&
+    jiraOpen !== false && !notStarted && !(start > Date.now()) &&
+    !(end + (prior?.bufferMin ?? settings.bufferMin ?? 30) * 60000 <= Date.now());
+  return { version, pinned, jiraOpen, ...work, ...(Array.isArray(f.labels) ? { labelRules: labels } : {}),
     key: issue.key, summary: f.summary || issue.key, start: Number.isFinite(start) ? start : null,
     end: Number.isFinite(end) ? end : null, ...items, ...(servicesOnly ? { servicesOnly } : {}),
+    ...(itemFieldBlank(f[source.ciField.id], source) ? { itemsBlank: true } : {}),
     ...(assetRefs.length ? { assetRefs } : {}), ...(problem ? { problem } : {}),
-    ...(problem === 'noDates' && (a || b) ? { partialDates: true } : {}) };
+    ...(partialDates && { partialDates }), ...(possiblyActive && { possiblyActive }),
+    ...(unscopedUndated && { unscopedUndated }) };
 }
 
 export function rowFrom(id, parsed, prior) {
@@ -346,6 +378,8 @@ export function rowFrom(id, parsed, prior) {
   // the sidebar provides them, independently from this coverage flag.
   if (parsed.servicesOnly) row.servicesOnly = true;
   else delete row.servicesOnly;
+  if (parsed.itemsBlank) row.itemsBlank = true;
+  else delete row.itemsBlank;
   replaceWork(row, parsed);
   if (parsed.assetRefs) row.assetRefs = parsed.assetRefs;
   else delete row.assetRefs;
@@ -363,7 +397,7 @@ export function sameItems(a, b) {
 
 // Only remove resolved, deselected items. Retain the spelling of existing
 // names and labels, and the Jira ids of components/options we don't own.
-function ciValue(source, row, current, metadata, matcher) {
+export function ciValue(source, row, current, metadata, matcher) {
   const { ciField } = source;
   const keep = [];
   const add = new Set(row.cis);

@@ -7,6 +7,13 @@ const DOWNTIME = 'last-path-downtime-';
 const families = [BATCH, DOWNTIME];
 const lower = (s) => String(s).trim().toLowerCase();
 export const unlinkedNote = (ids) => `No service depends on ${ids.join(', ')} in this map. Add the dependency or confirm there is none.`;
+// A start that follows another change closely depends on that change finishing on time.
+export function handOverNote(next, start) {
+  if (!next) return '';
+  const gap = Math.round((new Date(start) - new Date(next.endsAt)) / 60000);
+  return `Starts ${gap ? `${gap} min after` : 'right when'} the rollback time of ${next.key || 'a change you cannot see'} ends.`;
+}
+
 export function noSpareNote(n) {
   if (!Number.isInteger(n)) return '';
   if (!n) return 'No service loses its spare while a single job runs.';
@@ -237,6 +244,14 @@ export function sharedBookingDuration(services) {
   const duration = impactMinutes(services[0]);
   return services.every((s) => s.unfixed && impactMinutes(s) === duration)
     ? duration + (services.length > 1 ? ' each' : '') : '';
+}
+
+// Preserve the anonymous participants in each sufficient combination.
+export function groupHiddenChanges(names, placeholder = 'a work item you cannot see') {
+  const count = names.filter((name) => name === placeholder).length;
+  if (count < 2) return names;
+  const label = placeholder === 'an unnamed change' ? 'unnamed changes' : 'changes you cannot see';
+  return [...names.filter((name) => name !== placeholder), `${count} ${label}`];
 }
 
 export function serviceImpacts(services, { users = false, separator = ', ' } = {}) {

@@ -49,7 +49,7 @@ function topology(ids = ['a', 'b']) {
     cis: ids.map((id) => ({ id, name: id })), groups: [],
     services: [{ id: 'shop', name: 'Shop', structure: { k: 1, of: ids.map((id) => 'ci:' + id) }, costPerHour: 600 }],
   });
-  KV.set('windows', [{ id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: sat, end: sat + 360 * 60000 }]);
+  KV.set('windows', [{ id: 'w-sat', name: 'Saturday window', type: 'maintenance', start: sat, end: sat + 360 * 60000 }]);
 }
 function track(ci, minute = 60, duration = 60) {
   const item = J.createIssue('OPS', 'Maintenance on ' + ci);
@@ -62,8 +62,8 @@ function track(ci, minute = 60, duration = 60) {
 function pair() { topology(); return [track('a'), track('b')]; }
 
 test('X22 — resolve a single window consistently and reject missing or ambiguous scope', () => {
-  const windows = [{ id: 'w-sat', name: 'Saturday night window' }, { id: 'w-thu', name: 'Thursday evening window' }];
-  for (const query of ['this Saturday', 'Saturday', 'saturday night', 'W-SAT', 'sat', 'Saturday night window']) {
+  const windows = [{ id: 'w-sat', name: 'Saturday window' }, { id: 'w-thu', name: 'Thursday evening window' }];
+  for (const query of ['this Saturday', 'Saturday', 'saturday night', 'W-SAT', 'sat', 'Saturday window']) {
     assert.equal(resolveScope(windows, query), windows[0]);
   }
   for (const query of ["Thursday's CAB", 'Thursday’s CAB', 'Thursday evening', 'thu']) assert.equal(resolveScope(windows, query), windows[1]);
@@ -183,7 +183,7 @@ test('X24 L10 — candidate run-up includes its actual interval, failed visibili
   track('b'); track('c', 90);
   J.bulkFails = true;
   const reply = await actCheckWindow({ configurationItems: 'a', start });
-  assert.match(reply, /No redundancy left.*01:00.*01:30/);
+  assert.match(reply, /No spare left.*01:00.*01:30/);
   assert.match(reply, /Outage.*01:30/);
   assert.match(reply, /could not confirm visibility/i);
   assert.doesNotMatch(reply, /cannot see|OPS-\d+/);
@@ -210,13 +210,13 @@ test('U15 D5 X6 — dynamic status labels include planned and unchecked, and rej
   const { issueStatus } = await import('../src/backend/features.js');
   const [item] = pair();
   for (const [verdict, label, type] of [
-    ['outage', 'Outage', 'removed'], ['no-redundancy', 'No redundancy left', 'moved'],
+    ['outage', 'Outage', 'removed'], ['no-redundancy', 'No spare left', 'moved'],
     ['planned-outage', 'Planned outage', 'new'], ['safe', 'Safe', 'success'], ['unchecked', 'Not checked', 'default'],
   ]) {
-    KV.set('vrd:' + item.id, { verdict: 'outage', currentVerdict: verdict, revision: 0, validUntil: sat, version: 4 });
+    KV.set('vrd:' + item.id, { verdict: 'outage', currentVerdict: verdict, revision: 0, validUntil: sat, version: 6 });
     assert.deepEqual((await issueStatus(item.id)).status.value, { label, type });
   }
-  KV.set('vrd:' + item.id, { verdict: 'safe', currentVerdict: 'safe', revision: 0, validUntil: Date.now() - 1, version: 4 });
+  KV.set('vrd:' + item.id, { verdict: 'safe', currentVerdict: 'safe', revision: 0, validUntil: Date.now() - 1, version: 5 });
   assert.equal((await issueStatus(item.id)).status.value.label, 'Outage');
 });
 
@@ -321,14 +321,14 @@ test('X8 X22 X53 U26 D24 — scope, date, concise names, ADF panel and independe
   assert.equal(J.issues.size, 2);
   const result = await cabPack(ctx, 'this Saturday');
   const pack = issue(result.key);
-  assert.match(pack.summary, /^CAB pack for Saturday night window, Jan 9, 2027, 00:00 – 06:00 UTC \(prepared /);
+  assert.match(pack.summary, /^CAB pack for Saturday window, Jan 9, 2027, 00:00 – 06:00 UTC \(prepared /);
   assert.equal(pack.description.content[0].type, 'panel');
   const content = adfText(pack.description);
   assert.match(content, /finds 1 predicted outage .*shows 1 overlap warning /);
   assert.match(content, /OPS-1 Maintenance on a/);
   assert.match(content, /partial: more groups may matter/);
   assert.doesNotMatch(content, /\(s\)/);
-  KV.get('windows').push({ id: 'w-sun', name: 'Sunday night window', start: sat + 86400_000, end: sat + 2 * 86400_000 });
+  KV.get('windows').push({ id: 'w-sun', name: 'Sunday window', start: sat + 86400_000, end: sat + 2 * 86400_000 });
   const sunday = await cabPack({ accountId: 'reviewer' }, 'Sunday');
   const empty = adfText(issue(sunday.key).description);
   assert.match(empty, /finds no joint outage\..*No changes are scheduled in this window/);

@@ -30,19 +30,19 @@ site('Bogotá demo renders the proposed sequence and upcoming windows with uncha
   const exact = rows[plan.moves.findIndex((m) => m.key === 'ITC-3')];
   assert.equal(cell(exact, 'k').type, 'Checkbox');
   assert.equal(cell(exact, 'k').props.label, 'ITC-3');
-  assert.equal(text(cell(exact, 'why')), 'Set an exact time');
+  assert.equal(text(cell(exact, 'why')), 'Set an exact time: the booking becomes these 40 minutes');
   assert.equal(text(cell(exact, 'f')), 'Sat, Dec 26, 00:00 – 05:30');
   assert.equal(text(cell(exact, 't')), 'Sat, Dec 26, 00:00 – 00:40');
   assert.match(proposal.text, /Times are in America\/Bogota \(UTC-05:00\)\./);
   for (const row of rows) assert.doesNotMatch(text(cell(row, 'f')) + text(cell(row, 't')), /UTC/);
 
   const firstReason = 'ITC-5 + ITC-6 + ITC-7 together take down Online store. Moving ITC-5 removes the overlap.';
-  const laterReason = 'Once ITC-5 moves, ITC-6 + ITC-7 leave Online store with no spare. Moving ITC-6 restores redundancy.';
+  const laterReason = 'Once ITC-5 moves, ITC-6 + ITC-7 leave Online store with no spare. Moving ITC-6 gives back the spare.';
   const onlineStore = board.windows.flatMap((w) => w.collisions).find((c) => c.services.some((s) => s.name === 'Online store'));
   const finding = await mount('board', 'Collision', { ev: onlineStore });
   finding().child('RowActions').onToggle();
   const out = finding();
-  assert.match(out.text, /No redundancy left around this outage · ITC-5 \+ ITC-6/);
+  assert.match(out.text, /No spare left around this outage · ITC-5 \+ ITC-6/);
   assert.ok(text(cell(rows[0], 's')).includes(firstReason));
   assert.ok(text(cell(rows[plan.moves.findIndex((m) => m.key === 'ITC-6')], 's')).includes(laterReason));
   assert.match(plan.moves.find((m) => m.key === 'ITC-4').reason, /^ITC-3 \+ ITC-4 together take down/);
@@ -55,7 +55,7 @@ site('Bogotá demo renders the proposed sequence and upcoming windows with uncha
     assert.equal(name, 'windowsGet');
     return svc.windowsGet();
   }))();
-  const saturday = upcoming.child('DynamicTable').rows.find((row) => cell(row, 'name') === 'Saturday night window');
+  const saturday = upcoming.child('DynamicTable').rows.find((row) => cell(row, 'name') === 'Saturday window');
   assert.equal(text(cell(saturday, 'type')), 'Window');
   assert.equal(cell(saturday, 'when'), 'Sat, Dec 26, 00:00 – 06:00 UTC-05:00');
   assert.doesNotMatch(upcoming.text, /UTC-05:00 –/);

@@ -9,6 +9,8 @@ import * as jira from './jira.js';
 import { asEngineChanges, pricing, requireAdmin } from './service.js';
 import { redactReferences } from './source.js';
 import * as store from './store.js';
+import { titleItemReader, titleRangeHistory } from './titleItems.js';
+import { parseWork, replaceWork } from './work.js';
 
 const DAY = 86_400_000;
 const READ_LIMIT = 1_000;
@@ -16,7 +18,7 @@ const TIME_LIMIT = 20_000;
 const OUT_OF_TIME = new Error('The time limit ended the history run.');
 const LIMIT_NOTE = "Uses today's service map and the planned times in Jira. It cannot tell whether an outage really happened.";
 const iso = (ms) => new Date(ms).toISOString();
-const changeDetails = ({ key, summary }) => ({ key, summary: String(summary || key).slice(0, 255) });
+const changeDetails = ({ key, summary }, itemsFromTitle) => ({ key, summary: String(summary || key).slice(0, 255), itemsFromTitle });
 const freshSkips = () => ({ noDates: 0, badDates: 0, noItems: 0, unmappedItems: 0, outsidePeriod: 0, declined: 0 });
 
 function readDays(value) {
@@ -136,6 +138,7 @@ async function readPast(search, state, period, deadline) {
   const { topology, settings, index } = state;
   const { source } = settings;
   const matcher = ciMatcher(topology);
+  const readTitle = titleItemReader(topology);
   const fields = fieldIds(source);
   const asset = assetField(source);
   const skipped = freshSkips();
@@ -164,8 +167,17 @@ async function readPast(search, state, period, deadline) {
       if (visited.size === READ_LIMIT) { truncatedPage = true; break; }
       visited.add(id);
       const parsed = parseIssue(issue, source, matcher, settings);
+      if (parsed.itemsBlank && parsed.jiraOpen === false) {
+        const { items, unclear } = readTitle(issue.fields.summary);
+        if (items.length) {
+          parsed.cis = items;
+          parsed.itemsFromTitle = true;
+          parsed.titleRange = unclear;
+          replaceWork(parsed, parseWork(parsed.labelRules || [], items.length, parsed.start, parsed.end));
+        }
+      }
       const problem = issueProblem(parsed, period);
-      if (!problem) pageRows.push(rowFrom(id, parsed));
+      if (!problem) pageRows.push({ ...rowFrom(id, parsed), itemsFromTitle: parsed.itemsFromTitle, titleRange: parsed.titleRange });
       else {
         skipped[problem]++;
         // Keep asset identity evidence even when a CI in this row is unknown.
@@ -204,6 +216,8 @@ function analyzePast(rows, topology, settings, deadline) {
   const changes = [...rows].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   const collisions = [];
   let checked = 0, calendarWarnings = 0, noSpare = 0, planned = 0, rollingFallback = false, rollingTimedOut = false;
+  const titleIds = new Set();
+  let titleRange = false;
   let bufferEnd = -Infinity;
   try {
     const checkBudget = () => timeCheck(deadline);
@@ -217,8 +231,13 @@ function analyzePast(rows, topology, settings, deadline) {
     function analyzeBatch(end) {
       // Omitting `now` asks the engine to report all analyzed events. The
       // dates were already filtered above, so no live board is involved.
-      const result = engine.analyze({ ...pricing(settings), topology, services, changes: asEngineChanges(changes.slice(checked, end)),
+      const batch = changes.slice(checked, end);
+      const result = engine.analyze({ ...pricing(settings), topology, services, changes: asEngineChanges(batch),
         bufferMin: settings.bufferMin, checkBudget, rollingBudgetMs: Math.max(0, Math.min(1200, deadline - Date.now() - 250)) });
+      for (const row of batch) if (row.itemsFromTitle) {
+        titleIds.add(row.id);
+        titleRange ||= row.titleRange;
+      }
       checked = end;
       for (const event of result.collisions) collisions.push(event);
       calendarWarnings += result.naive.length;
@@ -230,17 +249,19 @@ function analyzePast(rows, topology, settings, deadline) {
   } catch (error) {
     if (error !== OUT_OF_TIME) throw error;
   }
-  return { checked, calendarWarnings, collisions, noSpare, planned, rollingFallback, rollingTimedOut };
+  return { checked, calendarWarnings, collisions, noSpare, planned, rollingFallback, rollingTimedOut, titleIds, titleRange };
 }
 
 function reattach(result, byId) {
-  return { ...result, findings: result.findings.filter(({ ids }) => ids.every((id) => byId.has(id)))
-    .map(({ ids, ...finding }) => ({ ...finding, changes: ids.map((id) => changeDetails(byId.get(id))) })) };
+  return { ...result, readFromTitle: result.readFromTitle ?? 0,
+    findings: result.findings.filter(({ ids }) => ids.every((id) => byId.has(id)))
+      .map(({ ids, itemsFromTitleIds = [], ...finding }) => ({ ...finding,
+        changes: ids.map((id) => changeDetails(byId.get(id), itemsFromTitleIds.includes(id))) })) };
 }
 
 function resultFor(coverage, analysis, period, search, sample, timeZone, deadline) {
   const { rows, read, skipped, stopped, capped } = coverage;
-  const { checked, calendarWarnings, collisions, noSpare, planned, rollingFallback, rollingTimedOut } = analysis;
+  const { checked, calendarWarnings, collisions, noSpare, planned, rollingFallback, rollingTimedOut, titleIds, titleRange } = analysis;
   const notes = [];
   if (sample) notes.push(SAMPLE_HISTORY, 'Sample changes cover one past quarter.');
   if (capped) notes.push(`This run read the first ${read.toLocaleString('en-US')} matching changes in Jira search order. The limit is 1,000.`);
@@ -250,6 +271,7 @@ function resultFor(coverage, analysis, period, search, sample, timeZone, deadlin
   const usable = read - Object.values(skipped).reduce((sum, count) => sum + count, 0);
   if (checked < rows.length) notes.push('The time limit ended the analysis.');
   if (checked < usable) notes.push(`Last Path checked ${checked} of the ${usable} changes with usable dates and items.`);
+  if (titleRange) notes.push(titleRangeHistory);
   if (rollingFallback) notes.push('Last Path treated some rolling work as if all its items were down at once.');
   if (collisions.some((event) => event.unfixed)) notes.push('The exact downtime inside some planned windows is unknown. The estimate uses the longest joint outages those windows allow.');
 
@@ -262,14 +284,17 @@ function resultFor(coverage, analysis, period, search, sample, timeZone, deadlin
   const minutes = (event) => event.services.reduce((sum, service) => sum + service.minutes, 0);
   const ordered = [...collisions].sort((a, b) => b.costAtRisk - a.costAtRisk || minutes(b) - minutes(a) || a.start - b.start);
   const findings = ordered.slice(0, 10).map((event) => ({ services: event.services.map((service) => service.name),
-    ids: event.changes, start: iso(event.start), end: iso(event.end), minutes: minutes(event), cost: event.costAtRisk }));
+    ids: event.changes, ...(event.changes.some((id) => titleIds.has(id)) ? { itemsFromTitleIds: event.changes.filter((id) => titleIds.has(id)) } : {}),
+    start: iso(event.start), end: iso(event.end), minutes: minutes(event), cost: event.costAtRisk,
+    serviceMinutes: event.services.map(({ name, minutes, unfixed }) => ({ name, minutes, ...(unfixed && { unfixed: true }) })) }));
   if (ordered.length > findings.length) notes.push(`Showing the ${findings.length} highest-cost findings.`);
+  if (collisions.length) notes.push('Downtime and cost estimates include any overlapping rollback time.');
   notes.push(LIMIT_NOTE);
   return { period: { days: period.days, start: iso(period.start), end: iso(period.end) }, search, sample, timeZone,
-    read, checked, skipped, calendarWarnings, outages: collisions.length,
+    read, checked, readFromTitle: titleIds.size, skipped, calendarWarnings, outages: collisions.length,
     outageMinutes: collisions.reduce((sum, event) => sum + minutes(event), 0), costAtRisk,
     costBasis: engine.costBasis(collisions) || (collisions.length ? 'hourly rates by service' : null),
-    noSpare, planned, findings, partial: !!(stopped || capped || checked < usable || rollingFallback || rollingTimedOut || costAtRisk == null), notes };
+    noSpare, planned, findings, partial: !!(stopped || capped || checked < usable || titleRange || rollingFallback || rollingTimedOut || costAtRisk == null), notes };
 }
 
 function readSample(period) {

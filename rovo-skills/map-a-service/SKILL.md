@@ -35,13 +35,18 @@ has a group you drafted, with the same members or with more detail, Last Path ke
 ## 3. Ask only what is missing
 
 For each group that is not on the map, ask the one question documents rarely answer: "How many of these must stay up for the
-service to work?" Ask for all of them in one message. If the person does not know, leave `k` out for that group. The draft
-then assumes 1 and lists it as a fact to confirm.
+service to work?" Ask for all of them in one message. With more than five, ask first about the groups that most services
+share, and leave the rest out of the question. If the person does not know, leave `k` out for that group. The draft then
+assumes 1 and lists it as a fact to confirm.
+
+Ask about a busy hour, not a quiet one: one read replica of two can be enough at night and too few on a weekday morning.
 
 ## 4. Write the draft
 
 Follow `references/map-format.md`. Call `draft-service-map` with the text in `map` and, in `source`, where the facts came
 from ("wiki page Payroll architecture", "message from the database team").
+
+One draft per person: a new one replaces the one you have waiting.
 
 If the answer lists errors, correct those lines and send the whole draft again. Nothing is saved until it is valid.
 
@@ -49,5 +54,6 @@ If the answer lists errors, correct those lines and send the whole draft again. 
 
 Report from the answer: what the draft adds, what it changes, and every group with its minimum, first the assumed ones. Say
 that nothing has changed yet, and that a Jira administrator reviews it in **Last Path setup > Service map**.
+If it replaced a waiting draft, repeat the service names from the reply.
 
 To check a service that is already mapped, call `map-health` with its name and report its single points of failure.

@@ -190,18 +190,19 @@ test('V3 — bounded search includes every possible participant without making u
   for (const event of [result.collisions[0], result.exposures[0]]) {
     assert.deepEqual(event.changes, [...ids].sort());
     const proven = new Set(event.alternatives.flat());
-    const other = jobs.find((c) => !proven.has(c.key));
-    assert.ok(other, 'the fixture has participants outside the explanation sample');
+    assert.deepEqual(proven, new Set(ids));
+    const other = jobs.at(-1);
     const focused = clipEvent(event, [[0, 60 * M]], 0, other.key);
-    assert.deepEqual(focused.alternatives, []);
+    assert.ok(focused.alternatives.length > 0);
+    assert.ok(focused.alternatives.every((keys) => keys.includes(other.key) && keys.length === 2));
     assert.equal(focused.alternativesComplete, false);
     assert.ok(focused.changes.includes(other.key));
     const what = whatIf({ topology, changes, candidate: other, now: 0, bufferMin: 0 });
     const [warning] = event.type === 'collision' ? what.collisions : what.exposures;
-    assert.equal(warning.conservative, true);
+    assert.ok(!warning.conservative);
     assert.equal(warning.alternativesComplete, false);
     assert.equal(warning.already, true);
-    assert.deepEqual(warning.with, []);
+    assert.equal(warning.with.length, 1);
   }
 });
 
@@ -221,7 +222,7 @@ test('V3 — conservative members are local to their slice, including an ongoing
   assert.deepEqual(clipEvent(merged, [[30 * M, 60 * M]]).changes, current.map((c) => c.key).sort());
 });
 
-test('V3 — exhaustive membership with seven distinct failure sets, conservative superset above that limit', () => {
+test('V3 — membership excludes a redundant branch below and above the exact enumeration limit', () => {
   // The last path shares A with the first. Losing spare alone cannot contribute to a
   // minimal outage, even when that path and every other path have failed.
   for (const required of ['ABCDEF', 'ABCDEFG']) {
@@ -244,14 +245,9 @@ test('V3 — exhaustive membership with seven distinct failure sets, conservativ
     for (const key of expected) assert.equal(result.perChange[key].status, 'red');
     assert.ok(!result.collisions[0].alternatives.flat().includes('extra'));
     const { collisions } = whatIf({ topology, changes, candidate: changes.at(-1), bufferMin: 0 });
-    if (paths.length === 7) {
-      assert.equal(result.perChange.extra.status, 'green');
-      assert.equal(collisions.length, 0);
-    } else {
-      assert.equal(result.perChange.extra.status, 'red');
-      assert.equal(collisions[0].conservative, true);
-      assert.deepEqual(collisions[0].with, []);
-    }
+    assert.equal(result.perChange.extra.status, 'green');
+    assert.equal(collisions.length, 0);
+    assert.deepEqual(new Set(result.collisions[0].changes), expected);
   }
 });
 

@@ -240,7 +240,7 @@ function Axis({ ticks }) {
 
 function Legend({ bands, statuses = [], buffer, unchecked, done, booked }) {
   // Name only what this window draws.
-  const items = [['red', 'Outage'], ['amber', 'No redundancy left'], ['planned', 'Planned outage'], ['freeze', 'In a freeze'], ['green', 'Safe']].filter(([k]) => statuses.includes(k));
+  const items = [['red', 'Outage'], ['amber', 'No spare left'], ['planned', 'Planned outage'], ['freeze', 'In a freeze'], ['green', 'Safe']].filter(([k]) => statuses.includes(k));
   if (booked || bands.booked) items.push(['booked', 'Exact time not set']);
   if (buffer) items.push(['buffer', 'Rollback time']);
   if (unchecked) items.push(['unchecked', 'Not checked']);
@@ -297,7 +297,7 @@ export function Timeline({ t, names = {}, highlight = [] }) {
     }
     return parts;
   };
-  const NAMES = { collision: 'Outage', booked: 'Exact time not set', exposure: 'No redundancy left', alone: 'Planned outage', freeze: 'Freeze' };
+  const NAMES = { collision: 'Outage', booked: 'Exact time not set', exposure: 'No spare left', alone: 'Planned outage', freeze: 'Freeze' };
   const booked = (r) => r.unfixed && r.status !== 'done' && r.status !== 'unchecked';
   return (
     <Stack space="space.075">
@@ -348,7 +348,7 @@ export function AskCabPrep({ enabled, prompt, text = 'Ask CAB Prep', appearance 
 export const StatusIcon = ({ status }) => {
   const map = {
     red: ['status-error', 'color.icon.danger', 'Outage'],
-    amber: ['status-warning', 'color.icon.warning', 'No redundancy left'],
+    amber: ['status-warning', 'color.icon.warning', 'No spare left'],
     planned: ['calendar', 'color.icon.discovery', 'Planned outage'],
     freeze: ['calendar', 'color.icon.warning', 'In a freeze'],
     green: ['status-success', 'color.icon.success', 'Safe'],

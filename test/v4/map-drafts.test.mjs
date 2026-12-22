@@ -59,7 +59,7 @@ site('draft tool names the service that joins an outage and the one that leaves 
   assert.equal(joined.data.schedule.newlyDown.length, 1);
   const [row] = joined.data.schedule.newlyDown;
   assert.deepEqual([row.service, row.alone, row.possible, Date.parse(row.end) - Date.parse(row.start)], ['Invoicing', false, false, 90 * 60_000]);
-  assert.match(joined.prose, /The schedule would take Invoicing down · Sat, [A-Z][a-z]{2} \d+, 01:30 – 03:00 UTC-05:00\./);
+  assert.match(joined.prose, /The existing outage on Payroll would also reach Invoicing Sat, [A-Z][a-z]{2} \d+, 01:30 – 03:00 UTC-05:00\./);
   assert.deepEqual(joined.data.schedule.noLongerDown, []);
   assert.doesNotMatch(JSON.stringify(joined.data.schedule), /OPS-/, 'the changes behind it stay hidden');
   const preview = await open(joined.data.draftId);
@@ -142,6 +142,52 @@ site('invocation principal owns a draft and replacing it leaves other accounts a
   assert.match((await invoke('mapDraftOpen', { id: first.data.draftId })).error, /no longer waiting/);
 });
 
+site('a saved map draft tells its owner which waiting draft it replaced', async () => {
+  const priorMap = JSON.stringify({ services: [
+    { id: 'shop', name: 'Shopfront', structure: 'grp:pair' },
+    { id: 'billing', name: 'Billing', structure: 'ci:a' },
+  ] });
+  const other = await call(csv('Other account'), 'other');
+  assert.equal(other.data.replacedDraft, null);
+  // A waiting draft written by a previous version has no service-name summary.
+  await store.putMapDraft({ id: 'old-draft', map: priorMap, accountId: 'agent' });
+  const first = await call(priorMap);
+  assert.deepEqual(first.data.replacedDraft, { services: ['Billing', 'Shopfront'] });
+  assert.match(first.prose, /^This draft replaced your earlier draft for “Billing”, “Shopfront”\.$/m);
+  // The replacement names come from what was saved, even if a map dependency disappears.
+  await store.commitMap({ ...map, cis: [{ id: 'c', name: 'Backup' }], groups: [], services: [] },
+    { ...await store.getSettings(), topologyVersion: 1 });
+  const second = await call(csv('New service', 'ci:c'));
+  assert.deepEqual(second.data.replacedDraft, first.data.replacedDraft);
+  assert.deepEqual((await drafts()).map(({ id }) => id).sort(), [other.data.draftId, second.data.draftId].sort());
+});
+
+site('replacing stale legacy drafts names the services from the original CSV and JSON', async () => {
+  const billing = 'Billing, "batch"\r\nNight';
+  await store.putMapDraft({ id: 'old-csv', accountId: 'csv', map: '\ufeff# Receipt from the old map "\r\n' +
+    'type,id,name,extra\r\nservice,billing,"Billing, ""batch""\r\nNight",\r\ndepends,billing,ci:a\r\n' +
+    'service,help,Help, desk,\r\ndepends,help,ci:a' });
+  await store.putMapDraft({ id: 'old-json', accountId: 'json', map: JSON.stringify({ topology: { services: [
+    { id: 'payroll', name: 'Payroll', structure: 'grp:pair' }, { id: 'portal', name: 'Portal', structure: 'ci:a' },
+  ] } }) });
+  await store.commitMap({ cis: [{ id: 'c', name: 'Backup' }], groups: [], services: [] },
+    { ...await store.getSettings(), topologyVersion: 1 });
+  const next = csv('New service', 'ci:c');
+  const replacedCsv = await call(next, 'csv');
+  assert.deepEqual(replacedCsv.data.replacedDraft, { services: [billing, 'Help, desk'] });
+  assert.match(replacedCsv.prose, /^This draft replaced your earlier draft for “Billing, “batch”  Night”, “Help, desk”\.$/m);
+  const replacedJson = await call(next, 'json');
+  assert.deepEqual(replacedJson.data.replacedDraft, { services: ['Payroll', 'Portal'] });
+  assert.match(replacedJson.prose, /^This draft replaced your earlier draft for “Payroll”, “Portal”\.$/m);
+});
+
+site('a successful draft reports draft-saved and still reports the schedule comparison', async () => {
+  const { data } = await call(csv());
+  assert.equal(data.verdict, 'draft-saved');
+  assert.equal(data.schedule.empty, true);
+  assert.equal((await call('')).data.verdict, 'unchecked');
+});
+
 site('only five accounts can leave a draft even with competing requests', async () => {
   const attempts = await Promise.all(Array.from({ length: 6 }, (_, i) => call(csv(`Service ${i}`), `account-${i}`)));
   assert.equal(attempts.filter(({ data }) => data.ok).length, 5);
@@ -202,6 +248,10 @@ site('hostile names stay data and the reply remains bounded, including on overfl
   assert.equal(large.truncated, true);
   assert.equal(large.counts.added.services, 1);
   assert.equal((await open(large.draftId)).topology.services.at(-1).name.length, 38_000);
+  const replacement = await call(csv());
+  assert.equal(replacement.data.truncated, true);
+  assert.deepEqual(replacement.data.replacedDraft, { services: [] });
+  assert.match(replacement.prose, /^This draft replaced your earlier draft for “a+…”\.$/m);
 });
 
 site('opening a stale draft merges again and old previews cannot be applied', async () => {

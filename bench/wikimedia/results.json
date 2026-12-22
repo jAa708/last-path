@@ -1,0 +1,4637 @@
+{
+ "period": [
+  "2025-12-01",
+  "2026-12-01"
+ ],
+ "generatedBy": "bench/wikimedia/run.js",
+ "readings": {
+  "main": {
+   "jobs": 4241,
+   "overlappingPairs": 15119,
+   "samePoolPairs": 12537,
+   "pairsThatMatter": 104,
+   "belowFloor": 14,
+   "belowFloorMinutes": 272,
+   "noSpare": 71,
+   "noSpareMinutes": 2273,
+   "poolsTouched": 22,
+   "jobsBelowFloorAlone": 0,
+   "withoutServersBeingAddedOrRetired": {
+    "belowFloor": 14,
+    "belowFloorMinutes": 272,
+    "noSpare": 70,
+    "noSpareMinutes": 2144,
+    "pairsThatMatter": 103
+   },
+   "poolsUpTo100Servers": {
+    "jobs": 1437,
+    "overlappingPairs": 898,
+    "samePoolPairs": 280,
+    "pairsThatMatter": 104
+   },
+   "findings": {
+    "belowFloor": [
+     {
+      "pool": "codfw/wdqs-scholarly/wdqs-scholarly",
+      "start": "2026-05-20T15:37Z",
+      "end": "2026-05-20T15:41Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "wdqs2016 reboot-single 2026-05-20T15:35Z/2026-05-20T15:41Z",
+       "wdqs2023 reboot-single 2026-05-20T15:37Z/2026-05-20T15:44Z",
+       "wdqs2024 reboot-single 2026-05-20T15:37Z/2026-05-20T15:44Z"
+      ]
+     },
+     {
+      "pool": "drmrs/tcp-proxy/gerrit",
+      "start": "2026-08-18T09:53Z",
+      "end": "2026-08-18T09:57Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "tcp-proxy6001 reboot-single 2026-08-18T09:53Z/2026-08-18T09:57Z",
+       "tcp-proxy6002 reboot-single 2026-08-18T09:53Z/2026-08-18T09:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-broker",
+      "start": "2026-03-16T10:46Z",
+      "end": "2026-03-16T11:37Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 3,
+      "jobs": [
+       "druid1012 reimage 2026-03-16T10:46Z/2026-03-16T11:31Z",
+       "druid1011 reimage 2026-03-16T10:46Z/2026-03-16T11:37Z",
+       "druid1010 reimage 2026-03-16T10:46Z/2026-03-16T11:43Z",
+       "druid1009 reimage 2026-03-16T10:46Z/2026-03-16T11:46Z",
+       "druid1013 reimage 2026-03-16T10:47Z/2026-03-16T11:29Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-coordinator",
+      "start": "2026-03-16T10:46Z",
+      "end": "2026-03-16T11:37Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 3,
+      "jobs": [
+       "druid1012 reimage 2026-03-16T10:46Z/2026-03-16T11:31Z",
+       "druid1011 reimage 2026-03-16T10:46Z/2026-03-16T11:37Z",
+       "druid1010 reimage 2026-03-16T10:46Z/2026-03-16T11:43Z",
+       "druid1009 reimage 2026-03-16T10:46Z/2026-03-16T11:46Z",
+       "druid1013 reimage 2026-03-16T10:47Z/2026-03-16T11:29Z"
+      ]
+     },
+     {
+      "pool": "eqiad/wdqs-scholarly/wdqs-scholarly",
+      "start": "2026-05-20T15:45Z",
+      "end": "2026-05-20T15:52Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "wdqs1023 reboot-single 2026-05-20T15:45Z/2026-05-20T15:52Z",
+       "wdqs1024 reboot-single 2026-05-20T15:45Z/2026-05-20T15:52Z"
+      ]
+     },
+     {
+      "pool": "eqsin/tcp-proxy/gerrit",
+      "start": "2026-08-18T09:59Z",
+      "end": "2026-08-18T10:01Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "tcp-proxy5004 reboot-single 2026-08-18T09:59Z/2026-08-18T10:01Z",
+       "tcp-proxy5003 reboot-single 2026-08-18T09:59Z/2026-08-18T10:03Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T15:41Z",
+      "end": "2026-03-18T16:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp3074 reimage 2026-03-18T14:54Z/2026-03-18T15:51Z",
+       "cp3075 reimage 2026-03-18T14:54Z/2026-03-18T16:00Z",
+       "cp3078 reimage 2026-03-18T15:41Z/2026-03-18T16:35Z",
+       "cp3079 reimage 2026-03-18T15:41Z/2026-03-18T16:39Z",
+       "cp3076 reimage 2026-03-18T16:00Z/2026-03-18T16:55Z"
+      ]
+     },
+     {
+      "pool": "magru/tcp-proxy/gerrit",
+      "start": "2026-08-18T09:53Z",
+      "end": "2026-08-18T09:58Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "tcp-proxy7002 reboot-single 2026-08-18T09:52Z/2026-08-18T09:58Z",
+       "tcp-proxy7001 reboot-single 2026-08-18T09:53Z/2026-08-18T09:59Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T22:23Z",
+      "end": "2026-03-12T22:38Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4041 reimage 2026-03-12T21:43Z/2026-03-12T22:38Z",
+       "cp4040 reimage 2026-03-12T21:58Z/2026-03-12T23:19Z",
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T22:42Z",
+      "end": "2026-03-12T23:19Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4040 reimage 2026-03-12T21:58Z/2026-03-12T23:19Z",
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z",
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:21Z",
+      "end": "2026-03-12T23:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z",
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z",
+       "cp4040 reimage 2026-03-12T23:21Z/2026-03-13T00:10Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:50Z",
+      "end": "2026-03-13T00:03Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z",
+       "cp4040 reimage 2026-03-12T23:21Z/2026-03-13T00:10Z",
+       "cp4042 reimage 2026-03-12T23:50Z/2026-03-13T00:41Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:07Z",
+      "end": "2026-03-13T19:11Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4051 reimage 2026-03-13T18:21Z/2026-03-13T19:11Z",
+       "cp4052 reimage 2026-03-13T18:58Z/2026-03-13T19:54Z",
+       "cp4050 reboot-single 2026-03-13T19:07Z/2026-03-13T19:14Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/tcp-proxy/gerrit",
+      "start": "2026-08-18T09:59Z",
+      "end": "2026-08-18T10:01Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "tcp-proxy4004 reboot-single 2026-08-18T09:59Z/2026-08-18T10:01Z",
+       "tcp-proxy4003 reboot-single 2026-08-18T09:59Z/2026-08-18T10:03Z"
+      ]
+     }
+    ],
+    "noSpare": [
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-11-03T13:31Z",
+      "end": "2026-11-03T13:34Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2004 depooled 2026-11-03T13:31Z/2026-11-03T13:34Z",
+       "kubestagemaster2005 depooled 2026-11-03T13:31Z/2026-11-03T13:34Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-11-03T15:36Z",
+      "end": "2026-11-03T15:46Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2004 depooled 2026-11-03T15:36Z/2026-11-03T15:46Z",
+       "kubestagemaster2005 depooled 2026-11-03T15:36Z/2026-11-03T15:46Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-11-06T16:07Z",
+      "end": "2026-11-06T16:18Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2004 depooled 2026-11-06T16:07Z/2026-11-06T16:18Z",
+       "kubestagemaster2005 depooled 2026-11-06T16:07Z/2026-11-06T16:18Z"
+      ]
+     },
+     {
+      "pool": "codfw/prometheus/prometheus",
+      "start": "2026-10-19T12:39Z",
+      "end": "2026-10-19T12:47Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "prometheus2007 reboot-single 2026-10-19T12:39Z/2026-10-19T12:47Z",
+       "prometheus2005 reboot-single 2026-10-19T12:39Z/2026-10-19T12:48Z"
+      ]
+     },
+     {
+      "pool": "codfw/prometheus/prometheus",
+      "start": "2026-10-19T13:03Z",
+      "end": "2026-10-19T13:11Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "prometheus2008 reboot-single 2026-10-19T13:03Z/2026-10-19T13:11Z",
+       "prometheus2006 reboot-single 2026-10-19T13:03Z/2026-10-19T13:13Z"
+      ]
+     },
+     {
+      "pool": "codfw/wdqs-scholarly/wdqs-scholarly",
+      "start": "2026-05-20T15:41Z",
+      "end": "2026-05-20T15:44Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "wdqs2023 reboot-single 2026-05-20T15:37Z/2026-05-20T15:44Z",
+       "wdqs2024 reboot-single 2026-05-20T15:37Z/2026-05-20T15:44Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T20:48Z",
+      "end": "2026-03-16T21:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6013 reimage 2026-03-16T20:46Z/2026-03-16T21:35Z",
+       "cp6012 reimage 2026-03-16T20:48Z/2026-03-16T21:39Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T21:40Z",
+      "end": "2026-03-16T22:30Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6011 reimage 2026-03-16T21:39Z/2026-03-16T22:30Z",
+       "cp6010 reimage 2026-03-16T21:40Z/2026-03-16T22:32Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T18:27Z",
+      "end": "2026-03-16T19:12Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6001 reimage 2026-03-16T18:26Z/2026-03-16T19:12Z",
+       "cp6002 reimage 2026-03-16T18:27Z/2026-03-16T19:17Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T19:27Z",
+      "end": "2026-03-16T20:15Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6003 reimage 2026-03-16T19:27Z/2026-03-16T20:15Z",
+       "cp6004 reimage 2026-03-16T19:27Z/2026-03-16T20:20Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T20:22Z",
+      "end": "2026-03-16T21:10Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6005 reimage 2026-03-16T20:21Z/2026-03-16T21:10Z",
+       "cp6006 reimage 2026-03-16T20:22Z/2026-03-16T21:15Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T21:12Z",
+      "end": "2026-03-16T21:15Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6006 reimage 2026-03-16T20:22Z/2026-03-16T21:15Z",
+       "cp6007 reimage 2026-03-16T21:12Z/2026-03-16T22:03Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T21:17Z",
+      "end": "2026-03-16T21:58Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6007 reimage 2026-03-16T21:12Z/2026-03-16T22:03Z",
+       "cp6008 reimage 2026-03-16T21:17Z/2026-03-16T21:58Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T22:02Z",
+      "end": "2026-03-16T22:03Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6007 reimage 2026-03-16T21:12Z/2026-03-16T22:03Z",
+       "cp6008 reimage 2026-03-16T22:02Z/2026-03-16T22:49Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T17:34Z",
+      "end": "2026-03-23T18:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1115 reimage 2026-03-23T17:20Z/2026-03-23T17:54Z",
+       "cp1101 reimage 2026-03-23T17:34Z/2026-03-23T18:55Z",
+       "cp1115 reimage 2026-03-23T17:54Z/2026-03-23T18:10Z",
+       "cp1115 reimage 2026-03-23T18:10Z/2026-03-23T18:49Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T18:50Z",
+      "end": "2026-03-23T18:55Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1101 reimage 2026-03-23T17:34Z/2026-03-23T18:55Z",
+       "cp1115 reimage 2026-03-23T18:50Z/2026-03-23T19:30Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T18:57Z",
+      "end": "2026-03-23T19:30Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1115 reimage 2026-03-23T18:50Z/2026-03-23T19:30Z",
+       "cp1101 reimage 2026-03-23T18:57Z/2026-03-23T19:40Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T19:44Z",
+      "end": "2026-03-23T19:47Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1103 reimage 2026-03-23T19:42Z/2026-03-23T19:50Z",
+       "cp1115 reimage 2026-03-23T19:44Z/2026-03-23T19:47Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T20:08Z",
+      "end": "2026-03-23T20:23Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1115 reimage 2026-03-23T19:54Z/2026-03-23T20:23Z",
+       "cp1103 reimage 2026-03-23T20:08Z/2026-03-23T20:51Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T20:45Z",
+      "end": "2026-03-23T20:51Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1103 reimage 2026-03-23T20:08Z/2026-03-23T20:51Z",
+       "cp1115 reimage 2026-03-23T20:45Z/2026-03-23T21:22Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-broker",
+      "start": "2026-03-16T11:37Z",
+      "end": "2026-03-16T11:43Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 0,
+      "jobs": [
+       "druid1010 reimage 2026-03-16T10:46Z/2026-03-16T11:43Z",
+       "druid1009 reimage 2026-03-16T10:46Z/2026-03-16T11:46Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-coordinator",
+      "start": "2026-03-16T11:37Z",
+      "end": "2026-03-16T11:43Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 0,
+      "jobs": [
+       "druid1010 reimage 2026-03-16T10:46Z/2026-03-16T11:43Z",
+       "druid1009 reimage 2026-03-16T10:46Z/2026-03-16T11:46Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubemaster",
+      "start": "2026-11-18T09:35Z",
+      "end": "2026-11-18T10:33Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster1004 depooled 2026-11-18T09:35Z/2026-11-18T10:33Z",
+       "kubestagemaster1005 depooled 2026-11-18T09:35Z/2026-11-18T10:33Z"
+      ]
+     },
+     {
+      "pool": "eqiad/prometheus/prometheus",
+      "start": "2026-10-19T12:39Z",
+      "end": "2026-10-19T12:47Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "prometheus1005 reboot-single 2026-10-19T12:38Z/2026-10-19T12:51Z",
+       "prometheus1007 reboot-single 2026-10-19T12:39Z/2026-10-19T12:47Z"
+      ]
+     },
+     {
+      "pool": "eqiad/prometheus/prometheus",
+      "start": "2026-10-19T13:03Z",
+      "end": "2026-10-19T13:11Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "prometheus1008 reboot-single 2026-10-19T13:03Z/2026-10-19T13:11Z",
+       "prometheus1006 reboot-single 2026-10-19T13:03Z/2026-10-19T13:17Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T18:18Z",
+      "end": "2026-03-18T19:26Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5018 reimage 2026-03-18T18:17Z/2026-03-18T19:26Z",
+       "cp5017 reimage 2026-03-18T18:18Z/2026-03-18T19:39Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T19:29Z",
+      "end": "2026-03-18T19:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5017 reimage 2026-03-18T18:18Z/2026-03-18T19:39Z",
+       "cp5020 reimage 2026-03-18T19:29Z/2026-03-18T20:50Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T20:05Z",
+      "end": "2026-03-18T20:50Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5020 reimage 2026-03-18T19:29Z/2026-03-18T20:50Z",
+       "cp5017 reimage 2026-03-18T20:05Z/2026-03-18T21:16Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T21:12Z",
+      "end": "2026-03-18T21:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5017 reimage 2026-03-18T20:05Z/2026-03-18T21:16Z",
+       "cp5020 reimage 2026-03-18T21:12Z/2026-03-18T22:16Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-19T21:58Z",
+      "end": "2026-03-20T01:17Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5024 reimage 2026-03-19T21:56Z/2026-03-20T00:01Z",
+       "cp5019 reimage 2026-03-19T21:58Z/2026-03-20T01:21Z",
+       "cp5024 reimage 2026-03-20T00:01Z/2026-03-20T01:17Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T17:15Z",
+      "end": "2026-03-18T18:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5031 reimage 2026-03-18T17:14Z/2026-03-18T17:32Z",
+       "cp5032 reimage 2026-03-18T17:15Z/2026-03-18T17:32Z",
+       "cp5032 reimage 2026-03-18T17:32Z/2026-03-18T18:44Z",
+       "cp5031 reimage 2026-03-18T17:32Z/2026-03-18T18:56Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T18:46Z",
+      "end": "2026-03-18T18:56Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5031 reimage 2026-03-18T17:32Z/2026-03-18T18:56Z",
+       "cp5030 reimage 2026-03-18T18:46Z/2026-03-18T19:48Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T19:02Z",
+      "end": "2026-03-18T19:48Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5030 reimage 2026-03-18T18:46Z/2026-03-18T19:48Z",
+       "cp5029 upgrade-firmware 2026-03-18T19:02Z/2026-03-18T19:08Z",
+       "cp5029 reimage 2026-03-18T19:08Z/2026-03-18T20:21Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:06Z",
+      "end": "2026-03-18T20:21Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5029 reimage 2026-03-18T19:08Z/2026-03-18T20:21Z",
+       "cp5028 reimage 2026-03-18T20:06Z/2026-03-18T20:48Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:24Z",
+      "end": "2026-03-18T20:48Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5028 reimage 2026-03-18T20:06Z/2026-03-18T20:48Z",
+       "cp5027 reimage 2026-03-18T20:24Z/2026-03-18T21:29Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:49Z",
+      "end": "2026-03-18T21:29Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5027 reimage 2026-03-18T20:24Z/2026-03-18T21:29Z",
+       "cp5028 reimage 2026-03-18T20:49Z/2026-03-18T21:07Z",
+       "cp5028 reimage 2026-03-18T21:07Z/2026-03-18T21:30Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-19T15:07Z",
+      "end": "2026-03-19T15:34Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5025 reimage 2026-03-19T15:06Z/2026-03-19T15:34Z",
+       "cp5026 reimage 2026-03-19T15:07Z/2026-03-19T15:34Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-19T15:35Z",
+      "end": "2026-03-19T16:40Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5026 reimage 2026-03-19T15:34Z/2026-03-19T16:45Z",
+       "cp5025 reimage 2026-03-19T15:35Z/2026-03-19T16:40Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T17:29Z",
+      "end": "2026-03-17T18:40Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3066 reimage 2026-03-17T17:28Z/2026-03-17T18:40Z",
+       "cp3067 reimage 2026-03-17T17:29Z/2026-03-17T18:43Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T18:56Z",
+      "end": "2026-03-17T19:50Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3068 reimage 2026-03-17T18:55Z/2026-03-17T19:50Z",
+       "cp3069 reimage 2026-03-17T18:56Z/2026-03-17T19:54Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T20:09Z",
+      "end": "2026-03-17T21:05Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3071 reimage 2026-03-17T20:09Z/2026-03-17T21:05Z",
+       "cp3070 reimage 2026-03-17T20:09Z/2026-03-17T21:09Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T21:15Z",
+      "end": "2026-03-17T22:10Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3072 reimage 2026-03-17T21:14Z/2026-03-17T22:10Z",
+       "cp3073 reimage 2026-03-17T21:15Z/2026-03-17T22:15Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-17T17:46Z",
+      "end": "2026-03-17T18:47Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3081 reimage 2026-03-17T17:42Z/2026-03-17T19:05Z",
+       "cp3080 reimage 2026-03-17T17:46Z/2026-03-17T18:47Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T14:54Z",
+      "end": "2026-03-18T15:41Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3074 reimage 2026-03-18T14:54Z/2026-03-18T15:51Z",
+       "cp3075 reimage 2026-03-18T14:54Z/2026-03-18T16:00Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T16:35Z",
+      "end": "2026-03-18T16:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3079 reimage 2026-03-18T15:41Z/2026-03-18T16:39Z",
+       "cp3076 reimage 2026-03-18T16:00Z/2026-03-18T16:55Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T17:03Z",
+      "end": "2026-03-18T17:56Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3077 reimage 2026-03-18T17:01Z/2026-03-18T17:56Z",
+       "cp3078 reimage 2026-03-18T17:03Z/2026-03-18T17:59Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T18:23Z",
+      "end": "2026-03-10T19:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7003 reimage 2026-03-10T18:16Z/2026-03-10T19:16Z",
+       "cp7004 reimage 2026-03-10T18:23Z/2026-03-10T19:19Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T19:40Z",
+      "end": "2026-03-10T20:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7005 reimage 2026-03-10T19:19Z/2026-03-10T20:16Z",
+       "cp7006 reimage 2026-03-10T19:40Z/2026-03-10T20:42Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T20:25Z",
+      "end": "2026-03-10T20:42Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7006 reimage 2026-03-10T19:40Z/2026-03-10T20:42Z",
+       "cp7007 reimage 2026-03-10T20:25Z/2026-03-10T21:22Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T20:43Z",
+      "end": "2026-03-10T21:22Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7007 reimage 2026-03-10T20:25Z/2026-03-10T21:22Z",
+       "cp7006 reimage 2026-03-10T20:43Z/2026-03-10T21:42Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T16:59Z",
+      "end": "2026-03-12T17:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4037 reimage 2026-03-12T16:57Z/2026-03-12T17:49Z",
+       "cp4038 reimage 2026-03-12T16:59Z/2026-03-12T18:20Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T17:59Z",
+      "end": "2026-03-12T18:20Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4038 reimage 2026-03-12T16:59Z/2026-03-12T18:20Z",
+       "cp4039 reimage 2026-03-12T17:59Z/2026-03-12T18:55Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T21:58Z",
+      "end": "2026-03-12T22:23Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4041 reimage 2026-03-12T21:43Z/2026-03-12T22:38Z",
+       "cp4040 reimage 2026-03-12T21:58Z/2026-03-12T23:19Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T22:38Z",
+      "end": "2026-03-12T22:42Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4040 reimage 2026-03-12T21:58Z/2026-03-12T23:19Z",
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:19Z",
+      "end": "2026-03-12T23:21Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z",
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:44Z",
+      "end": "2026-03-12T23:50Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z",
+       "cp4040 reimage 2026-03-12T23:21Z/2026-03-13T00:10Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:03Z",
+      "end": "2026-03-13T00:10Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4040 reimage 2026-03-12T23:21Z/2026-03-13T00:10Z",
+       "cp4042 reimage 2026-03-12T23:50Z/2026-03-13T00:41Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:11Z",
+      "end": "2026-03-13T00:41Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4042 reimage 2026-03-12T23:50Z/2026-03-13T00:41Z",
+       "cp4043 reimage 2026-03-13T00:11Z/2026-03-13T01:05Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:45Z",
+      "end": "2026-03-13T01:05Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4043 reimage 2026-03-13T00:11Z/2026-03-13T01:05Z",
+       "cp4044 reimage 2026-03-13T00:45Z/2026-03-13T01:41Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-05-06T10:17Z",
+      "end": "2026-05-06T11:10Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4042 reimage 2026-05-06T10:16Z/2026-05-06T11:10Z",
+       "cp4044 reimage 2026-05-06T10:17Z/2026-05-06T11:14Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T16:40Z",
+      "end": "2026-03-13T17:07Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4048 reimage 2026-03-13T16:19Z/2026-03-13T17:07Z",
+       "cp4049 reimage 2026-03-13T16:40Z/2026-03-13T17:46Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T17:17Z",
+      "end": "2026-03-13T17:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4049 reimage 2026-03-13T16:40Z/2026-03-13T17:46Z",
+       "cp4050 reimage 2026-03-13T17:17Z/2026-03-13T17:35Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T17:36Z",
+      "end": "2026-03-13T17:46Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4049 reimage 2026-03-13T16:40Z/2026-03-13T17:46Z",
+       "cp4050 reimage 2026-03-13T17:36Z/2026-03-13T18:24Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T18:05Z",
+      "end": "2026-03-13T18:24Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4050 reimage 2026-03-13T17:36Z/2026-03-13T18:24Z",
+       "cp4051 reimage 2026-03-13T18:05Z/2026-03-13T18:21Z",
+       "cp4051 reimage 2026-03-13T18:21Z/2026-03-13T19:11Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T18:34Z",
+      "end": "2026-03-13T18:57Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4051 reimage 2026-03-13T18:21Z/2026-03-13T19:11Z",
+       "cp4052 reimage 2026-03-13T18:34Z/2026-03-13T18:57Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T18:58Z",
+      "end": "2026-03-13T19:07Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4051 reimage 2026-03-13T18:21Z/2026-03-13T19:11Z",
+       "cp4052 reimage 2026-03-13T18:58Z/2026-03-13T19:54Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:11Z",
+      "end": "2026-03-13T19:14Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4052 reimage 2026-03-13T18:58Z/2026-03-13T19:54Z",
+       "cp4050 reboot-single 2026-03-13T19:07Z/2026-03-13T19:14Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:15Z",
+      "end": "2026-03-13T19:23Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4052 reimage 2026-03-13T18:58Z/2026-03-13T19:54Z",
+       "cp4050 reboot-single 2026-03-13T19:15Z/2026-03-13T19:23Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T11:20Z",
+      "end": "2026-05-06T12:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4048 reimage 2026-05-06T11:19Z/2026-05-06T12:20Z",
+       "cp4050 reimage 2026-05-06T11:20Z/2026-05-06T12:16Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T13:55Z",
+      "end": "2026-05-06T14:11Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4046 reimage 2026-05-06T13:19Z/2026-05-06T14:11Z",
+       "cp4052 reimage 2026-05-06T13:55Z/2026-05-06T14:53Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-09-15T17:34Z",
+      "end": "2026-09-15T19:43Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4045 reimage 2026-09-15T17:34Z/2026-09-15T19:43Z",
+       "cp4046 reimage 2026-09-15T17:34Z/2026-09-15T19:51Z"
+      ]
+     }
+    ]
+   },
+   "findingsSettled": {
+    "belowFloor": [
+     {
+      "pool": "codfw/wdqs-scholarly/wdqs-scholarly",
+      "start": "2026-05-20T15:37Z",
+      "end": "2026-05-20T15:41Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "wdqs2016 reboot-single 2026-05-20T15:35Z/2026-05-20T15:41Z",
+       "wdqs2023 reboot-single 2026-05-20T15:37Z/2026-05-20T15:44Z",
+       "wdqs2024 reboot-single 2026-05-20T15:37Z/2026-05-20T15:44Z"
+      ]
+     },
+     {
+      "pool": "drmrs/tcp-proxy/gerrit",
+      "start": "2026-08-18T09:53Z",
+      "end": "2026-08-18T09:57Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "tcp-proxy6001 reboot-single 2026-08-18T09:53Z/2026-08-18T09:57Z",
+       "tcp-proxy6002 reboot-single 2026-08-18T09:53Z/2026-08-18T09:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-broker",
+      "start": "2026-03-16T10:46Z",
+      "end": "2026-03-16T11:37Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 3,
+      "jobs": [
+       "druid1012 reimage 2026-03-16T10:46Z/2026-03-16T11:31Z",
+       "druid1011 reimage 2026-03-16T10:46Z/2026-03-16T11:37Z",
+       "druid1010 reimage 2026-03-16T10:46Z/2026-03-16T11:43Z",
+       "druid1009 reimage 2026-03-16T10:46Z/2026-03-16T11:46Z",
+       "druid1013 reimage 2026-03-16T10:47Z/2026-03-16T11:29Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-coordinator",
+      "start": "2026-03-16T10:46Z",
+      "end": "2026-03-16T11:37Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 3,
+      "jobs": [
+       "druid1012 reimage 2026-03-16T10:46Z/2026-03-16T11:31Z",
+       "druid1011 reimage 2026-03-16T10:46Z/2026-03-16T11:37Z",
+       "druid1010 reimage 2026-03-16T10:46Z/2026-03-16T11:43Z",
+       "druid1009 reimage 2026-03-16T10:46Z/2026-03-16T11:46Z",
+       "druid1013 reimage 2026-03-16T10:47Z/2026-03-16T11:29Z"
+      ]
+     },
+     {
+      "pool": "eqiad/wdqs-scholarly/wdqs-scholarly",
+      "start": "2026-05-20T15:45Z",
+      "end": "2026-05-20T15:52Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "wdqs1023 reboot-single 2026-05-20T15:45Z/2026-05-20T15:52Z",
+       "wdqs1024 reboot-single 2026-05-20T15:45Z/2026-05-20T15:52Z"
+      ]
+     },
+     {
+      "pool": "eqsin/tcp-proxy/gerrit",
+      "start": "2026-08-18T09:59Z",
+      "end": "2026-08-18T10:01Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "tcp-proxy5004 reboot-single 2026-08-18T09:59Z/2026-08-18T10:01Z",
+       "tcp-proxy5003 reboot-single 2026-08-18T09:59Z/2026-08-18T10:03Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T15:41Z",
+      "end": "2026-03-18T16:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp3074 reimage 2026-03-18T14:54Z/2026-03-18T15:51Z",
+       "cp3075 reimage 2026-03-18T14:54Z/2026-03-18T16:00Z",
+       "cp3078 reimage 2026-03-18T15:41Z/2026-03-18T16:35Z",
+       "cp3079 reimage 2026-03-18T15:41Z/2026-03-18T16:39Z",
+       "cp3076 reimage 2026-03-18T16:00Z/2026-03-18T16:55Z"
+      ]
+     },
+     {
+      "pool": "magru/tcp-proxy/gerrit",
+      "start": "2026-08-18T09:53Z",
+      "end": "2026-08-18T09:58Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "tcp-proxy7002 reboot-single 2026-08-18T09:52Z/2026-08-18T09:58Z",
+       "tcp-proxy7001 reboot-single 2026-08-18T09:53Z/2026-08-18T09:59Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T22:23Z",
+      "end": "2026-03-12T22:38Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4041 reimage 2026-03-12T21:43Z/2026-03-12T22:38Z",
+       "cp4040 reimage 2026-03-12T21:58Z/2026-03-12T23:19Z",
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T22:42Z",
+      "end": "2026-03-12T23:19Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4040 reimage 2026-03-12T21:58Z/2026-03-12T23:19Z",
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z",
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:21Z",
+      "end": "2026-03-12T23:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z",
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z",
+       "cp4040 reimage 2026-03-12T23:21Z/2026-03-13T00:10Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:50Z",
+      "end": "2026-03-13T00:03Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z",
+       "cp4040 reimage 2026-03-12T23:21Z/2026-03-13T00:10Z",
+       "cp4042 reimage 2026-03-12T23:50Z/2026-03-13T00:41Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:07Z",
+      "end": "2026-03-13T19:11Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4051 reimage 2026-03-13T18:21Z/2026-03-13T19:11Z",
+       "cp4052 reimage 2026-03-13T18:58Z/2026-03-13T19:54Z",
+       "cp4050 reboot-single 2026-03-13T19:07Z/2026-03-13T19:14Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/tcp-proxy/gerrit",
+      "start": "2026-08-18T09:59Z",
+      "end": "2026-08-18T10:01Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "tcp-proxy4004 reboot-single 2026-08-18T09:59Z/2026-08-18T10:01Z",
+       "tcp-proxy4003 reboot-single 2026-08-18T09:59Z/2026-08-18T10:03Z"
+      ]
+     }
+    ],
+    "noSpare": [
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-11-03T13:31Z",
+      "end": "2026-11-03T13:34Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2004 depooled 2026-11-03T13:31Z/2026-11-03T13:34Z",
+       "kubestagemaster2005 depooled 2026-11-03T13:31Z/2026-11-03T13:34Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-11-03T15:36Z",
+      "end": "2026-11-03T15:46Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2004 depooled 2026-11-03T15:36Z/2026-11-03T15:46Z",
+       "kubestagemaster2005 depooled 2026-11-03T15:36Z/2026-11-03T15:46Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-11-06T16:07Z",
+      "end": "2026-11-06T16:18Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2004 depooled 2026-11-06T16:07Z/2026-11-06T16:18Z",
+       "kubestagemaster2005 depooled 2026-11-06T16:07Z/2026-11-06T16:18Z"
+      ]
+     },
+     {
+      "pool": "codfw/prometheus/prometheus",
+      "start": "2026-10-19T12:39Z",
+      "end": "2026-10-19T12:47Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "prometheus2007 reboot-single 2026-10-19T12:39Z/2026-10-19T12:47Z",
+       "prometheus2005 reboot-single 2026-10-19T12:39Z/2026-10-19T12:48Z"
+      ]
+     },
+     {
+      "pool": "codfw/prometheus/prometheus",
+      "start": "2026-10-19T13:03Z",
+      "end": "2026-10-19T13:11Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "prometheus2008 reboot-single 2026-10-19T13:03Z/2026-10-19T13:11Z",
+       "prometheus2006 reboot-single 2026-10-19T13:03Z/2026-10-19T13:13Z"
+      ]
+     },
+     {
+      "pool": "codfw/wdqs-scholarly/wdqs-scholarly",
+      "start": "2026-05-20T15:41Z",
+      "end": "2026-05-20T15:44Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "wdqs2023 reboot-single 2026-05-20T15:37Z/2026-05-20T15:44Z",
+       "wdqs2024 reboot-single 2026-05-20T15:37Z/2026-05-20T15:44Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T20:48Z",
+      "end": "2026-03-16T21:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6013 reimage 2026-03-16T20:46Z/2026-03-16T21:35Z",
+       "cp6012 reimage 2026-03-16T20:48Z/2026-03-16T21:39Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T21:40Z",
+      "end": "2026-03-16T22:30Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6011 reimage 2026-03-16T21:39Z/2026-03-16T22:30Z",
+       "cp6010 reimage 2026-03-16T21:40Z/2026-03-16T22:32Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T18:27Z",
+      "end": "2026-03-16T19:12Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6001 reimage 2026-03-16T18:26Z/2026-03-16T19:12Z",
+       "cp6002 reimage 2026-03-16T18:27Z/2026-03-16T19:17Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T19:27Z",
+      "end": "2026-03-16T20:15Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6003 reimage 2026-03-16T19:27Z/2026-03-16T20:15Z",
+       "cp6004 reimage 2026-03-16T19:27Z/2026-03-16T20:20Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T20:22Z",
+      "end": "2026-03-16T21:10Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6005 reimage 2026-03-16T20:21Z/2026-03-16T21:10Z",
+       "cp6006 reimage 2026-03-16T20:22Z/2026-03-16T21:15Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T21:12Z",
+      "end": "2026-03-16T21:15Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6006 reimage 2026-03-16T20:22Z/2026-03-16T21:15Z",
+       "cp6007 reimage 2026-03-16T21:12Z/2026-03-16T22:03Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T21:17Z",
+      "end": "2026-03-16T21:58Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6007 reimage 2026-03-16T21:12Z/2026-03-16T22:03Z",
+       "cp6008 reimage 2026-03-16T21:17Z/2026-03-16T21:58Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T22:02Z",
+      "end": "2026-03-16T22:03Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6007 reimage 2026-03-16T21:12Z/2026-03-16T22:03Z",
+       "cp6008 reimage 2026-03-16T22:02Z/2026-03-16T22:49Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T17:34Z",
+      "end": "2026-03-23T18:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1115 reimage 2026-03-23T17:20Z/2026-03-23T17:54Z",
+       "cp1101 reimage 2026-03-23T17:34Z/2026-03-23T18:55Z",
+       "cp1115 reimage 2026-03-23T17:54Z/2026-03-23T18:10Z",
+       "cp1115 reimage 2026-03-23T18:10Z/2026-03-23T18:49Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T18:50Z",
+      "end": "2026-03-23T18:55Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1101 reimage 2026-03-23T17:34Z/2026-03-23T18:55Z",
+       "cp1115 reimage 2026-03-23T18:50Z/2026-03-23T19:30Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T18:57Z",
+      "end": "2026-03-23T19:30Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1115 reimage 2026-03-23T18:50Z/2026-03-23T19:30Z",
+       "cp1101 reimage 2026-03-23T18:57Z/2026-03-23T19:40Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T19:44Z",
+      "end": "2026-03-23T19:47Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1103 reimage 2026-03-23T19:42Z/2026-03-23T19:50Z",
+       "cp1115 reimage 2026-03-23T19:44Z/2026-03-23T19:47Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T20:08Z",
+      "end": "2026-03-23T20:23Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1115 reimage 2026-03-23T19:54Z/2026-03-23T20:23Z",
+       "cp1103 reimage 2026-03-23T20:08Z/2026-03-23T20:51Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T20:45Z",
+      "end": "2026-03-23T20:51Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1103 reimage 2026-03-23T20:08Z/2026-03-23T20:51Z",
+       "cp1115 reimage 2026-03-23T20:45Z/2026-03-23T21:22Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-broker",
+      "start": "2026-03-16T11:37Z",
+      "end": "2026-03-16T11:43Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 0,
+      "jobs": [
+       "druid1010 reimage 2026-03-16T10:46Z/2026-03-16T11:43Z",
+       "druid1009 reimage 2026-03-16T10:46Z/2026-03-16T11:46Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-coordinator",
+      "start": "2026-03-16T11:37Z",
+      "end": "2026-03-16T11:43Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 0,
+      "jobs": [
+       "druid1010 reimage 2026-03-16T10:46Z/2026-03-16T11:43Z",
+       "druid1009 reimage 2026-03-16T10:46Z/2026-03-16T11:46Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubemaster",
+      "start": "2026-11-18T09:35Z",
+      "end": "2026-11-18T10:33Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster1004 depooled 2026-11-18T09:35Z/2026-11-18T10:33Z",
+       "kubestagemaster1005 depooled 2026-11-18T09:35Z/2026-11-18T10:33Z"
+      ]
+     },
+     {
+      "pool": "eqiad/prometheus/prometheus",
+      "start": "2026-10-19T12:39Z",
+      "end": "2026-10-19T12:47Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "prometheus1005 reboot-single 2026-10-19T12:38Z/2026-10-19T12:51Z",
+       "prometheus1007 reboot-single 2026-10-19T12:39Z/2026-10-19T12:47Z"
+      ]
+     },
+     {
+      "pool": "eqiad/prometheus/prometheus",
+      "start": "2026-10-19T13:03Z",
+      "end": "2026-10-19T13:11Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "prometheus1008 reboot-single 2026-10-19T13:03Z/2026-10-19T13:11Z",
+       "prometheus1006 reboot-single 2026-10-19T13:03Z/2026-10-19T13:17Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T18:18Z",
+      "end": "2026-03-18T19:26Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5018 reimage 2026-03-18T18:17Z/2026-03-18T19:26Z",
+       "cp5017 reimage 2026-03-18T18:18Z/2026-03-18T19:39Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T19:29Z",
+      "end": "2026-03-18T19:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5017 reimage 2026-03-18T18:18Z/2026-03-18T19:39Z",
+       "cp5020 reimage 2026-03-18T19:29Z/2026-03-18T20:50Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T20:05Z",
+      "end": "2026-03-18T20:50Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5020 reimage 2026-03-18T19:29Z/2026-03-18T20:50Z",
+       "cp5017 reimage 2026-03-18T20:05Z/2026-03-18T21:16Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T21:12Z",
+      "end": "2026-03-18T21:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5017 reimage 2026-03-18T20:05Z/2026-03-18T21:16Z",
+       "cp5020 reimage 2026-03-18T21:12Z/2026-03-18T22:16Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-19T21:58Z",
+      "end": "2026-03-20T01:17Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5024 reimage 2026-03-19T21:56Z/2026-03-20T00:01Z",
+       "cp5019 reimage 2026-03-19T21:58Z/2026-03-20T01:21Z",
+       "cp5024 reimage 2026-03-20T00:01Z/2026-03-20T01:17Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T17:15Z",
+      "end": "2026-03-18T18:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5031 reimage 2026-03-18T17:14Z/2026-03-18T17:32Z",
+       "cp5032 reimage 2026-03-18T17:15Z/2026-03-18T17:32Z",
+       "cp5032 reimage 2026-03-18T17:32Z/2026-03-18T18:44Z",
+       "cp5031 reimage 2026-03-18T17:32Z/2026-03-18T18:56Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T18:46Z",
+      "end": "2026-03-18T18:56Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5031 reimage 2026-03-18T17:32Z/2026-03-18T18:56Z",
+       "cp5030 reimage 2026-03-18T18:46Z/2026-03-18T19:48Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T19:02Z",
+      "end": "2026-03-18T19:48Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5030 reimage 2026-03-18T18:46Z/2026-03-18T19:48Z",
+       "cp5029 upgrade-firmware 2026-03-18T19:02Z/2026-03-18T19:08Z",
+       "cp5029 reimage 2026-03-18T19:08Z/2026-03-18T20:21Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:06Z",
+      "end": "2026-03-18T20:21Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5029 reimage 2026-03-18T19:08Z/2026-03-18T20:21Z",
+       "cp5028 reimage 2026-03-18T20:06Z/2026-03-18T20:48Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:24Z",
+      "end": "2026-03-18T20:48Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5028 reimage 2026-03-18T20:06Z/2026-03-18T20:48Z",
+       "cp5027 reimage 2026-03-18T20:24Z/2026-03-18T21:29Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:49Z",
+      "end": "2026-03-18T21:29Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5027 reimage 2026-03-18T20:24Z/2026-03-18T21:29Z",
+       "cp5028 reimage 2026-03-18T20:49Z/2026-03-18T21:07Z",
+       "cp5028 reimage 2026-03-18T21:07Z/2026-03-18T21:30Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-19T15:07Z",
+      "end": "2026-03-19T15:34Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5025 reimage 2026-03-19T15:06Z/2026-03-19T15:34Z",
+       "cp5026 reimage 2026-03-19T15:07Z/2026-03-19T15:34Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-19T15:35Z",
+      "end": "2026-03-19T16:40Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5026 reimage 2026-03-19T15:34Z/2026-03-19T16:45Z",
+       "cp5025 reimage 2026-03-19T15:35Z/2026-03-19T16:40Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T17:29Z",
+      "end": "2026-03-17T18:40Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3066 reimage 2026-03-17T17:28Z/2026-03-17T18:40Z",
+       "cp3067 reimage 2026-03-17T17:29Z/2026-03-17T18:43Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T18:56Z",
+      "end": "2026-03-17T19:50Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3068 reimage 2026-03-17T18:55Z/2026-03-17T19:50Z",
+       "cp3069 reimage 2026-03-17T18:56Z/2026-03-17T19:54Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T20:09Z",
+      "end": "2026-03-17T21:05Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3071 reimage 2026-03-17T20:09Z/2026-03-17T21:05Z",
+       "cp3070 reimage 2026-03-17T20:09Z/2026-03-17T21:09Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T21:15Z",
+      "end": "2026-03-17T22:10Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3072 reimage 2026-03-17T21:14Z/2026-03-17T22:10Z",
+       "cp3073 reimage 2026-03-17T21:15Z/2026-03-17T22:15Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-17T17:46Z",
+      "end": "2026-03-17T18:47Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3081 reimage 2026-03-17T17:42Z/2026-03-17T19:05Z",
+       "cp3080 reimage 2026-03-17T17:46Z/2026-03-17T18:47Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T14:54Z",
+      "end": "2026-03-18T15:41Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3074 reimage 2026-03-18T14:54Z/2026-03-18T15:51Z",
+       "cp3075 reimage 2026-03-18T14:54Z/2026-03-18T16:00Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T16:35Z",
+      "end": "2026-03-18T16:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3079 reimage 2026-03-18T15:41Z/2026-03-18T16:39Z",
+       "cp3076 reimage 2026-03-18T16:00Z/2026-03-18T16:55Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T17:03Z",
+      "end": "2026-03-18T17:56Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3077 reimage 2026-03-18T17:01Z/2026-03-18T17:56Z",
+       "cp3078 reimage 2026-03-18T17:03Z/2026-03-18T17:59Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T18:23Z",
+      "end": "2026-03-10T19:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7003 reimage 2026-03-10T18:16Z/2026-03-10T19:16Z",
+       "cp7004 reimage 2026-03-10T18:23Z/2026-03-10T19:19Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T19:40Z",
+      "end": "2026-03-10T20:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7005 reimage 2026-03-10T19:19Z/2026-03-10T20:16Z",
+       "cp7006 reimage 2026-03-10T19:40Z/2026-03-10T20:42Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T20:25Z",
+      "end": "2026-03-10T20:42Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7006 reimage 2026-03-10T19:40Z/2026-03-10T20:42Z",
+       "cp7007 reimage 2026-03-10T20:25Z/2026-03-10T21:22Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T20:43Z",
+      "end": "2026-03-10T21:22Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7007 reimage 2026-03-10T20:25Z/2026-03-10T21:22Z",
+       "cp7006 reimage 2026-03-10T20:43Z/2026-03-10T21:42Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T16:59Z",
+      "end": "2026-03-12T17:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4037 reimage 2026-03-12T16:57Z/2026-03-12T17:49Z",
+       "cp4038 reimage 2026-03-12T16:59Z/2026-03-12T18:20Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T17:59Z",
+      "end": "2026-03-12T18:20Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4038 reimage 2026-03-12T16:59Z/2026-03-12T18:20Z",
+       "cp4039 reimage 2026-03-12T17:59Z/2026-03-12T18:55Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T21:58Z",
+      "end": "2026-03-12T22:23Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4041 reimage 2026-03-12T21:43Z/2026-03-12T22:38Z",
+       "cp4040 reimage 2026-03-12T21:58Z/2026-03-12T23:19Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T22:38Z",
+      "end": "2026-03-12T22:42Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4040 reimage 2026-03-12T21:58Z/2026-03-12T23:19Z",
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:19Z",
+      "end": "2026-03-12T23:21Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4042 reimage 2026-03-12T22:23Z/2026-03-12T23:44Z",
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:44Z",
+      "end": "2026-03-12T23:50Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4043 reimage 2026-03-12T22:42Z/2026-03-13T00:03Z",
+       "cp4040 reimage 2026-03-12T23:21Z/2026-03-13T00:10Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:03Z",
+      "end": "2026-03-13T00:10Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4040 reimage 2026-03-12T23:21Z/2026-03-13T00:10Z",
+       "cp4042 reimage 2026-03-12T23:50Z/2026-03-13T00:41Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:11Z",
+      "end": "2026-03-13T00:41Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4042 reimage 2026-03-12T23:50Z/2026-03-13T00:41Z",
+       "cp4043 reimage 2026-03-13T00:11Z/2026-03-13T01:05Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:45Z",
+      "end": "2026-03-13T01:05Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4043 reimage 2026-03-13T00:11Z/2026-03-13T01:05Z",
+       "cp4044 reimage 2026-03-13T00:45Z/2026-03-13T01:41Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-05-06T10:17Z",
+      "end": "2026-05-06T11:10Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4042 reimage 2026-05-06T10:16Z/2026-05-06T11:10Z",
+       "cp4044 reimage 2026-05-06T10:17Z/2026-05-06T11:14Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T16:40Z",
+      "end": "2026-03-13T17:07Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4048 reimage 2026-03-13T16:19Z/2026-03-13T17:07Z",
+       "cp4049 reimage 2026-03-13T16:40Z/2026-03-13T17:46Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T17:17Z",
+      "end": "2026-03-13T17:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4049 reimage 2026-03-13T16:40Z/2026-03-13T17:46Z",
+       "cp4050 reimage 2026-03-13T17:17Z/2026-03-13T17:35Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T17:36Z",
+      "end": "2026-03-13T17:46Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4049 reimage 2026-03-13T16:40Z/2026-03-13T17:46Z",
+       "cp4050 reimage 2026-03-13T17:36Z/2026-03-13T18:24Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T18:05Z",
+      "end": "2026-03-13T18:24Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4050 reimage 2026-03-13T17:36Z/2026-03-13T18:24Z",
+       "cp4051 reimage 2026-03-13T18:05Z/2026-03-13T18:21Z",
+       "cp4051 reimage 2026-03-13T18:21Z/2026-03-13T19:11Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T18:34Z",
+      "end": "2026-03-13T18:57Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4051 reimage 2026-03-13T18:21Z/2026-03-13T19:11Z",
+       "cp4052 reimage 2026-03-13T18:34Z/2026-03-13T18:57Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T18:58Z",
+      "end": "2026-03-13T19:07Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4051 reimage 2026-03-13T18:21Z/2026-03-13T19:11Z",
+       "cp4052 reimage 2026-03-13T18:58Z/2026-03-13T19:54Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:11Z",
+      "end": "2026-03-13T19:14Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4052 reimage 2026-03-13T18:58Z/2026-03-13T19:54Z",
+       "cp4050 reboot-single 2026-03-13T19:07Z/2026-03-13T19:14Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:15Z",
+      "end": "2026-03-13T19:23Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4052 reimage 2026-03-13T18:58Z/2026-03-13T19:54Z",
+       "cp4050 reboot-single 2026-03-13T19:15Z/2026-03-13T19:23Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T11:20Z",
+      "end": "2026-05-06T12:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4048 reimage 2026-05-06T11:19Z/2026-05-06T12:20Z",
+       "cp4050 reimage 2026-05-06T11:20Z/2026-05-06T12:16Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T13:55Z",
+      "end": "2026-05-06T14:11Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4046 reimage 2026-05-06T13:19Z/2026-05-06T14:11Z",
+       "cp4052 reimage 2026-05-06T13:55Z/2026-05-06T14:53Z"
+      ]
+     }
+    ]
+   },
+   "chance": {
+    "draws": 1000,
+    "seed": 20261222,
+    "belowFloor": {
+     "mean": 0.956,
+     "p05": 0,
+     "median": 1,
+     "p95": 3
+    },
+    "noSpare": {
+     "mean": 8.99,
+     "p05": 5,
+     "median": 9,
+     "p95": 14
+    }
+   }
+  },
+  "booked": {
+   "jobs": 596,
+   "overlappingPairs": 1023,
+   "samePoolPairs": 534,
+   "pairsThatMatter": 158,
+   "belowFloor": 29,
+   "belowFloorMinutes": 1360,
+   "noSpare": 71,
+   "noSpareMinutes": 3211,
+   "poolsTouched": 24,
+   "jobsBelowFloorAlone": 0,
+   "withoutServersBeingAddedOrRetired": {
+    "belowFloor": 29,
+    "belowFloorMinutes": 1360,
+    "noSpare": 68,
+    "noSpareMinutes": 2970,
+    "pairsThatMatter": 155
+   },
+   "poolsUpTo100Servers": {
+    "jobs": 516,
+    "overlappingPairs": 892,
+    "samePoolPairs": 498,
+    "pairsThatMatter": 158
+   },
+   "findings": {
+    "belowFloor": [
+     {
+      "pool": "codfw/docker-registry/docker-registry",
+      "start": "2026-01-14T10:55Z",
+      "end": "2026-01-14T11:20Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "registry2004 booked 2026-01-14T10:55Z/2026-01-14T11:20Z",
+       "registry2005 booked 2026-01-14T10:55Z/2026-01-14T11:20Z"
+      ]
+     },
+     {
+      "pool": "codfw/docker-registry/docker-registry",
+      "start": "2026-01-20T09:07Z",
+      "end": "2026-01-20T09:40Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "registry2004 booked 2026-01-20T09:07Z/2026-01-20T09:40Z",
+       "registry2005 booked 2026-01-20T09:07Z/2026-01-20T09:40Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T12:39Z",
+      "end": "2026-02-20T13:03Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 1,
+      "jobs": [
+       "kubestage2002 booked 2026-02-20T11:03Z/2026-02-20T13:03Z",
+       "kubestage2003 booked 2026-02-20T11:54Z/2026-02-20T13:54Z",
+       "kubestage2004 booked 2026-02-20T12:39Z/2026-02-20T14:39Z"
+      ]
+     },
+     {
+      "pool": "codfw/thanos/thanos-swift",
+      "start": "2026-07-07T13:57Z",
+      "end": "2026-07-07T14:14Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 1,
+      "jobs": [
+       "thanos-fe2005 booked 2026-07-07T12:14Z/2026-07-07T14:14Z",
+       "thanos-fe2006 booked 2026-07-07T13:02Z/2026-07-07T15:02Z",
+       "thanos-fe2007 booked 2026-07-07T13:57Z/2026-07-07T15:57Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T21:13Z",
+      "end": "2026-03-16T21:43Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp6014 booked 2026-03-16T19:43Z/2026-03-16T21:43Z",
+       "cp6013 booked 2026-03-16T21:09Z/2026-03-16T23:09Z",
+       "cp6012 booked 2026-03-16T21:13Z/2026-03-16T23:13Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T22:04Z",
+      "end": "2026-03-16T23:13Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp6013 booked 2026-03-16T21:09Z/2026-03-16T23:09Z",
+       "cp6012 booked 2026-03-16T21:13Z/2026-03-16T23:13Z",
+       "cp6011 booked 2026-03-16T22:04Z/2026-03-17T00:04Z",
+       "cp6010 booked 2026-03-16T22:07Z/2026-03-17T00:07Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T23:59Z",
+      "end": "2026-03-17T00:04Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp6011 booked 2026-03-16T22:04Z/2026-03-17T00:04Z",
+       "cp6010 booked 2026-03-16T22:07Z/2026-03-17T00:07Z",
+       "cp6009 booked 2026-03-16T23:59Z/2026-03-17T01:59Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T19:51Z",
+      "end": "2026-03-16T22:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 4,
+      "jobs": [
+       "cp6001 booked 2026-03-16T18:49Z/2026-03-16T20:49Z",
+       "cp6002 booked 2026-03-16T18:52Z/2026-03-16T20:52Z",
+       "cp6003 booked 2026-03-16T19:51Z/2026-03-16T21:51Z",
+       "cp6004 booked 2026-03-16T19:55Z/2026-03-16T21:55Z",
+       "cp6005 booked 2026-03-16T20:45Z/2026-03-16T22:45Z",
+       "cp6006 booked 2026-03-16T20:49Z/2026-03-16T22:49Z",
+       "cp6007 booked 2026-03-16T21:38Z/2026-03-16T23:38Z",
+       "cp6008 booked 2026-03-16T21:42Z/2026-03-17T00:24Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cloudweb/cloudweb-ssl",
+      "start": "2025-12-01T18:24Z",
+      "end": "2025-12-01T18:48Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "cloudweb1004 booked 2025-12-01T16:48Z/2025-12-01T18:48Z",
+       "cloudweb1003 booked 2025-12-01T18:24Z/2025-12-01T20:24Z"
+      ]
+     },
+     {
+      "pool": "eqiad/docker-registry/docker-registry",
+      "start": "2026-01-14T10:55Z",
+      "end": "2026-01-14T11:20Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "registry1004 booked 2026-01-14T10:55Z/2026-01-14T11:20Z",
+       "registry1005 booked 2026-01-14T10:55Z/2026-01-14T11:20Z"
+      ]
+     },
+     {
+      "pool": "eqiad/docker-registry/docker-registry",
+      "start": "2026-01-20T09:07Z",
+      "end": "2026-01-20T09:40Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "registry1004 booked 2026-01-20T09:07Z/2026-01-20T09:40Z",
+       "registry1005 booked 2026-01-20T09:07Z/2026-01-20T09:40Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-broker",
+      "start": "2026-03-16T11:12Z",
+      "end": "2026-03-16T11:57Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 3,
+      "jobs": [
+       "druid1013 booked 2026-03-16T11:06Z/2026-03-16T11:57Z",
+       "druid1012 booked 2026-03-16T11:09Z/2026-03-16T11:57Z",
+       "druid1011 booked 2026-03-16T11:12Z/2026-03-16T11:57Z",
+       "druid1010 booked 2026-03-16T11:15Z/2026-03-16T11:57Z",
+       "druid1009 booked 2026-03-16T11:19Z/2026-03-16T11:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-coordinator",
+      "start": "2026-03-16T11:12Z",
+      "end": "2026-03-16T11:57Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 3,
+      "jobs": [
+       "druid1013 booked 2026-03-16T11:06Z/2026-03-16T11:57Z",
+       "druid1012 booked 2026-03-16T11:09Z/2026-03-16T11:57Z",
+       "druid1011 booked 2026-03-16T11:12Z/2026-03-16T11:57Z",
+       "druid1010 booked 2026-03-16T11:15Z/2026-03-16T11:57Z",
+       "druid1009 booked 2026-03-16T11:19Z/2026-03-16T11:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T17:38Z",
+      "end": "2026-02-23T18:08Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "kubestagemaster1003 booked 2026-02-23T16:08Z/2026-02-23T18:08Z",
+       "kubestagemaster1004 booked 2026-02-23T16:54Z/2026-02-23T18:54Z",
+       "kubestagemaster1005 booked 2026-02-23T17:38Z/2026-02-23T19:38Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T14:19Z",
+      "end": "2026-02-20T14:54Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 1,
+      "jobs": [
+       "kubestage1004 booked 2026-02-20T12:54Z/2026-02-20T14:54Z",
+       "kubestage1005 booked 2026-02-20T13:34Z/2026-02-20T15:34Z",
+       "kubestage1006 booked 2026-02-20T14:19Z/2026-02-20T16:19Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-06-10T21:44Z",
+      "end": "2026-06-10T21:59Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp5018 booked 2026-06-10T13:28Z/2026-06-11T13:28Z",
+       "cp5020 booked 2026-06-10T19:59Z/2026-06-10T21:59Z",
+       "cp5024 booked 2026-06-10T21:44Z/2026-06-10T23:44Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T19:17Z",
+      "end": "2026-03-18T20:24Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp5032 booked 2026-03-18T18:12Z/2026-03-18T20:12Z",
+       "cp5031 booked 2026-03-18T18:24Z/2026-03-18T20:24Z",
+       "cp5030 booked 2026-03-18T19:17Z/2026-03-18T21:17Z",
+       "cp5029 booked 2026-03-18T19:49Z/2026-03-18T21:49Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:58Z",
+      "end": "2026-03-18T21:17Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp5030 booked 2026-03-18T19:17Z/2026-03-18T21:17Z",
+       "cp5029 booked 2026-03-18T19:49Z/2026-03-18T21:49Z",
+       "cp5027 booked 2026-03-18T20:58Z/2026-03-18T22:58Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T19:23Z",
+      "end": "2026-03-17T20:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp3066 booked 2026-03-17T18:13Z/2026-03-17T20:13Z",
+       "cp3067 booked 2026-03-17T18:16Z/2026-03-17T20:16Z",
+       "cp3068 booked 2026-03-17T19:23Z/2026-03-17T21:23Z",
+       "cp3069 booked 2026-03-17T19:28Z/2026-03-17T21:28Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T20:38Z",
+      "end": "2026-03-17T21:28Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp3068 booked 2026-03-17T19:23Z/2026-03-17T21:23Z",
+       "cp3069 booked 2026-03-17T19:28Z/2026-03-17T21:28Z",
+       "cp3071 booked 2026-03-17T20:38Z/2026-03-17T22:38Z",
+       "cp3070 booked 2026-03-17T20:43Z/2026-03-17T22:43Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T21:44Z",
+      "end": "2026-03-17T22:43Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp3071 booked 2026-03-17T20:38Z/2026-03-17T22:38Z",
+       "cp3070 booked 2026-03-17T20:43Z/2026-03-17T22:43Z",
+       "cp3072 booked 2026-03-17T21:44Z/2026-03-17T23:44Z",
+       "cp3073 booked 2026-03-17T21:48Z/2026-03-17T23:48Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T16:09Z",
+      "end": "2026-03-18T18:29Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 3,
+      "jobs": [
+       "cp3074 booked 2026-03-18T15:25Z/2026-03-18T17:25Z",
+       "cp3075 booked 2026-03-18T15:34Z/2026-03-18T17:34Z",
+       "cp3078 booked 2026-03-18T16:09Z/2026-03-18T19:33Z",
+       "cp3079 booked 2026-03-18T16:13Z/2026-03-18T18:13Z",
+       "cp3076 booked 2026-03-18T16:29Z/2026-03-18T18:29Z",
+       "cp3077 booked 2026-03-18T17:30Z/2026-03-18T19:30Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T19:49Z",
+      "end": "2026-03-10T20:52Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp7003 booked 2026-03-10T18:47Z/2026-03-10T20:47Z",
+       "cp7004 booked 2026-03-10T18:52Z/2026-03-10T20:52Z",
+       "cp7005 booked 2026-03-10T19:49Z/2026-03-10T21:49Z",
+       "cp7006 booked 2026-03-10T20:10Z/2026-03-10T23:13Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T20:54Z",
+      "end": "2026-03-10T21:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp7005 booked 2026-03-10T19:49Z/2026-03-10T21:49Z",
+       "cp7006 booked 2026-03-10T20:10Z/2026-03-10T23:13Z",
+       "cp7007 booked 2026-03-10T20:54Z/2026-03-10T22:54Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:39Z",
+      "end": "2026-03-13T02:15Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp4040 booked 2026-03-12T23:45Z/2026-03-13T01:45Z",
+       "cp4042 booked 2026-03-13T00:15Z/2026-03-13T02:15Z",
+       "cp4043 booked 2026-03-13T00:39Z/2026-03-13T02:39Z",
+       "cp4044 booked 2026-03-13T01:09Z/2026-03-13T03:09Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-05-06T10:48Z",
+      "end": "2026-05-06T11:45Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4040 booked 2026-05-06T09:45Z/2026-05-06T11:45Z",
+       "cp4042 booked 2026-05-06T10:44Z/2026-05-06T12:44Z",
+       "cp4044 booked 2026-05-06T10:48Z/2026-05-06T12:48Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T18:47Z",
+      "end": "2026-03-13T19:20Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4049 booked 2026-03-13T17:20Z/2026-03-13T19:20Z",
+       "cp4050 booked 2026-03-13T17:59Z/2026-03-13T19:59Z",
+       "cp4051 booked 2026-03-13T18:47Z/2026-03-13T20:47Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:29Z",
+      "end": "2026-03-13T19:59Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4050 booked 2026-03-13T17:59Z/2026-03-13T19:59Z",
+       "cp4051 booked 2026-03-13T18:47Z/2026-03-13T20:47Z",
+       "cp4052 booked 2026-03-13T19:29Z/2026-03-13T21:29Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T13:45Z",
+      "end": "2026-05-06T13:50Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4050 booked 2026-05-06T11:50Z/2026-05-06T13:50Z",
+       "cp4048 booked 2026-05-06T11:53Z/2026-05-06T13:53Z",
+       "cp4046 booked 2026-05-06T13:45Z/2026-05-06T15:45Z"
+      ]
+     }
+    ],
+    "noSpare": [
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T12:54Z",
+      "end": "2026-02-23T13:28Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2003 booked 2026-02-23T11:28Z/2026-02-23T13:28Z",
+       "kubestagemaster2004 booked 2026-02-23T12:54Z/2026-02-23T14:54Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T13:44Z",
+      "end": "2026-02-23T14:54Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2004 booked 2026-02-23T12:54Z/2026-02-23T14:54Z",
+       "kubestagemaster2005 booked 2026-02-23T13:44Z/2026-02-23T15:44Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T11:54Z",
+      "end": "2026-02-20T12:39Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "kubestage2002 booked 2026-02-20T11:03Z/2026-02-20T13:03Z",
+       "kubestage2003 booked 2026-02-20T11:54Z/2026-02-20T13:54Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T13:03Z",
+      "end": "2026-02-20T13:54Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "kubestage2003 booked 2026-02-20T11:54Z/2026-02-20T13:54Z",
+       "kubestage2004 booked 2026-02-20T12:39Z/2026-02-20T14:39Z"
+      ]
+     },
+     {
+      "pool": "codfw/thanos/thanos-swift",
+      "start": "2026-07-07T12:14Z",
+      "end": "2026-07-07T12:48Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe2004 booked 2026-07-07T10:48Z/2026-07-07T12:48Z",
+       "thanos-fe2005 booked 2026-07-07T12:14Z/2026-07-07T14:14Z"
+      ]
+     },
+     {
+      "pool": "codfw/thanos/thanos-swift",
+      "start": "2026-07-07T13:02Z",
+      "end": "2026-07-07T13:57Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe2005 booked 2026-07-07T12:14Z/2026-07-07T14:14Z",
+       "thanos-fe2006 booked 2026-07-07T13:02Z/2026-07-07T15:02Z"
+      ]
+     },
+     {
+      "pool": "codfw/thanos/thanos-swift",
+      "start": "2026-07-07T14:14Z",
+      "end": "2026-07-07T15:02Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe2006 booked 2026-07-07T13:02Z/2026-07-07T15:02Z",
+       "thanos-fe2007 booked 2026-07-07T13:57Z/2026-07-07T15:57Z"
+      ]
+     },
+     {
+      "pool": "codfw/wdqs-internal-scholarly/wdqs-scholarly",
+      "start": "2026-07-17T21:38Z",
+      "end": "2026-07-17T21:43Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "wdqs2017 booked 2026-07-17T19:43Z/2026-07-17T21:43Z",
+       "wdqs2026 booked 2026-07-17T21:38Z/2026-07-17T23:38Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T18:03Z",
+      "end": "2026-03-16T18:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6016 booked 2026-03-16T16:35Z/2026-03-16T18:35Z",
+       "cp6015 booked 2026-03-16T18:03Z/2026-03-16T20:03Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T19:43Z",
+      "end": "2026-03-16T20:03Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6015 booked 2026-03-16T18:03Z/2026-03-16T20:03Z",
+       "cp6014 booked 2026-03-16T19:43Z/2026-03-16T21:43Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T21:09Z",
+      "end": "2026-03-16T21:13Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6014 booked 2026-03-16T19:43Z/2026-03-16T21:43Z",
+       "cp6013 booked 2026-03-16T21:09Z/2026-03-16T23:09Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T21:43Z",
+      "end": "2026-03-16T22:04Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6013 booked 2026-03-16T21:09Z/2026-03-16T23:09Z",
+       "cp6012 booked 2026-03-16T21:13Z/2026-03-16T23:13Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T23:13Z",
+      "end": "2026-03-16T23:59Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6011 booked 2026-03-16T22:04Z/2026-03-17T00:04Z",
+       "cp6010 booked 2026-03-16T22:07Z/2026-03-17T00:07Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-17T00:04Z",
+      "end": "2026-03-17T00:07Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6010 booked 2026-03-16T22:07Z/2026-03-17T00:07Z",
+       "cp6009 booked 2026-03-16T23:59Z/2026-03-17T01:59Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T18:52Z",
+      "end": "2026-03-16T19:51Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6001 booked 2026-03-16T18:49Z/2026-03-16T20:49Z",
+       "cp6002 booked 2026-03-16T18:52Z/2026-03-16T20:52Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T22:49Z",
+      "end": "2026-03-16T23:38Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6007 booked 2026-03-16T21:38Z/2026-03-16T23:38Z",
+       "cp6008 booked 2026-03-16T21:42Z/2026-03-17T00:24Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_text/cdn",
+      "start": "2026-03-23T20:19Z",
+      "end": "2026-03-23T21:14Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1100 booked 2026-03-23T19:14Z/2026-03-23T21:14Z",
+       "cp1102 booked 2026-03-23T20:19Z/2026-03-23T22:19Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_text/cdn",
+      "start": "2026-03-31T19:03Z",
+      "end": "2026-03-31T19:29Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1110 booked 2026-03-31T17:29Z/2026-03-31T19:29Z",
+       "cp1112 booked 2026-03-31T19:03Z/2026-03-31T21:03Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_text/cdn",
+      "start": "2026-03-31T19:48Z",
+      "end": "2026-03-31T21:03Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1112 booked 2026-03-31T19:03Z/2026-03-31T21:03Z",
+       "cp1114 booked 2026-03-31T19:48Z/2026-03-31T21:48Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T20:28Z",
+      "end": "2026-03-23T21:18Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1101 booked 2026-03-23T19:18Z/2026-03-23T21:18Z",
+       "cp1103 booked 2026-03-23T20:28Z/2026-03-23T22:28Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-30T18:39Z",
+      "end": "2026-03-30T18:58Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1111 booked 2026-03-30T16:58Z/2026-03-30T18:58Z",
+       "cp1109 booked 2026-03-30T18:39Z/2026-03-30T20:39Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-30T20:22Z",
+      "end": "2026-03-30T20:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1109 booked 2026-03-30T18:39Z/2026-03-30T20:39Z",
+       "cp1107 booked 2026-03-30T20:22Z/2026-03-30T22:22Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-30T21:23Z",
+      "end": "2026-03-30T22:22Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1107 booked 2026-03-30T20:22Z/2026-03-30T22:22Z",
+       "cp1105 booked 2026-03-30T21:23Z/2026-03-30T23:23Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-09-15T19:19Z",
+      "end": "2026-09-15T20:30Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1101 booked 2026-09-15T18:30Z/2026-09-15T20:30Z",
+       "cp1103 booked 2026-09-15T19:19Z/2026-09-15T21:45Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-broker",
+      "start": "2026-03-16T11:09Z",
+      "end": "2026-03-16T11:12Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 0,
+      "jobs": [
+       "druid1013 booked 2026-03-16T11:06Z/2026-03-16T11:57Z",
+       "druid1012 booked 2026-03-16T11:09Z/2026-03-16T11:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-coordinator",
+      "start": "2026-03-16T11:09Z",
+      "end": "2026-03-16T11:12Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 0,
+      "jobs": [
+       "druid1013 booked 2026-03-16T11:06Z/2026-03-16T11:57Z",
+       "druid1012 booked 2026-03-16T11:09Z/2026-03-16T11:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T16:54Z",
+      "end": "2026-02-23T17:38Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster1003 booked 2026-02-23T16:08Z/2026-02-23T18:08Z",
+       "kubestagemaster1004 booked 2026-02-23T16:54Z/2026-02-23T18:54Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T18:08Z",
+      "end": "2026-02-23T18:54Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster1004 booked 2026-02-23T16:54Z/2026-02-23T18:54Z",
+       "kubestagemaster1005 booked 2026-02-23T17:38Z/2026-02-23T19:38Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T13:34Z",
+      "end": "2026-02-20T14:19Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "kubestage1004 booked 2026-02-20T12:54Z/2026-02-20T14:54Z",
+       "kubestage1005 booked 2026-02-20T13:34Z/2026-02-20T15:34Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T14:54Z",
+      "end": "2026-02-20T15:34Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "kubestage1005 booked 2026-02-20T13:34Z/2026-02-20T15:34Z",
+       "kubestage1006 booked 2026-02-20T14:19Z/2026-02-20T16:19Z"
+      ]
+     },
+     {
+      "pool": "eqiad/thanos/thanos-swift",
+      "start": "2026-07-07T16:03Z",
+      "end": "2026-07-07T16:49Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe1007 booked 2026-07-07T14:49Z/2026-07-07T16:49Z",
+       "thanos-fe1006 booked 2026-07-07T16:03Z/2026-07-07T18:03Z"
+      ]
+     },
+     {
+      "pool": "eqiad/thanos/thanos-swift",
+      "start": "2026-07-08T08:27Z",
+      "end": "2026-07-08T09:44Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe1005 booked 2026-07-08T07:44Z/2026-07-08T09:44Z",
+       "thanos-fe1004 booked 2026-07-08T08:27Z/2026-07-08T10:27Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T20:44Z",
+      "end": "2026-03-18T20:54Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5018 booked 2026-03-18T18:54Z/2026-03-18T20:54Z",
+       "cp5017 booked 2026-03-18T20:44Z/2026-03-18T22:44Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T21:44Z",
+      "end": "2026-03-18T22:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5017 booked 2026-03-18T20:44Z/2026-03-18T22:44Z",
+       "cp5020 booked 2026-03-18T21:44Z/2026-03-18T23:44Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-20T00:48Z",
+      "end": "2026-03-20T02:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5024 booked 2026-03-20T00:44Z/2026-03-20T02:44Z",
+       "cp5019 booked 2026-03-20T00:48Z/2026-03-20T02:48Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-06-10T19:59Z",
+      "end": "2026-06-10T21:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5018 booked 2026-06-10T13:28Z/2026-06-11T13:28Z",
+       "cp5020 booked 2026-06-10T19:59Z/2026-06-10T21:59Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-06-10T21:59Z",
+      "end": "2026-06-10T23:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5018 booked 2026-06-10T13:28Z/2026-06-11T13:28Z",
+       "cp5024 booked 2026-06-10T21:44Z/2026-06-10T23:44Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T18:24Z",
+      "end": "2026-03-18T19:17Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5032 booked 2026-03-18T18:12Z/2026-03-18T20:12Z",
+       "cp5031 booked 2026-03-18T18:24Z/2026-03-18T20:24Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:24Z",
+      "end": "2026-03-18T20:58Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5030 booked 2026-03-18T19:17Z/2026-03-18T21:17Z",
+       "cp5029 booked 2026-03-18T19:49Z/2026-03-18T21:49Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T21:17Z",
+      "end": "2026-03-18T21:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5029 booked 2026-03-18T19:49Z/2026-03-18T21:49Z",
+       "cp5027 booked 2026-03-18T20:58Z/2026-03-18T22:58Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T22:08Z",
+      "end": "2026-03-18T22:58Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5027 booked 2026-03-18T20:58Z/2026-03-18T22:58Z",
+       "cp5028 booked 2026-03-18T22:08Z/2026-03-19T00:08Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-19T16:13Z",
+      "end": "2026-03-19T18:09Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5025 booked 2026-03-19T16:09Z/2026-03-19T18:09Z",
+       "cp5026 booked 2026-03-19T16:13Z/2026-03-19T18:13Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-06-15T20:24Z",
+      "end": "2026-06-15T20:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5026 booked 2026-06-15T18:35Z/2026-06-15T20:35Z",
+       "cp5028 booked 2026-06-15T20:24Z/2026-06-15T22:24Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T18:16Z",
+      "end": "2026-03-17T19:23Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3066 booked 2026-03-17T18:13Z/2026-03-17T20:13Z",
+       "cp3067 booked 2026-03-17T18:16Z/2026-03-17T20:16Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T20:16Z",
+      "end": "2026-03-17T20:38Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3068 booked 2026-03-17T19:23Z/2026-03-17T21:23Z",
+       "cp3069 booked 2026-03-17T19:28Z/2026-03-17T21:28Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T21:28Z",
+      "end": "2026-03-17T21:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3071 booked 2026-03-17T20:38Z/2026-03-17T22:38Z",
+       "cp3070 booked 2026-03-17T20:43Z/2026-03-17T22:43Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T22:43Z",
+      "end": "2026-03-17T23:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3072 booked 2026-03-17T21:44Z/2026-03-17T23:44Z",
+       "cp3073 booked 2026-03-17T21:48Z/2026-03-17T23:48Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-17T19:32Z",
+      "end": "2026-03-17T20:20Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3080 booked 2026-03-17T18:20Z/2026-03-17T20:20Z",
+       "cp3081 booked 2026-03-17T19:32Z/2026-03-17T21:32Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T15:34Z",
+      "end": "2026-03-18T16:09Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3074 booked 2026-03-18T15:25Z/2026-03-18T17:25Z",
+       "cp3075 booked 2026-03-18T15:34Z/2026-03-18T17:34Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T18:29Z",
+      "end": "2026-03-18T19:30Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3078 booked 2026-03-18T16:09Z/2026-03-18T19:33Z",
+       "cp3077 booked 2026-03-18T17:30Z/2026-03-18T19:30Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-09-15T19:08Z",
+      "end": "2026-09-15T20:07Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3074 booked 2026-09-15T18:07Z/2026-09-15T20:07Z",
+       "cp3075 booked 2026-09-15T19:08Z/2026-09-15T21:41Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-09T21:05Z",
+      "end": "2026-03-09T21:28Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7001 booked 2026-03-09T19:28Z/2026-03-09T21:28Z",
+       "cp7002 booked 2026-03-09T21:05Z/2026-03-09T23:05Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T18:52Z",
+      "end": "2026-03-10T19:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7003 booked 2026-03-10T18:47Z/2026-03-10T20:47Z",
+       "cp7004 booked 2026-03-10T18:52Z/2026-03-10T20:52Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T20:52Z",
+      "end": "2026-03-10T20:54Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7005 booked 2026-03-10T19:49Z/2026-03-10T21:49Z",
+       "cp7006 booked 2026-03-10T20:10Z/2026-03-10T23:13Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T21:49Z",
+      "end": "2026-03-10T22:54Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7006 booked 2026-03-10T20:10Z/2026-03-10T23:13Z",
+       "cp7007 booked 2026-03-10T20:54Z/2026-03-10T22:54Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_upload/cdn",
+      "start": "2026-03-10T19:24Z",
+      "end": "2026-03-10T19:59Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7015 booked 2026-03-10T17:59Z/2026-03-10T19:59Z",
+       "cp7013 booked 2026-03-10T19:24Z/2026-03-10T21:24Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_upload/cdn",
+      "start": "2026-03-11T21:43Z",
+      "end": "2026-03-11T22:37Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7010 booked 2026-03-11T20:37Z/2026-03-11T22:37Z",
+       "cp7009 booked 2026-03-11T21:43Z/2026-03-11T23:43Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T18:29Z",
+      "end": "2026-03-12T19:24Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4037 booked 2026-03-12T17:24Z/2026-03-12T19:24Z",
+       "cp4039 booked 2026-03-12T18:29Z/2026-03-12T20:29Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T22:13Z",
+      "end": "2026-03-12T23:13Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4038 booked 2026-03-12T21:13Z/2026-03-12T23:13Z",
+       "cp4041 booked 2026-03-12T22:13Z/2026-03-13T00:13Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:45Z",
+      "end": "2026-03-13T00:13Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4041 booked 2026-03-12T22:13Z/2026-03-13T00:13Z",
+       "cp4040 booked 2026-03-12T23:45Z/2026-03-13T01:45Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:15Z",
+      "end": "2026-03-13T00:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4040 booked 2026-03-12T23:45Z/2026-03-13T01:45Z",
+       "cp4042 booked 2026-03-13T00:15Z/2026-03-13T02:15Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T02:15Z",
+      "end": "2026-03-13T02:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4043 booked 2026-03-13T00:39Z/2026-03-13T02:39Z",
+       "cp4044 booked 2026-03-13T01:09Z/2026-03-13T03:09Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-05-06T10:44Z",
+      "end": "2026-05-06T10:48Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4040 booked 2026-05-06T09:45Z/2026-05-06T11:45Z",
+       "cp4042 booked 2026-05-06T10:44Z/2026-05-06T12:44Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-05-06T11:45Z",
+      "end": "2026-05-06T12:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4042 booked 2026-05-06T10:44Z/2026-05-06T12:44Z",
+       "cp4044 booked 2026-05-06T10:48Z/2026-05-06T12:48Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T17:59Z",
+      "end": "2026-03-13T18:47Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4049 booked 2026-03-13T17:20Z/2026-03-13T19:20Z",
+       "cp4050 booked 2026-03-13T17:59Z/2026-03-13T19:59Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:20Z",
+      "end": "2026-03-13T19:29Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4050 booked 2026-03-13T17:59Z/2026-03-13T19:59Z",
+       "cp4051 booked 2026-03-13T18:47Z/2026-03-13T20:47Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:59Z",
+      "end": "2026-03-13T20:47Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4051 booked 2026-03-13T18:47Z/2026-03-13T20:47Z",
+       "cp4052 booked 2026-03-13T19:29Z/2026-03-13T21:29Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T11:53Z",
+      "end": "2026-05-06T13:45Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4050 booked 2026-05-06T11:50Z/2026-05-06T13:50Z",
+       "cp4048 booked 2026-05-06T11:53Z/2026-05-06T13:53Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T13:50Z",
+      "end": "2026-05-06T13:53Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4048 booked 2026-05-06T11:53Z/2026-05-06T13:53Z",
+       "cp4046 booked 2026-05-06T13:45Z/2026-05-06T15:45Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T14:28Z",
+      "end": "2026-05-06T15:45Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4046 booked 2026-05-06T13:45Z/2026-05-06T15:45Z",
+       "cp4052 booked 2026-05-06T14:28Z/2026-05-06T16:28Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-09-15T19:27Z",
+      "end": "2026-09-15T21:18Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4045 booked 2026-09-15T19:18Z/2026-09-15T21:18Z",
+       "cp4046 booked 2026-09-15T19:27Z/2026-09-15T21:27Z"
+      ]
+     }
+    ]
+   },
+   "findingsSettled": {
+    "belowFloor": [
+     {
+      "pool": "codfw/docker-registry/docker-registry",
+      "start": "2026-01-14T10:55Z",
+      "end": "2026-01-14T11:20Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "registry2004 booked 2026-01-14T10:55Z/2026-01-14T11:20Z",
+       "registry2005 booked 2026-01-14T10:55Z/2026-01-14T11:20Z"
+      ]
+     },
+     {
+      "pool": "codfw/docker-registry/docker-registry",
+      "start": "2026-01-20T09:07Z",
+      "end": "2026-01-20T09:40Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "registry2004 booked 2026-01-20T09:07Z/2026-01-20T09:40Z",
+       "registry2005 booked 2026-01-20T09:07Z/2026-01-20T09:40Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T12:39Z",
+      "end": "2026-02-20T13:03Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 1,
+      "jobs": [
+       "kubestage2002 booked 2026-02-20T11:03Z/2026-02-20T13:03Z",
+       "kubestage2003 booked 2026-02-20T11:54Z/2026-02-20T13:54Z",
+       "kubestage2004 booked 2026-02-20T12:39Z/2026-02-20T14:39Z"
+      ]
+     },
+     {
+      "pool": "codfw/thanos/thanos-swift",
+      "start": "2026-07-07T13:57Z",
+      "end": "2026-07-07T14:14Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 1,
+      "jobs": [
+       "thanos-fe2005 booked 2026-07-07T12:14Z/2026-07-07T14:14Z",
+       "thanos-fe2006 booked 2026-07-07T13:02Z/2026-07-07T15:02Z",
+       "thanos-fe2007 booked 2026-07-07T13:57Z/2026-07-07T15:57Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T21:13Z",
+      "end": "2026-03-16T21:43Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp6014 booked 2026-03-16T19:43Z/2026-03-16T21:43Z",
+       "cp6013 booked 2026-03-16T21:09Z/2026-03-16T23:09Z",
+       "cp6012 booked 2026-03-16T21:13Z/2026-03-16T23:13Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T22:04Z",
+      "end": "2026-03-16T23:13Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp6013 booked 2026-03-16T21:09Z/2026-03-16T23:09Z",
+       "cp6012 booked 2026-03-16T21:13Z/2026-03-16T23:13Z",
+       "cp6011 booked 2026-03-16T22:04Z/2026-03-17T00:04Z",
+       "cp6010 booked 2026-03-16T22:07Z/2026-03-17T00:07Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T23:59Z",
+      "end": "2026-03-17T00:04Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp6011 booked 2026-03-16T22:04Z/2026-03-17T00:04Z",
+       "cp6010 booked 2026-03-16T22:07Z/2026-03-17T00:07Z",
+       "cp6009 booked 2026-03-16T23:59Z/2026-03-17T01:59Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T19:51Z",
+      "end": "2026-03-16T22:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 4,
+      "jobs": [
+       "cp6001 booked 2026-03-16T18:49Z/2026-03-16T20:49Z",
+       "cp6002 booked 2026-03-16T18:52Z/2026-03-16T20:52Z",
+       "cp6003 booked 2026-03-16T19:51Z/2026-03-16T21:51Z",
+       "cp6004 booked 2026-03-16T19:55Z/2026-03-16T21:55Z",
+       "cp6005 booked 2026-03-16T20:45Z/2026-03-16T22:45Z",
+       "cp6006 booked 2026-03-16T20:49Z/2026-03-16T22:49Z",
+       "cp6007 booked 2026-03-16T21:38Z/2026-03-16T23:38Z",
+       "cp6008 booked 2026-03-16T21:42Z/2026-03-17T00:24Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cloudweb/cloudweb-ssl",
+      "start": "2025-12-01T18:24Z",
+      "end": "2025-12-01T18:48Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "cloudweb1004 booked 2025-12-01T16:48Z/2025-12-01T18:48Z",
+       "cloudweb1003 booked 2025-12-01T18:24Z/2025-12-01T20:24Z"
+      ]
+     },
+     {
+      "pool": "eqiad/docker-registry/docker-registry",
+      "start": "2026-01-14T10:55Z",
+      "end": "2026-01-14T11:20Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "registry1004 booked 2026-01-14T10:55Z/2026-01-14T11:20Z",
+       "registry1005 booked 2026-01-14T10:55Z/2026-01-14T11:20Z"
+      ]
+     },
+     {
+      "pool": "eqiad/docker-registry/docker-registry",
+      "start": "2026-01-20T09:07Z",
+      "end": "2026-01-20T09:40Z",
+      "servers": 2,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "registry1004 booked 2026-01-20T09:07Z/2026-01-20T09:40Z",
+       "registry1005 booked 2026-01-20T09:07Z/2026-01-20T09:40Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-broker",
+      "start": "2026-03-16T11:12Z",
+      "end": "2026-03-16T11:57Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 3,
+      "jobs": [
+       "druid1013 booked 2026-03-16T11:06Z/2026-03-16T11:57Z",
+       "druid1012 booked 2026-03-16T11:09Z/2026-03-16T11:57Z",
+       "druid1011 booked 2026-03-16T11:12Z/2026-03-16T11:57Z",
+       "druid1010 booked 2026-03-16T11:15Z/2026-03-16T11:57Z",
+       "druid1009 booked 2026-03-16T11:19Z/2026-03-16T11:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-coordinator",
+      "start": "2026-03-16T11:12Z",
+      "end": "2026-03-16T11:57Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 3,
+      "jobs": [
+       "druid1013 booked 2026-03-16T11:06Z/2026-03-16T11:57Z",
+       "druid1012 booked 2026-03-16T11:09Z/2026-03-16T11:57Z",
+       "druid1011 booked 2026-03-16T11:12Z/2026-03-16T11:57Z",
+       "druid1010 booked 2026-03-16T11:15Z/2026-03-16T11:57Z",
+       "druid1009 booked 2026-03-16T11:19Z/2026-03-16T11:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T17:38Z",
+      "end": "2026-02-23T18:08Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 1,
+      "jobs": [
+       "kubestagemaster1003 booked 2026-02-23T16:08Z/2026-02-23T18:08Z",
+       "kubestagemaster1004 booked 2026-02-23T16:54Z/2026-02-23T18:54Z",
+       "kubestagemaster1005 booked 2026-02-23T17:38Z/2026-02-23T19:38Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T14:19Z",
+      "end": "2026-02-20T14:54Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 1,
+      "jobs": [
+       "kubestage1004 booked 2026-02-20T12:54Z/2026-02-20T14:54Z",
+       "kubestage1005 booked 2026-02-20T13:34Z/2026-02-20T15:34Z",
+       "kubestage1006 booked 2026-02-20T14:19Z/2026-02-20T16:19Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-06-10T21:44Z",
+      "end": "2026-06-10T21:59Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp5018 booked 2026-06-10T13:28Z/2026-06-11T13:28Z",
+       "cp5020 booked 2026-06-10T19:59Z/2026-06-10T21:59Z",
+       "cp5024 booked 2026-06-10T21:44Z/2026-06-10T23:44Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T19:17Z",
+      "end": "2026-03-18T20:24Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp5032 booked 2026-03-18T18:12Z/2026-03-18T20:12Z",
+       "cp5031 booked 2026-03-18T18:24Z/2026-03-18T20:24Z",
+       "cp5030 booked 2026-03-18T19:17Z/2026-03-18T21:17Z",
+       "cp5029 booked 2026-03-18T19:49Z/2026-03-18T21:49Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:58Z",
+      "end": "2026-03-18T21:17Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp5030 booked 2026-03-18T19:17Z/2026-03-18T21:17Z",
+       "cp5029 booked 2026-03-18T19:49Z/2026-03-18T21:49Z",
+       "cp5027 booked 2026-03-18T20:58Z/2026-03-18T22:58Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T19:23Z",
+      "end": "2026-03-17T20:16Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp3066 booked 2026-03-17T18:13Z/2026-03-17T20:13Z",
+       "cp3067 booked 2026-03-17T18:16Z/2026-03-17T20:16Z",
+       "cp3068 booked 2026-03-17T19:23Z/2026-03-17T21:23Z",
+       "cp3069 booked 2026-03-17T19:28Z/2026-03-17T21:28Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T20:38Z",
+      "end": "2026-03-17T21:28Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp3068 booked 2026-03-17T19:23Z/2026-03-17T21:23Z",
+       "cp3069 booked 2026-03-17T19:28Z/2026-03-17T21:28Z",
+       "cp3071 booked 2026-03-17T20:38Z/2026-03-17T22:38Z",
+       "cp3070 booked 2026-03-17T20:43Z/2026-03-17T22:43Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T21:44Z",
+      "end": "2026-03-17T22:43Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp3071 booked 2026-03-17T20:38Z/2026-03-17T22:38Z",
+       "cp3070 booked 2026-03-17T20:43Z/2026-03-17T22:43Z",
+       "cp3072 booked 2026-03-17T21:44Z/2026-03-17T23:44Z",
+       "cp3073 booked 2026-03-17T21:48Z/2026-03-17T23:48Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T16:09Z",
+      "end": "2026-03-18T18:29Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 3,
+      "jobs": [
+       "cp3074 booked 2026-03-18T15:25Z/2026-03-18T17:25Z",
+       "cp3075 booked 2026-03-18T15:34Z/2026-03-18T17:34Z",
+       "cp3078 booked 2026-03-18T16:09Z/2026-03-18T19:33Z",
+       "cp3079 booked 2026-03-18T16:13Z/2026-03-18T18:13Z",
+       "cp3076 booked 2026-03-18T16:29Z/2026-03-18T18:29Z",
+       "cp3077 booked 2026-03-18T17:30Z/2026-03-18T19:30Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T19:49Z",
+      "end": "2026-03-10T20:52Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp7003 booked 2026-03-10T18:47Z/2026-03-10T20:47Z",
+       "cp7004 booked 2026-03-10T18:52Z/2026-03-10T20:52Z",
+       "cp7005 booked 2026-03-10T19:49Z/2026-03-10T21:49Z",
+       "cp7006 booked 2026-03-10T20:10Z/2026-03-10T23:13Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T20:54Z",
+      "end": "2026-03-10T21:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp7005 booked 2026-03-10T19:49Z/2026-03-10T21:49Z",
+       "cp7006 booked 2026-03-10T20:10Z/2026-03-10T23:13Z",
+       "cp7007 booked 2026-03-10T20:54Z/2026-03-10T22:54Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:39Z",
+      "end": "2026-03-13T02:15Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 2,
+      "jobs": [
+       "cp4040 booked 2026-03-12T23:45Z/2026-03-13T01:45Z",
+       "cp4042 booked 2026-03-13T00:15Z/2026-03-13T02:15Z",
+       "cp4043 booked 2026-03-13T00:39Z/2026-03-13T02:39Z",
+       "cp4044 booked 2026-03-13T01:09Z/2026-03-13T03:09Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-05-06T10:48Z",
+      "end": "2026-05-06T11:45Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4040 booked 2026-05-06T09:45Z/2026-05-06T11:45Z",
+       "cp4042 booked 2026-05-06T10:44Z/2026-05-06T12:44Z",
+       "cp4044 booked 2026-05-06T10:48Z/2026-05-06T12:48Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T18:47Z",
+      "end": "2026-03-13T19:20Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4049 booked 2026-03-13T17:20Z/2026-03-13T19:20Z",
+       "cp4050 booked 2026-03-13T17:59Z/2026-03-13T19:59Z",
+       "cp4051 booked 2026-03-13T18:47Z/2026-03-13T20:47Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:29Z",
+      "end": "2026-03-13T19:59Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4050 booked 2026-03-13T17:59Z/2026-03-13T19:59Z",
+       "cp4051 booked 2026-03-13T18:47Z/2026-03-13T20:47Z",
+       "cp4052 booked 2026-03-13T19:29Z/2026-03-13T21:29Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T13:45Z",
+      "end": "2026-05-06T13:50Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 1,
+      "jobs": [
+       "cp4050 booked 2026-05-06T11:50Z/2026-05-06T13:50Z",
+       "cp4048 booked 2026-05-06T11:53Z/2026-05-06T13:53Z",
+       "cp4046 booked 2026-05-06T13:45Z/2026-05-06T15:45Z"
+      ]
+     }
+    ],
+    "noSpare": [
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T12:54Z",
+      "end": "2026-02-23T13:28Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2003 booked 2026-02-23T11:28Z/2026-02-23T13:28Z",
+       "kubestagemaster2004 booked 2026-02-23T12:54Z/2026-02-23T14:54Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T13:44Z",
+      "end": "2026-02-23T14:54Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster2004 booked 2026-02-23T12:54Z/2026-02-23T14:54Z",
+       "kubestagemaster2005 booked 2026-02-23T13:44Z/2026-02-23T15:44Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T11:54Z",
+      "end": "2026-02-20T12:39Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "kubestage2002 booked 2026-02-20T11:03Z/2026-02-20T13:03Z",
+       "kubestage2003 booked 2026-02-20T11:54Z/2026-02-20T13:54Z"
+      ]
+     },
+     {
+      "pool": "codfw/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T13:03Z",
+      "end": "2026-02-20T13:54Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "kubestage2003 booked 2026-02-20T11:54Z/2026-02-20T13:54Z",
+       "kubestage2004 booked 2026-02-20T12:39Z/2026-02-20T14:39Z"
+      ]
+     },
+     {
+      "pool": "codfw/thanos/thanos-swift",
+      "start": "2026-07-07T12:14Z",
+      "end": "2026-07-07T12:48Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe2004 booked 2026-07-07T10:48Z/2026-07-07T12:48Z",
+       "thanos-fe2005 booked 2026-07-07T12:14Z/2026-07-07T14:14Z"
+      ]
+     },
+     {
+      "pool": "codfw/thanos/thanos-swift",
+      "start": "2026-07-07T13:02Z",
+      "end": "2026-07-07T13:57Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe2005 booked 2026-07-07T12:14Z/2026-07-07T14:14Z",
+       "thanos-fe2006 booked 2026-07-07T13:02Z/2026-07-07T15:02Z"
+      ]
+     },
+     {
+      "pool": "codfw/thanos/thanos-swift",
+      "start": "2026-07-07T14:14Z",
+      "end": "2026-07-07T15:02Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe2006 booked 2026-07-07T13:02Z/2026-07-07T15:02Z",
+       "thanos-fe2007 booked 2026-07-07T13:57Z/2026-07-07T15:57Z"
+      ]
+     },
+     {
+      "pool": "codfw/wdqs-internal-scholarly/wdqs-scholarly",
+      "start": "2026-07-17T21:38Z",
+      "end": "2026-07-17T21:43Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "wdqs2017 booked 2026-07-17T19:43Z/2026-07-17T21:43Z",
+       "wdqs2026 booked 2026-07-17T21:38Z/2026-07-17T23:38Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T18:03Z",
+      "end": "2026-03-16T18:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6016 booked 2026-03-16T16:35Z/2026-03-16T18:35Z",
+       "cp6015 booked 2026-03-16T18:03Z/2026-03-16T20:03Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T19:43Z",
+      "end": "2026-03-16T20:03Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6015 booked 2026-03-16T18:03Z/2026-03-16T20:03Z",
+       "cp6014 booked 2026-03-16T19:43Z/2026-03-16T21:43Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T21:09Z",
+      "end": "2026-03-16T21:13Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6014 booked 2026-03-16T19:43Z/2026-03-16T21:43Z",
+       "cp6013 booked 2026-03-16T21:09Z/2026-03-16T23:09Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T21:43Z",
+      "end": "2026-03-16T22:04Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6013 booked 2026-03-16T21:09Z/2026-03-16T23:09Z",
+       "cp6012 booked 2026-03-16T21:13Z/2026-03-16T23:13Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-16T23:13Z",
+      "end": "2026-03-16T23:59Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6011 booked 2026-03-16T22:04Z/2026-03-17T00:04Z",
+       "cp6010 booked 2026-03-16T22:07Z/2026-03-17T00:07Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_text/cdn",
+      "start": "2026-03-17T00:04Z",
+      "end": "2026-03-17T00:07Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6010 booked 2026-03-16T22:07Z/2026-03-17T00:07Z",
+       "cp6009 booked 2026-03-16T23:59Z/2026-03-17T01:59Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T18:52Z",
+      "end": "2026-03-16T19:51Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6001 booked 2026-03-16T18:49Z/2026-03-16T20:49Z",
+       "cp6002 booked 2026-03-16T18:52Z/2026-03-16T20:52Z"
+      ]
+     },
+     {
+      "pool": "drmrs/cache_upload/cdn",
+      "start": "2026-03-16T22:49Z",
+      "end": "2026-03-16T23:38Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp6007 booked 2026-03-16T21:38Z/2026-03-16T23:38Z",
+       "cp6008 booked 2026-03-16T21:42Z/2026-03-17T00:24Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_text/cdn",
+      "start": "2026-03-23T20:19Z",
+      "end": "2026-03-23T21:14Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1100 booked 2026-03-23T19:14Z/2026-03-23T21:14Z",
+       "cp1102 booked 2026-03-23T20:19Z/2026-03-23T22:19Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_text/cdn",
+      "start": "2026-03-31T19:03Z",
+      "end": "2026-03-31T19:29Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1110 booked 2026-03-31T17:29Z/2026-03-31T19:29Z",
+       "cp1112 booked 2026-03-31T19:03Z/2026-03-31T21:03Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_text/cdn",
+      "start": "2026-03-31T19:48Z",
+      "end": "2026-03-31T21:03Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1112 booked 2026-03-31T19:03Z/2026-03-31T21:03Z",
+       "cp1114 booked 2026-03-31T19:48Z/2026-03-31T21:48Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-23T20:28Z",
+      "end": "2026-03-23T21:18Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1101 booked 2026-03-23T19:18Z/2026-03-23T21:18Z",
+       "cp1103 booked 2026-03-23T20:28Z/2026-03-23T22:28Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-30T18:39Z",
+      "end": "2026-03-30T18:58Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1111 booked 2026-03-30T16:58Z/2026-03-30T18:58Z",
+       "cp1109 booked 2026-03-30T18:39Z/2026-03-30T20:39Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-30T20:22Z",
+      "end": "2026-03-30T20:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1109 booked 2026-03-30T18:39Z/2026-03-30T20:39Z",
+       "cp1107 booked 2026-03-30T20:22Z/2026-03-30T22:22Z"
+      ]
+     },
+     {
+      "pool": "eqiad/cache_upload/cdn",
+      "start": "2026-03-30T21:23Z",
+      "end": "2026-03-30T22:22Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp1107 booked 2026-03-30T20:22Z/2026-03-30T22:22Z",
+       "cp1105 booked 2026-03-30T21:23Z/2026-03-30T23:23Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-broker",
+      "start": "2026-03-16T11:09Z",
+      "end": "2026-03-16T11:12Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 0,
+      "jobs": [
+       "druid1013 booked 2026-03-16T11:06Z/2026-03-16T11:57Z",
+       "druid1012 booked 2026-03-16T11:09Z/2026-03-16T11:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/druid-public/druid-public-coordinator",
+      "start": "2026-03-16T11:09Z",
+      "end": "2026-03-16T11:12Z",
+      "servers": 5,
+      "minimum": 3,
+      "belowBy": 0,
+      "jobs": [
+       "druid1013 booked 2026-03-16T11:06Z/2026-03-16T11:57Z",
+       "druid1012 booked 2026-03-16T11:09Z/2026-03-16T11:57Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T16:54Z",
+      "end": "2026-02-23T17:38Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster1003 booked 2026-02-23T16:08Z/2026-02-23T18:08Z",
+       "kubestagemaster1004 booked 2026-02-23T16:54Z/2026-02-23T18:54Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubemaster",
+      "start": "2026-02-23T18:08Z",
+      "end": "2026-02-23T18:54Z",
+      "servers": 3,
+      "minimum": 1,
+      "belowBy": 0,
+      "jobs": [
+       "kubestagemaster1004 booked 2026-02-23T16:54Z/2026-02-23T18:54Z",
+       "kubestagemaster1005 booked 2026-02-23T17:38Z/2026-02-23T19:38Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T13:34Z",
+      "end": "2026-02-20T14:19Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "kubestage1004 booked 2026-02-20T12:54Z/2026-02-20T14:54Z",
+       "kubestage1005 booked 2026-02-20T13:34Z/2026-02-20T15:34Z"
+      ]
+     },
+     {
+      "pool": "eqiad/kubernetes-staging/kubesvc",
+      "start": "2026-02-20T14:54Z",
+      "end": "2026-02-20T15:34Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "kubestage1005 booked 2026-02-20T13:34Z/2026-02-20T15:34Z",
+       "kubestage1006 booked 2026-02-20T14:19Z/2026-02-20T16:19Z"
+      ]
+     },
+     {
+      "pool": "eqiad/thanos/thanos-swift",
+      "start": "2026-07-07T16:03Z",
+      "end": "2026-07-07T16:49Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe1007 booked 2026-07-07T14:49Z/2026-07-07T16:49Z",
+       "thanos-fe1006 booked 2026-07-07T16:03Z/2026-07-07T18:03Z"
+      ]
+     },
+     {
+      "pool": "eqiad/thanos/thanos-swift",
+      "start": "2026-07-08T08:27Z",
+      "end": "2026-07-08T09:44Z",
+      "servers": 4,
+      "minimum": 2,
+      "belowBy": 0,
+      "jobs": [
+       "thanos-fe1005 booked 2026-07-08T07:44Z/2026-07-08T09:44Z",
+       "thanos-fe1004 booked 2026-07-08T08:27Z/2026-07-08T10:27Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T20:44Z",
+      "end": "2026-03-18T20:54Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5018 booked 2026-03-18T18:54Z/2026-03-18T20:54Z",
+       "cp5017 booked 2026-03-18T20:44Z/2026-03-18T22:44Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-18T21:44Z",
+      "end": "2026-03-18T22:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5017 booked 2026-03-18T20:44Z/2026-03-18T22:44Z",
+       "cp5020 booked 2026-03-18T21:44Z/2026-03-18T23:44Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-03-20T00:48Z",
+      "end": "2026-03-20T02:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5024 booked 2026-03-20T00:44Z/2026-03-20T02:44Z",
+       "cp5019 booked 2026-03-20T00:48Z/2026-03-20T02:48Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-06-10T19:59Z",
+      "end": "2026-06-10T21:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5018 booked 2026-06-10T13:28Z/2026-06-11T13:28Z",
+       "cp5020 booked 2026-06-10T19:59Z/2026-06-10T21:59Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_text/cdn",
+      "start": "2026-06-10T21:59Z",
+      "end": "2026-06-10T23:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5018 booked 2026-06-10T13:28Z/2026-06-11T13:28Z",
+       "cp5024 booked 2026-06-10T21:44Z/2026-06-10T23:44Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T18:24Z",
+      "end": "2026-03-18T19:17Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5032 booked 2026-03-18T18:12Z/2026-03-18T20:12Z",
+       "cp5031 booked 2026-03-18T18:24Z/2026-03-18T20:24Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T20:24Z",
+      "end": "2026-03-18T20:58Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5030 booked 2026-03-18T19:17Z/2026-03-18T21:17Z",
+       "cp5029 booked 2026-03-18T19:49Z/2026-03-18T21:49Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T21:17Z",
+      "end": "2026-03-18T21:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5029 booked 2026-03-18T19:49Z/2026-03-18T21:49Z",
+       "cp5027 booked 2026-03-18T20:58Z/2026-03-18T22:58Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-18T22:08Z",
+      "end": "2026-03-18T22:58Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5027 booked 2026-03-18T20:58Z/2026-03-18T22:58Z",
+       "cp5028 booked 2026-03-18T22:08Z/2026-03-19T00:08Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-03-19T16:13Z",
+      "end": "2026-03-19T18:09Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5025 booked 2026-03-19T16:09Z/2026-03-19T18:09Z",
+       "cp5026 booked 2026-03-19T16:13Z/2026-03-19T18:13Z"
+      ]
+     },
+     {
+      "pool": "eqsin/cache_upload/cdn",
+      "start": "2026-06-15T20:24Z",
+      "end": "2026-06-15T20:35Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp5026 booked 2026-06-15T18:35Z/2026-06-15T20:35Z",
+       "cp5028 booked 2026-06-15T20:24Z/2026-06-15T22:24Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T18:16Z",
+      "end": "2026-03-17T19:23Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3066 booked 2026-03-17T18:13Z/2026-03-17T20:13Z",
+       "cp3067 booked 2026-03-17T18:16Z/2026-03-17T20:16Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T20:16Z",
+      "end": "2026-03-17T20:38Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3068 booked 2026-03-17T19:23Z/2026-03-17T21:23Z",
+       "cp3069 booked 2026-03-17T19:28Z/2026-03-17T21:28Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T21:28Z",
+      "end": "2026-03-17T21:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3071 booked 2026-03-17T20:38Z/2026-03-17T22:38Z",
+       "cp3070 booked 2026-03-17T20:43Z/2026-03-17T22:43Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_text/cdn",
+      "start": "2026-03-17T22:43Z",
+      "end": "2026-03-17T23:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3072 booked 2026-03-17T21:44Z/2026-03-17T23:44Z",
+       "cp3073 booked 2026-03-17T21:48Z/2026-03-17T23:48Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-17T19:32Z",
+      "end": "2026-03-17T20:20Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3080 booked 2026-03-17T18:20Z/2026-03-17T20:20Z",
+       "cp3081 booked 2026-03-17T19:32Z/2026-03-17T21:32Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T15:34Z",
+      "end": "2026-03-18T16:09Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3074 booked 2026-03-18T15:25Z/2026-03-18T17:25Z",
+       "cp3075 booked 2026-03-18T15:34Z/2026-03-18T17:34Z"
+      ]
+     },
+     {
+      "pool": "esams/cache_upload/cdn",
+      "start": "2026-03-18T18:29Z",
+      "end": "2026-03-18T19:30Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp3078 booked 2026-03-18T16:09Z/2026-03-18T19:33Z",
+       "cp3077 booked 2026-03-18T17:30Z/2026-03-18T19:30Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-09T21:05Z",
+      "end": "2026-03-09T21:28Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7001 booked 2026-03-09T19:28Z/2026-03-09T21:28Z",
+       "cp7002 booked 2026-03-09T21:05Z/2026-03-09T23:05Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T18:52Z",
+      "end": "2026-03-10T19:49Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7003 booked 2026-03-10T18:47Z/2026-03-10T20:47Z",
+       "cp7004 booked 2026-03-10T18:52Z/2026-03-10T20:52Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T20:52Z",
+      "end": "2026-03-10T20:54Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7005 booked 2026-03-10T19:49Z/2026-03-10T21:49Z",
+       "cp7006 booked 2026-03-10T20:10Z/2026-03-10T23:13Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_text/cdn",
+      "start": "2026-03-10T21:49Z",
+      "end": "2026-03-10T22:54Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7006 booked 2026-03-10T20:10Z/2026-03-10T23:13Z",
+       "cp7007 booked 2026-03-10T20:54Z/2026-03-10T22:54Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_upload/cdn",
+      "start": "2026-03-10T19:24Z",
+      "end": "2026-03-10T19:59Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7015 booked 2026-03-10T17:59Z/2026-03-10T19:59Z",
+       "cp7013 booked 2026-03-10T19:24Z/2026-03-10T21:24Z"
+      ]
+     },
+     {
+      "pool": "magru/cache_upload/cdn",
+      "start": "2026-03-11T21:43Z",
+      "end": "2026-03-11T22:37Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp7010 booked 2026-03-11T20:37Z/2026-03-11T22:37Z",
+       "cp7009 booked 2026-03-11T21:43Z/2026-03-11T23:43Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T18:29Z",
+      "end": "2026-03-12T19:24Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4037 booked 2026-03-12T17:24Z/2026-03-12T19:24Z",
+       "cp4039 booked 2026-03-12T18:29Z/2026-03-12T20:29Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T22:13Z",
+      "end": "2026-03-12T23:13Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4038 booked 2026-03-12T21:13Z/2026-03-12T23:13Z",
+       "cp4041 booked 2026-03-12T22:13Z/2026-03-13T00:13Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-12T23:45Z",
+      "end": "2026-03-13T00:13Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4041 booked 2026-03-12T22:13Z/2026-03-13T00:13Z",
+       "cp4040 booked 2026-03-12T23:45Z/2026-03-13T01:45Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T00:15Z",
+      "end": "2026-03-13T00:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4040 booked 2026-03-12T23:45Z/2026-03-13T01:45Z",
+       "cp4042 booked 2026-03-13T00:15Z/2026-03-13T02:15Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-03-13T02:15Z",
+      "end": "2026-03-13T02:39Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4043 booked 2026-03-13T00:39Z/2026-03-13T02:39Z",
+       "cp4044 booked 2026-03-13T01:09Z/2026-03-13T03:09Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-05-06T10:44Z",
+      "end": "2026-05-06T10:48Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4040 booked 2026-05-06T09:45Z/2026-05-06T11:45Z",
+       "cp4042 booked 2026-05-06T10:44Z/2026-05-06T12:44Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_text/cdn",
+      "start": "2026-05-06T11:45Z",
+      "end": "2026-05-06T12:44Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4042 booked 2026-05-06T10:44Z/2026-05-06T12:44Z",
+       "cp4044 booked 2026-05-06T10:48Z/2026-05-06T12:48Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T17:59Z",
+      "end": "2026-03-13T18:47Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4049 booked 2026-03-13T17:20Z/2026-03-13T19:20Z",
+       "cp4050 booked 2026-03-13T17:59Z/2026-03-13T19:59Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:20Z",
+      "end": "2026-03-13T19:29Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4050 booked 2026-03-13T17:59Z/2026-03-13T19:59Z",
+       "cp4051 booked 2026-03-13T18:47Z/2026-03-13T20:47Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-03-13T19:59Z",
+      "end": "2026-03-13T20:47Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4051 booked 2026-03-13T18:47Z/2026-03-13T20:47Z",
+       "cp4052 booked 2026-03-13T19:29Z/2026-03-13T21:29Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T11:53Z",
+      "end": "2026-05-06T13:45Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4050 booked 2026-05-06T11:50Z/2026-05-06T13:50Z",
+       "cp4048 booked 2026-05-06T11:53Z/2026-05-06T13:53Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T13:50Z",
+      "end": "2026-05-06T13:53Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4048 booked 2026-05-06T11:53Z/2026-05-06T13:53Z",
+       "cp4046 booked 2026-05-06T13:45Z/2026-05-06T15:45Z"
+      ]
+     },
+     {
+      "pool": "ulsfo/cache_upload/cdn",
+      "start": "2026-05-06T14:28Z",
+      "end": "2026-05-06T15:45Z",
+      "servers": 8,
+      "minimum": 6,
+      "belowBy": 0,
+      "jobs": [
+       "cp4046 booked 2026-05-06T13:45Z/2026-05-06T15:45Z",
+       "cp4052 booked 2026-05-06T14:28Z/2026-05-06T16:28Z"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "map": {
+  "versionsUsed": 137,
+  "pools": 117,
+  "poolsOnLastDay": 115,
+  "serversOnLastDay": 1116,
+  "poolsWithTwoServersOnLastDay": 45,
+  "poolsWithOneSpareOnLastDay": 53
+ },
+ "sha256": {
+  "PLAN.md": "92f89430b770b2f23d499481247d89e0bba752ac713f3b15e186d7e1cf2953d8",
+  "data/jobs.csv": "22c2814d449585fe45a1ae81d12eadf59d4a6f763c9fd4445279cf5f0ed33fc1",
+  "data/pools.json": "a9fb21ab8e86a3b1f79d40d186cab0c0185c50fcbb9d97488aed6bc7f807e499",
+  "src/engine/index.js": "9a6bc135aa4f2eb0485cb2c3bea6ca618f62d0bbf200d6d8757af32abc7f9050"
+ }
+}

@@ -135,7 +135,9 @@ export function ChangeSource({ tz, locked, demo, onChanged, onMappingChanged }) 
       { key: 'w', content: r.start && r.end ? range(r.start, r.end, tz) : '—' },
       { key: 'c', content: <Stack space="space.0"><Text>{(r.cis || []).join(', ') || '—'}</Text>{batchName(r) ? <Small>{batchName(r)}</Small> : null}{r.labelWarning ? <Text color="color.text.warning">{r.labelWarning}</Text> : null}{r.downtimeMin ? <Small>{`Declared downtime is ${r.downtimeMin} min.`}</Small> : null}{r.unknown && r.unknown.length ? <Box><Text size="small" color="color.text.danger">{`Not in the map: ${r.unknown.join(', ')}`}</Text></Box> : null}</Stack> },
       { key: 'p', content: <Stack space="space.050" alignInline="start">
-        {r.problem ? <Text color="color.text.warning">{r.problem}</Text> : !r.servicesOnly && (r.unknown?.length ? <Lozenge appearance="moved">add to the map</Lozenge> : <Lozenge appearance="success">ready</Lozenge>)}
+        {r.problem ? <Text color="color.text.warning">{r.problem}</Text> : null}
+        {!r.cis?.length && !r.unknown?.length ? <Lozenge appearance="moved">Missing configuration items</Lozenge>
+          : !r.problem && !r.servicesOnly && (r.unknown?.length ? <Lozenge appearance="moved">add to the map</Lozenge> : <Lozenge appearance="success">ready</Lozenge>)}
         {r.servicesOnly ? <Stack space="space.050"><Text color="color.text.warning">{r.servicesOnlyWarning}</Text><Small>{r.servicesOnlyFix}</Small></Stack> : null}
         {r.searchPinned ? <Box><Small>Pinned by the keep-in-place search</Small></Box> : null}
         {r.labelPinned || (r.pinned && !r.searchPinned) ? <Box><Small>Pinned by label</Small></Box> : null}

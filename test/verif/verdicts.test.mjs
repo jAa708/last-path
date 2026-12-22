@@ -61,7 +61,7 @@ describe('verdict reproductions', () => {
     assert.equal(full.totals.notFullyChecked, 0);
   });
 
-  test('V2 — live loss of redundancy stays amber after the linked outage ends', async () => {
+  test('V2 — live lost spare stays amber after the linked outage ends', async () => {
     await store.commitMap(oneOf('a', 'b', 'c'), admin, [window(-20, 220)]);
     const a = await track('Patch A', ['a'], -120, 150);
     const b = await track('Patch B', ['b'], -110, 150);

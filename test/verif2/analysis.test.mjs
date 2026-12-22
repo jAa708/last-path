@@ -81,14 +81,15 @@ test('W9 — a covered cause confined to a finished slice cannot change a live f
   assert.deepEqual(extras.sensitivity({ topology, changes, bufferMin: 0, now: 90 * minute }).facts, []);
 });
 
-test('a bounded cause search can give an extra red verdict with exact service downtime', () => {
+test('bounded cause lists preserve exact service downtime and exclude redundant participants', () => {
   const cis = [...'abcdefgx'].map((id) => ({ id }));
   const structure = { k: 1, of: [...'abcdefg'].map((ci) => `ci:${ci}`).concat({ all: ['ci:a', 'ci:x'] }) };
   const topology = { cis, groups: [], services: [{ id: 'shop', structure }] };
   const changes = [...'abcdefgx'].map((ci) => job(ci.toUpperCase(), ci));
   const result = engine.analyze({ topology, changes, now: 0 });
   assert.equal(result.collisions[0].services[0].minutes, 90);
-  assert.equal(result.perChange.X.status, 'red');
+  assert.equal(result.perChange.X.status, 'green');
+  assert.deepEqual(result.perChange.X.collisions, []);
   assert.equal(result.collisions[0].alternativesComplete, false);
 
   // Because the path ci:a must also be down, the path requiring both a and x

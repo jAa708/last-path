@@ -85,7 +85,7 @@ function contents(node) {
 }
 const text = (node) => contents(node).filter((n) => typeof n === 'string').join(' ');
 
-async function prepare(file, name, call, pathView = {}) {
+async function prepare(file, name, call, pathView = {}, bindings = {}) {
   const source = readFileSync(join(__dirname, '../src/frontend', file + '.jsx'), 'utf8');
   const code = source.split('ForgeReconciler.render(')[0]
     .replace(/^import [^;]+;/gm, '').replace(/^export /gm, '').replace(/\{\/\*.*?\*\/\}/g, '');
@@ -106,6 +106,7 @@ async function prepare(file, name, call, pathView = {}) {
     call, tellPathView: pathView.tellPathView || (() => {}), onPathViewReady: pathView.onPathViewReady || (() => {}),
     xcss: (x) => x, appLinks: async () => ({}), useRovo: () => false, money: (v) => '$' + v,
     verdictOf: (status) => ({ text: status }),
+    ...bindings,
   };
   const compile = compileFunction(lower(code) + '\nreturn ' + name, [...Object.keys(environment), 'useState', 'useRef', 'useEffect'], { filename: file + '.jsx' });
   return () => {
@@ -151,8 +152,8 @@ function screen(tree) {
   };
 }
 
-async function mount(file, name, props = {}, call = async () => {}, pathView) {
-  const component = (await prepare(file, name, call, pathView))();
+async function mount(file, name, props = {}, call = async () => {}, pathView, bindings) {
+  const component = (await prepare(file, name, call, pathView, bindings))();
   const render = (next = props) => {
     props = next;
     return screen(component(props));

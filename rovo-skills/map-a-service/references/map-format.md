@@ -39,6 +39,17 @@ depends,payroll,g-core
 
 If nobody said how many must stay up, leave `k` out. The draft then assumes 1 and lists the group as a fact to confirm.
 
+## When the source does not fit
+
+- **A service that needs another service.** `depends` takes items and groups, never a service. Repeat what the second
+  service cannot work without. If the store needs sign-in, write one `depends` line for the store and one for sign-in,
+  both pointing to the same sign-in database group.
+- **A shared part whose members nobody names.** Use one item for the whole part, such as `cache-main`. Any work on it then
+  counts as downtime. Replace it with a group when you learn its members.
+- **One cluster with two jobs.** If some members take writes and others serve reads, make a group for each job. The same
+  item can be in both. The number that must stay up is usually different.
+- **Something useful but not essential.** Leave it out and say so. The map treats every `depends` line as essential.
+
 ## Reading infrastructure code
 
 - Replicas, auto scaling groups and node pools are groups. The minimum that must stay up is a decision, not the current

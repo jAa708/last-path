@@ -163,7 +163,7 @@ test('F7/F14/F17 · grouped notes follow the solo verdict, separate from rolling
     exposures: [], collisions: [ev],
   };
   const panel = await mount('panel', 'Verdict', { view, links: {} });
-  assert.match(panel().text, /Billing loses c and d\..*On its own.*safe.*While this change runs alone.*2 more last-path notes.*Takes down/);
+  assert.match(panel().text, /Billing loses c and d\..*On its own.*safe.*While this change runs alone.*2 more no-spare notes.*Takes down/);
   const fallback = await mount('board', 'RollingNote', { ev: { rollingFallback: true } });
   assert.match(fallback().text, /checked as all items down: too many rolling combinations/);
   assert.match(fallback({ ev: { rollingFallback: true, rollingTimedOut: true } }).text, /time limit was reached/);
@@ -184,7 +184,7 @@ test('F6/F34 · re-checking the prerequisite keeps the validated order and purpo
   render().button('How this plan was made').onClick();
   assert.match(render().text, /last-path-pinned.*keep-in-place search/);
   render().label('OPS-3').onChange();
-  assert.match(render().text, /estimates cover the full plan/);
+  assert.match(render().text, /Checking the ticked moves/);
   // Apply asks first. Nothing moves until the person says the owners agreed.
   render().button('Apply 1 move').onClick();
   assert.equal(applied, undefined);

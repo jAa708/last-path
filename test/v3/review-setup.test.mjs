@@ -235,10 +235,9 @@ site('F17 · rolling exposures in what-if and the CAB keep incompatible phases s
   await series(['abe', 'cdf']);
   const first = rolling('a,c');
   const second = rolling('b,d');
-  second.security = true;
   await enable();
   const answer = await features.whatIfMoveText({ issueKey: first.key, newStart: time(start) });
-  const rows = answer.split('\n').filter((s) => s.startsWith('No redundancy left'));
+  const rows = answer.split('\n').filter((s) => s.startsWith('No spare left'));
   assert.equal(rows.length, 2);
   assert.ok(rows.some((s) => /Rolling phase with (a and b|b and a) down.*everything depends on e\)/.test(s)));
   assert.ok(rows.some((s) => /Rolling phase with (c and d|d and c) down.*everything depends on f\)/.test(s)));
@@ -248,8 +247,14 @@ site('F17 · rolling exposures in what-if and the CAB keep incompatible phases s
   assert.match(pack, /with c and d down, a failure of f/);
   for (const text of [answer, pack]) {
     assert.doesNotMatch(text, /e, f\b|f, e\b/);
-    assert.ok(!text.includes(second.id));
+    assert.ok(text.includes(second.key));
+  }
+  second.security = true;
+  const restricted = await features.whatIfMoveText({ issueKey: first.key, newStart: time(start) });
+  const restrictedPack = await packText();
+  for (const text of [restricted, restrictedPack]) {
     assert.ok(!text.includes(second.key));
+    assert.doesNotMatch(text, /with (?:a and b|c and d) down/i);
   }
 });
 
@@ -344,7 +349,7 @@ site('F29 · CAB run-up separates alternatives and anonymizes restricted partici
   privateA.securityUsers = ['admin'];
   await enable();
   const text = await packText();
-  const run = text.match(/No redundancy left next to these outages[^"]+/)?.[0];
+  const run = text.match(/No spare left next to these outages[^"]+/)?.[0];
   assert.ok(run, text);
   const causes = run.split(' or ');
   assert.equal(causes.length, 2);

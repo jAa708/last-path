@@ -8,6 +8,7 @@ import { Failure, Loading, Small, TypedField } from '../parts';
 import { AssetsPicker } from '../assetsPicker';
 import { MapEditor } from '../mapEditor';
 import { MapDrafts } from './mapDrafts';
+import { unclearTitleRange } from '../forms';
 
 const card = xcss({ padding: 'space.200', borderRadius: 'radius.large', backgroundColor: 'elevation.surface.raised', boxShadow: 'elevation.shadow.raised' });
 const prose = xcss({ maxWidth: '720px' });
@@ -405,7 +406,7 @@ export function MapImport({
 const diffKinds = [['cis', 'Items'], ['groups', 'Groups'], ['services', 'Services']];
 const diffColumns = [['added', 'Added', 'added'], ['removed', 'Removed', 'removed'], ['changed', 'Changed', 'default']];
 const verdictMetrics = [
-  ['collisions', 'Outages'], ['exposures', 'No redundancy left'], ['alone', 'Planned'],
+  ['collisions', 'Outages'], ['exposures', 'No spare left'], ['alone', 'Planned'],
   ['covered', 'Joint outages during planned downtime'], ['unchecked', 'Changes with missing or unmapped items'],
 ];
 
@@ -418,11 +419,20 @@ function VerdictComparison({ verdicts }) {
   const { before, after, newlyDown = [], noLongerDown = [], noLongerChecked = [], moreServices } = verdicts;
   const equalCounts = verdictMetrics.every(([key]) => before[key] === after[key]);
   const named = newlyDown.length + noLongerDown.length + noLongerChecked.length > 0;
+  // One line says how many outages there are and which ones would reach a new service.
+  const summary = verdicts.outageSummary;
   return (
     <Stack space="space.100">
+      {summary ? <Box><Text weight="medium">{summary}</Text></Box> : null}
+      {newlyDown.filter((row) => !(summary && row.partOfExistingOutage)).map((row) => (
+        <Box key={`${row.service} ${row.start}`}><Text weight="medium" color="color.text.danger">{`${row.text}.`}</Text></Box>
+      ))}
+      {newlyDown.length && equalCounts && !summary ? (
+        <Small>The number of outages can stay the same, because one outage can reach several services.</Small>
+      ) : null}
       <Box><Text weight="bold">Schedule verdicts before → after</Text></Box>
       <Inline space="space.400" shouldWrap>
-        {verdictMetrics.slice(0, 3).map(([key, label]) => (
+        {verdictMetrics.slice(0, 3).filter(([key]) => !(summary && key === 'collisions')).map(([key, label]) => (
           <Stack key={key} space="space.025">
             <Small>{label}</Small>
             <Box><Text size="large" weight="bold" color={outageColor(key, before, after)}>{`${before[key]} → ${after[key]}`}</Text></Box>
@@ -431,9 +441,6 @@ function VerdictComparison({ verdicts }) {
       </Inline>
       {verdictMetrics.slice(3).filter(([key]) => before[key] || after[key]).map(([key, label]) => (
         <Small key={key}>{`${label}: ${before[key]} → ${after[key]}`}</Small>
-      ))}
-      {newlyDown.map((row) => (
-        <Box key={`${row.service} ${row.start}`}><Text weight="medium" color="color.text.danger">{`${row.text}.`}</Text></Box>
       ))}
       {noLongerDown.length ? <Box><Text>{`No longer predicted to go down: ${noLongerDown.join(', ')}.`}</Text></Box> : null}
       {noLongerChecked.length ? <Box><Text>{`Not on this map, so their predicted downtime is no longer checked: ${noLongerChecked.join(', ')}.`}</Text></Box> : null}
@@ -551,8 +558,62 @@ export function MapPreview({ preview, allowSuggestions, demoMap, accept, setAcce
 
 // What the map says before any change is scheduled: single points of failure, what each item takes with it, and
 // groups whose members share one fate (same data centre, same storage).
-export function MapHealth({ health, locked, onAddItems }) {
-  if (!health || (health.empty && health.servicesOnlyCount === 0 && !health.unmapped?.length && !health.unmappedHiddenCount)) return null;
+function titleCount(missing, named) {
+  if (!named) return missing === 1 ? 'Its title does not name an item on the map.' : 'None of their titles names an item on the map.';
+  if (missing === 1) return 'Its title names them.';
+  if (named === missing) return 'Their titles name them.';
+  return named === 1 ? 'The title of 1 names them.' : `The titles of ${named} name them.`;
+}
+
+function TitleItems({ candidates, locked, onRefresh }) {
+  const [excluded, setExcluded] = useState([]);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const active = useRef(false);
+  const { missing, named, editable, rows, stamp } = candidates;
+  const selected = rows.filter(({ id }) => !excluded.includes(id));
+  const add = async () => {
+    if (active.current || locked || !selected.length) return;
+    active.current = true;
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const receipt = await call('addTitleItems', { rows: selected.map(({ id, items, unclear }) => ({ id, items, unclear })), stamp });
+      const keys = new Map(selected.map(({ id, key }) => [id, key]));
+      setResult({ ...receipt, skipped: receipt.skipped.map((row) => ({ ...row, key: row.key || keys.get(row.id) })) });
+      await onRefresh();
+    } catch (e) { setError(e.message); }
+    finally { active.current = false; setBusy(false); }
+  };
+  if (!missing && !result && !error) return null;
+  return (
+    <Stack space="space.075">
+      {missing ? <Text>{`${missing} ${missing === 1 ? 'change does' : 'changes do'} not say which items ${missing === 1 ? 'it takes' : 'they take'} down. ${titleCount(missing, named)}`}</Text> : null}
+      {missing && !editable ? <Text>Add the items in Jira.</Text> : null}
+      {editable && named > rows.length ? <Small>{`Showing the first ${rows.length} changes whose titles name items.`}</Small> : null}
+      {rows.map(({ id, key, title, items, unclear }) => (
+        <Stack key={id} space="space.025">
+          <Checkbox label={`${key} · ${title} · ${items.join(', ')}`} isChecked={!excluded.includes(id)} isDisabled={locked || busy}
+            onChange={() => setExcluded((old) => old.includes(id) ? old.filter((value) => value !== id) : [...old, id])} />
+          {unclear ? <Small>{unclearTitleRange}</Small> : null}
+        </Stack>
+      ))}
+      {rows.length ? <Inline><LoadingButton isLoading={busy} isDisabled={locked || !selected.length} onClick={add}>
+        {`Add the items to ${plural(selected.length, 'change')}`}
+      </LoadingButton></Inline> : null}
+      {result ? <SectionMessage appearance={result.skipped.length ? 'warning' : 'success'}>
+        <Text>{`Added items to ${plural(result.written, 'change')}.`}</Text>
+        {result.skipped.map(({ id, key, reason }) => <Text key={id}>{`${key} · ${reason}`}</Text>)}
+      </SectionMessage> : null}
+      {error ? <Failure error={error} /> : null}
+    </Stack>
+  );
+}
+
+export function MapHealth({ health, locked, onAddItems, onRefresh }) {
+  if (!health || (health.empty && health.servicesOnlyCount === 0 && !health.titleItems && !health.unmapped?.length && !health.unmappedHiddenCount)) return null;
   const top = (health.blastRadius || []).slice(0, 8);
   const rows = top.map((b) => ({
     key: b.ci,
@@ -571,6 +632,7 @@ export function MapHealth({ health, locked, onAddItems }) {
             <Text weight="bold">{`${plural(health.servicesOnlyCount, 'change')} Last Path cannot check yet`}</Text>
             <Text>These visible changes name affected services only. Use the item field in Changes and windows to list what each change takes down.</Text>
           </SectionMessage> : null}
+        {health.titleItems ? <TitleItems candidates={health.titleItems} locked={locked} onRefresh={onRefresh} /> : null}
         {health.unmapped?.length || health.unmappedHiddenCount ? (
           <SectionMessage appearance="warning" title="Items your changes take down that are not in the map">
             <Stack space="space.100">

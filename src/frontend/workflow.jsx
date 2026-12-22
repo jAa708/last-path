@@ -27,7 +27,7 @@ export function WorkflowSetting({ enabled, demo, locked, onSaved }) {
     <Box xcss={card}>
       <Stack space="space.100">
         <Heading size="small">Alerts on changes</Heading>
-        <Checkbox label="Comment on a change when it creates an outage or leaves a service with no redundancy"
+        <Checkbox label="Comment on a change when it creates an outage or leaves a service with no spare"
           isChecked={draft} onChange={() => { setDraft(!draft); setSaved(false); }} isDisabled={locked || busy} />
         <Small>Last Path updates one comment as the risk changes or clears. It skips pinned and completed changes. In service projects, the comment is an internal note.</Small>
         {demo ? <Small>This setting applies only to demo work items while the demo is loaded.</Small> : null}

@@ -1,0 +1,333 @@
+# GitLab.com service map, first draft for its owner to correct. Production only (gprd).
+# Built from GitLab's public service definitions (runbooks/) and four public change requests (changes/). Nothing here was measured.
+# No group has a k: no file says how many members must stay up. Last Path assumes 1 until the owner answers. See facts.md.
+# No users and no costs: no file states them.
+# A service cannot depend on another service here, so a service that needs the API lists the API and also the main database behind it.
+type,id,name,extra
+# ---------------------------------------------------------------- Services
+# Seven of these carry an SLA block in runbooks/service-catalog.yml. Websockets and KAS do not. They are here because people use them and their files list what they need.
+service,web,GitLab.com Web,
+service,api,GitLab API,
+service,git,Git Access,
+service,registry,Container Registry,
+service,sidekiq,Sidekiq Background Jobs,
+service,web-pages,GitLab Pages,
+service,websockets,Websockets,
+service,kas,GitLab Relay (KAS),
+service,ci-runners,CI Runners,
+# ---------------------------------------------------------------- Main database (PostgreSQL with Patroni)
+# Members and zones: changes/23381.md, table "Nodes in scope". Node 04 was the writer on 2026-11-25 (changes/23583.md).
+ci,patroni-main-v17-01,Main database node 01,type=Database;dc=us-east1-b
+ci,patroni-main-v17-03,Main database node 03,type=Database;dc=us-east1-c
+ci,patroni-main-v17-04,Main database node 04,type=Database;dc=us-east1-d
+ci,patroni-main-v17-05,Main database node 05,type=Database;dc=us-east1-b
+ci,patroni-main-v17-06,Main database node 06,type=Database;dc=us-east1-c
+ci,patroni-main-v17-07,Main database node 07,type=Database;dc=us-east1-d
+ci,patroni-main-v17-08,Main database node 08,type=Database;dc=us-east1-b
+ci,patroni-main-v17-09,Main database node 09,type=Database;dc=us-east1-c
+ci,patroni-main-v17-10,Main database node 10,type=Database;dc=us-east1-d
+ci,patroni-main-v17-11,Main database node 11,type=Database;dc=us-east1-b
+ci,patroni-main-v17-12,Main database node 12,type=Database;dc=us-east1-c
+ci,patroni-main-v17-13,Main database node 13,type=Database;dc=us-east1-d
+# Source of g-db-main-write: changes/23381.md. Node 04 is the writer; 01, 03 and 05 "can fail over"; 06 to 13 are "no failover".
+group,g-db-main-write,Main database: nodes that can be the writer,
+member,g-db-main-write,patroni-main-v17-04
+member,g-db-main-write,patroni-main-v17-01
+member,g-db-main-write,patroni-main-v17-03
+member,g-db-main-write,patroni-main-v17-05
+# Source of g-db-main-read: changes/23381.md, "the 11 read replicas" (phases 2 to 4).
+group,g-db-main-read,Main database: read replicas,
+member,g-db-main-read,patroni-main-v17-01
+member,g-db-main-read,patroni-main-v17-03
+member,g-db-main-read,patroni-main-v17-05
+member,g-db-main-read,patroni-main-v17-06
+member,g-db-main-read,patroni-main-v17-07
+member,g-db-main-read,patroni-main-v17-08
+member,g-db-main-read,patroni-main-v17-09
+member,g-db-main-read,patroni-main-v17-10
+member,g-db-main-read,patroni-main-v17-11
+member,g-db-main-read,patroni-main-v17-12
+member,g-db-main-read,patroni-main-v17-13
+# ---------------------------------------------------------------- CI database
+ci,patroni-ci-v17-21,CI database node 21,type=Database
+ci,patroni-ci-v17-22,CI database node 22,type=Database
+ci,patroni-ci-v17-23,CI database node 23,type=Database
+ci,patroni-ci-v17-24,CI database node 24,type=Database
+ci,patroni-ci-v17-25,CI database node 25,type=Database
+ci,patroni-ci-v17-26,CI database node 26,type=Database
+ci,patroni-ci-v17-27,CI database node 27,type=Database
+ci,patroni-ci-v17-28,CI database node 28,type=Database
+ci,patroni-ci-v17-29,CI database node 29,type=Database
+# Source of g-db-ci: changes/23583.md, scope table. Node 27 was the leader on 2026-11-25. Backup nodes 01 and 20 are not members.
+group,g-db-ci,CI database,
+member,g-db-ci,patroni-ci-v17-21
+member,g-db-ci,patroni-ci-v17-22
+member,g-db-ci,patroni-ci-v17-23
+member,g-db-ci,patroni-ci-v17-24
+member,g-db-ci,patroni-ci-v17-25
+member,g-db-ci,patroni-ci-v17-26
+member,g-db-ci,patroni-ci-v17-27
+member,g-db-ci,patroni-ci-v17-28
+member,g-db-ci,patroni-ci-v17-29
+# ---------------------------------------------------------------- Security database
+ci,patroni-sec-v18-101,Security database node 101,type=Database
+ci,patroni-sec-v18-103,Security database node 103,type=Database
+ci,patroni-sec-v18-104,Security database node 104,type=Database
+# Source of g-db-sec: changes/23457.md and changes/23583.md. 101 was the writer on 2026-11-25; 103 and 104 can take over. Backup node 102 cannot, so it is not a member.
+group,g-db-sec,Security database,
+member,g-db-sec,patroni-sec-v18-101
+member,g-db-sec,patroni-sec-v18-103
+member,g-db-sec,patroni-sec-v18-104
+# ---------------------------------------------------------------- Container registry database
+ci,patroni-registry-v18-101,Registry database node 101,type=Database
+ci,patroni-registry-v18-103,Registry database node 103,type=Database
+ci,patroni-registry-v18-104,Registry database node 104,type=Database
+# Source of g-db-registry: changes/23456.md and changes/23583.md. Backup node 102 is not a member.
+group,g-db-registry,Registry database,
+member,g-db-registry,patroni-registry-v18-101
+member,g-db-registry,patroni-registry-v18-103
+member,g-db-registry,patroni-registry-v18-104
+# ---------------------------------------------------------------- Database backup copies
+# Source: changes/23583.md, column "Backup replica". No service needs them. They are here so that a change that names them is recognized.
+ci,patroni-main-v17-02,Main database backup copy 02,type=Database
+ci,patroni-main-v17-102,Main database backup copy 102,type=Database
+ci,patroni-ci-v17-01,CI database backup copy 01,type=Database
+ci,patroni-ci-v17-20,CI database backup copy 20,type=Database
+ci,patroni-sec-v18-102,Security database backup copy 102,type=Database
+ci,patroni-registry-v18-102,Registry database backup copy 102,type=Database
+# ---------------------------------------------------------------- Connection poolers. Source: runbooks/pgbouncer*.jsonnet. Members unknown.
+ci,pgbouncer,Main database connection pooler (whole),type=Database
+ci,pgbouncer-ci,CI database connection pooler (whole),type=Database
+ci,pgbouncer-sec,Security database connection pooler (whole),type=Database
+ci,pgbouncer-registry,Registry database connection pooler (whole),type=Database
+# ---------------------------------------------------------------- Caches and queues. Source: runbooks/redis*.jsonnet and memorystore-redis-*.jsonnet. Members unknown.
+ci,redis,Persistent Redis (whole),type=Cache
+ci,redis-sidekiq,Redis Sidekiq (whole),type=Cache
+ci,redis-pubsub,Redis Pub/Sub (whole),type=Cache
+ci,redis-actioncable,Redis ActionCable (whole),type=Cache
+ci,redis-cluster-cache,Redis Cluster Cache (whole),type=Cache
+ci,redis-cluster-chat-cache,Redis Cluster Chat Cache (whole),type=Cache
+ci,redis-cluster-database-lb,Redis Cluster Database Loadbalancing (whole),type=Cache
+ci,redis-cluster-feature-flag,Redis Cluster Feature Flag (whole),type=Cache
+ci,redis-cluster-queues-meta,Redis Cluster Queues Meta (whole),type=Cache
+ci,redis-cluster-ratelimiting,Redis Cluster RateLimiting (whole),type=Cache
+ci,redis-cluster-registry,Redis Cluster Registry (whole),type=Cache
+ci,redis-cluster-repo-cache,Redis Cluster Repo Cache (whole),type=Cache
+ci,redis-cluster-sessions,Redis Cluster Sessions (whole),type=Cache
+ci,redis-cluster-shared-state,Redis Cluster SharedState (whole),type=Cache
+ci,memorystore-redis-tracechunks,Memorystore Redis TraceChunks (whole),type=Cache
+ci,memorystore-redis-concurrency-limit,Memorystore Redis Concurrency Limit (whole),type=Cache
+ci,memorystore-redis-sk-quarantine,Memorystore Redis Sidekiq Quarantine (whole),type=Cache
+# ---------------------------------------------------------------- Storage, search and other shared parts. Source: the .jsonnet of the same name (ClickHouse: clickhouse-cloud.jsonnet).
+ci,gitaly,Gitaly repository storage (whole),type=Storage
+ci,google-cloud-storage,Google Cloud Storage (whole),type=Storage
+ci,search,Global Search on Elasticsearch (whole),type=Search
+ci,zoekt,Exact code search (whole),type=Search
+ci,clickhouse,ClickHouse Cloud (whole),type=Database
+ci,consul,Consul (whole),type=Service discovery
+ci,ext-pvs,External Pipeline Validation Service (whole),type=Application
+# Source: "provisioning" in each service file and in haproxy.jsonnet says kubernetes: true. No file names the clusters.
+ci,kube,Kubernetes clusters that run GitLab.com (whole),type=Platform
+# ---------------------------------------------------------------- Front door
+# Source: cloudflare.jsonnet, "all public traffic for GitLab.com passing through Cloudflare".
+ci,cloudflare,Cloudflare (whole),type=Network
+# Source: haproxy.jsonnet, list of shards; each one is a Deployment called haproxy-<shard>.
+ci,haproxy-main-http,HAProxy main-http (whole),type=Load balancer
+ci,haproxy-main-ssh,HAProxy main-ssh (whole),type=Load balancer
+ci,haproxy-main-kas,HAProxy main-kas (whole),type=Load balancer
+ci,haproxy-registry,HAProxy registry (whole),type=Load balancer
+ci,haproxy-pages,HAProxy pages (whole),type=Load balancer
+ci,haproxy-ci,HAProxy ci (whole),type=Load balancer
+# Source: registry.jsonnet, registry_cdn.
+ci,gprd-registry-cdn,Registry CDN load balancer,type=Load balancer
+# ---------------------------------------------------------------- The programs themselves. Source: "kubeResources" in each service file. Number of copies unknown.
+ci,deploy-web,Web pods (whole),type=Application
+ci,deploy-api,API pods (whole),type=Application
+ci,deploy-internal-api,Internal API pods (whole),type=Application
+ci,deploy-git-https,Git over HTTPS pods (whole),type=Application
+ci,deploy-gitlab-shell,Git over SSH pods (whole),type=Application
+ci,deploy-registry,Registry pods (whole),type=Application
+ci,deploy-sidekiq,Sidekiq pods (whole),type=Application
+ci,deploy-web-pages,Pages pods (whole),type=Application
+ci,deploy-websockets,Websockets pods (whole),type=Application
+ci,deploy-kas,KAS pods (whole),type=Application
+ci,ci-runner-managers,CI runner managers (whole),type=Application
+# ================================================================ What each service needs
+# ---- Web. Source: web.jsonnet, serviceDependencies.
+depends,web,clickhouse
+depends,web,gitaly
+depends,web,redis-actioncable
+depends,web,redis-cluster-ratelimiting
+depends,web,redis-cluster-cache
+depends,web,redis-cluster-shared-state
+depends,web,redis-cluster-chat-cache
+depends,web,redis-cluster-database-lb
+depends,web,redis-cluster-feature-flag
+depends,web,redis-cluster-queues-meta
+depends,web,redis-cluster-repo-cache
+depends,web,redis-cluster-sessions
+depends,web,redis-sidekiq
+depends,web,redis-pubsub
+depends,web,redis
+depends,web,g-db-main-write
+depends,web,g-db-main-read
+depends,web,pgbouncer
+depends,web,ext-pvs
+depends,web,search
+depends,web,consul
+depends,web,google-cloud-storage
+depends,web,zoekt
+# CI database: patroni-rails-archetype.libsonnet, "the Rails monolith (web, api, websockets, but not sidekiq)", used by patroni-ci.jsonnet.
+depends,web,g-db-ci
+depends,web,pgbouncer-ci
+# Front door: cloudflare.jsonnet; web.jsonnet only says shard main-.*, so main-http is read from its name.
+depends,web,cloudflare
+depends,web,haproxy-main-http
+depends,web,kube
+depends,web,deploy-web
+# ---- API. Source: api.jsonnet, serviceDependencies. CI database and front door: as for Web.
+depends,api,gitaly
+depends,api,deploy-kas
+depends,api,memorystore-redis-tracechunks
+depends,api,redis-actioncable
+depends,api,redis-cluster-ratelimiting
+depends,api,redis-cluster-chat-cache
+depends,api,redis-cluster-cache
+depends,api,redis-cluster-database-lb
+depends,api,redis-cluster-shared-state
+depends,api,redis-cluster-feature-flag
+depends,api,redis-cluster-queues-meta
+depends,api,redis-cluster-sessions
+depends,api,redis-cluster-repo-cache
+depends,api,redis-sidekiq
+depends,api,redis-pubsub
+depends,api,redis
+depends,api,g-db-main-write
+depends,api,g-db-main-read
+depends,api,pgbouncer
+depends,api,ext-pvs
+depends,api,search
+depends,api,consul
+depends,api,google-cloud-storage
+depends,api,zoekt
+depends,api,g-db-ci
+depends,api,pgbouncer-ci
+depends,api,cloudflare
+depends,api,haproxy-main-http
+depends,api,kube
+depends,api,deploy-api
+# ---- Git. Source: git.jsonnet, serviceDependencies and kubeResources.
+depends,git,gitaly
+depends,git,redis-sidekiq
+depends,git,redis-cluster-cache
+depends,git,redis
+depends,git,g-db-main-write
+depends,git,g-db-main-read
+depends,git,pgbouncer
+depends,git,ext-pvs
+depends,git,consul
+depends,git,google-cloud-storage
+# Internal API: git.jsonnet, workhorse_auth_api, "on the critical path for authentication of Git SSH commands".
+depends,git,deploy-internal-api
+# Front door: git.jsonnet only says shard main-.*, so main-http and main-ssh are read from their names.
+depends,git,cloudflare
+depends,git,haproxy-main-http
+depends,git,haproxy-main-ssh
+depends,git,kube
+depends,git,deploy-git-https
+depends,git,deploy-gitlab-shell
+# ---- Registry. Source: registry.jsonnet (API, Redis, load balancers) and service-catalog.yml (its database and pooler).
+depends,registry,deploy-api
+depends,registry,redis-cluster-registry
+depends,registry,g-db-registry
+depends,registry,pgbouncer-registry
+# Storage: google-cloud-storage.jsonnet, registry_storage. Consul: service-catalog.yml, patroni-registry needs consul.
+depends,registry,google-cloud-storage
+depends,registry,consul
+depends,registry,haproxy-registry
+depends,registry,gprd-registry-cdn
+depends,registry,kube
+depends,registry,deploy-registry
+# Behind the API: api.jsonnet, patroni and pgbouncer.
+depends,registry,g-db-main-write
+depends,registry,g-db-main-read
+depends,registry,pgbouncer
+# ---- Sidekiq. Source: sidekiq.jsonnet, serviceDependencies.
+depends,sidekiq,gitaly
+depends,sidekiq,memorystore-redis-concurrency-limit
+depends,sidekiq,memorystore-redis-sk-quarantine
+depends,sidekiq,memorystore-redis-tracechunks
+depends,sidekiq,redis-sidekiq
+depends,sidekiq,redis-cluster-queues-meta
+depends,sidekiq,redis-cluster-cache
+depends,sidekiq,redis-cluster-database-lb
+depends,sidekiq,redis-cluster-repo-cache
+depends,sidekiq,redis-cluster-sessions
+depends,sidekiq,redis
+depends,sidekiq,g-db-main-write
+depends,sidekiq,g-db-main-read
+depends,sidekiq,pgbouncer
+depends,sidekiq,ext-pvs
+depends,sidekiq,search
+depends,sidekiq,consul
+depends,sidekiq,google-cloud-storage
+depends,sidekiq,zoekt
+# CI database: patroni-ci.jsonnet, a pooler "for sidekiq clients".
+depends,sidekiq,g-db-ci
+depends,sidekiq,pgbouncer-ci
+# Security database: our reading. pgbouncer-sec.jsonnet has the same async pool tag as the main and CI poolers. The owner must confirm it.
+depends,sidekiq,g-db-sec
+depends,sidekiq,pgbouncer-sec
+depends,sidekiq,kube
+depends,sidekiq,deploy-sidekiq
+# ---- Pages. Source: web-pages.jsonnet, serviceDependencies, shard pages, and "API requests to GitLab instance".
+depends,web-pages,google-cloud-storage
+depends,web-pages,deploy-api
+depends,web-pages,haproxy-pages
+depends,web-pages,kube
+depends,web-pages,deploy-web-pages
+# Behind the API: api.jsonnet, patroni, pgbouncer and consul.
+depends,web-pages,g-db-main-write
+depends,web-pages,g-db-main-read
+depends,web-pages,pgbouncer
+depends,web-pages,consul
+# ---- Websockets. Source: websockets.jsonnet, serviceDependencies. CI database and front door: as for Web.
+depends,websockets,gitaly
+depends,websockets,redis-sidekiq
+depends,websockets,redis-cluster-cache
+depends,websockets,redis
+depends,websockets,g-db-main-write
+depends,websockets,g-db-main-read
+depends,websockets,pgbouncer
+depends,websockets,consul
+depends,websockets,g-db-ci
+depends,websockets,pgbouncer-ci
+depends,websockets,cloudflare
+depends,websockets,haproxy-main-http
+depends,websockets,kube
+depends,websockets,deploy-websockets
+# ---- KAS. Source: kas.jsonnet, serviceDependencies. main-kas is read from its name.
+depends,kas,deploy-api
+depends,kas,gitaly
+depends,kas,redis
+depends,kas,haproxy-main-kas
+depends,kas,kube
+depends,kas,deploy-kas
+# Behind the API: api.jsonnet, patroni, pgbouncer and consul.
+depends,kas,g-db-main-write
+depends,kas,g-db-main-read
+depends,kas,pgbouncer
+depends,kas,consul
+# ---- CI runners. Source: ci-runners.jsonnet: needs api, shard ci, backends https_git and api, and Postgres to assign jobs.
+depends,ci-runners,deploy-api
+depends,ci-runners,deploy-git-https
+depends,ci-runners,haproxy-ci
+depends,ci-runners,kube
+depends,ci-runners,ci-runner-managers
+# Behind the API: api.jsonnet, patroni, pgbouncer and consul; CI database as for the API.
+depends,ci-runners,g-db-main-write
+depends,ci-runners,g-db-main-read
+depends,ci-runners,pgbouncer
+depends,ci-runners,consul
+depends,ci-runners,g-db-ci
+depends,ci-runners,pgbouncer-ci

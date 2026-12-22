@@ -7,7 +7,8 @@ import { showFlag } from '@forge/bridge';
 import { call, appLinks, goTo, money, plural, MODULES } from './api';
 import { Failure, Loading, Small } from './parts';
 import { BusinessHours } from './businessHours';
-import { BufferSetting, ChangeSource, PlanningSettings, WindowsEditor } from './connect';
+import { BufferSetting, ChangeSource, PlanningSettings } from './connect';
+import { WindowsEditor } from './setup/windows';
 import { WorkflowSetting } from './workflow';
 import { CabDestination } from './cab';
 import { initialZone, zoneOptions } from './forms';
@@ -46,6 +47,7 @@ const App = () => {
   const [error, setError] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [links, setLinks] = useState({});
+  const [navigationError, setNavigationError] = useState(null);
   const [health, setHealth] = useState(null);
   const [importing, setImporting] = useState(false);
   const [openMap, setOpenMap] = useState(null);
@@ -358,10 +360,12 @@ const App = () => {
                     {hasDomainHint ? <ListItem>In Service map, set the Domain controllers minimum to 2 and open the board: 3 outages become 5. Then set it back to 1.</ListItem> : null}
                   </List>
                   <Inline space="space.100" shouldWrap>
-                    {links.board ? <LinkButton appearance="primary" href={links.board}>Open the change board</LinkButton> : <Button appearance="primary" onClick={() => goTo(MODULES.board)}>Open the change board</Button>}
+                    {links.board ? <LinkButton appearance="primary" href={links.board}>Open the change board</LinkButton>
+                      : <Button appearance="primary" onClick={() => goTo(MODULES.board, setNavigationError)}>Open the change board</Button>}
                     <LoadingButton isLoading={busy === 'reset'} isDisabled={importing || (!!busy && busy !== 'reset')} onClick={() => (resetLoses ? setConfirmReset(true) : reset())}>Reset demo to its starting state</LoadingButton>
                     <Button appearance="subtle" isDisabled={!!busy || importing} onClick={() => setConfirmRemove(!confirmRemove)}>Remove demo…</Button>
                   </Inline>
+                  {navigationError ? <Text>{navigationError}</Text> : null}
                   {confirmReset ? (
                     <SectionMessage appearance="warning" title="Reset the demo?">
                       <Stack space="space.100">
@@ -425,7 +429,7 @@ const App = () => {
                 {errAt('groups')}
               </Stack>
             ) : null}
-            <MapHealth health={health} onAddItems={setDraftItems} locked={locked} />
+            <MapHealth health={health} onAddItems={setDraftItems} onRefresh={loadHealth} locked={locked} />
             {!health && setup.spof && (setup.spof.length || setup.spofOmitted) ? (
               <Stack space="space.100">
                 <Heading size="small">Single points of failure</Heading>
@@ -467,7 +471,7 @@ const App = () => {
                 <Select id="lp-zone" isSearchable options={zones} value={zones.find((z) => z.value === selectedZone)}
                   onChange={(z) => setZoneDraft(z.value)} isDisabled={zoneLocked} />
                 {!s.tzSet ? <Small>{`Until you save a time zone, the demo and first map import use your browser zone (${initialTz}).`}</Small> : null}
-                <Small>Weekly windows keep their local hours. Change and freeze dates keep the same instant. Save window and freeze edits before changing the time zone.</Small>
+                <Small>Maintenance windows keep their local hours. Change and freeze dates keep the same instant. Save window and freeze edits before changing the time zone.</Small>
                 <Inline><LoadingButton isLoading={busy === 'zone'} isDisabled={zoneLocked || (!!s.tzSet && selectedZone === s.tz)}
                   onClick={saveZone}>Save time zone</LoadingButton></Inline>
                 {msgAt('zone')}

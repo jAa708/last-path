@@ -68,7 +68,19 @@ export function localToUtc(y, mo, d, h, mi, tz) {
 }
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const WEEKDAYS = [
+  'sun sunday domingo dimanche sonntag',
+  'mon monday lunes segunda segunda-feira lundi montag',
+  'tue tuesday martes terca terca-feira mardi dienstag',
+  'wed wednesday miercoles quarta quarta-feira mercredi mittwoch',
+  'thu thursday jueves quinta quinta-feira jeudi donnerstag',
+  'fri friday viernes sexta sexta-feira vendredi freitag',
+  'sat saturday sabado samedi samstag sonnabend',
+].flatMap((names, i) => names.split(' ').map((name) => [name, i]));
+const dayIndex = new Map(WEEKDAYS);
+const WEEKDAY = new RegExp(`\\b(?:${[...dayIndex.keys()].sort((a, b) => b.length - a.length).join('|')})\\b`);
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const CLOCK = /\b(\d{1,2})(?:[:.](\d{2})\s*([ap]\.?m\.?)?|\s*([ap]\.?m\.?))(?=$|[\s,])/;
 // "Tonight", "tomorrow" and "today" are relative to the real clock, even with
 // the demo loaded. "Tonight 01:30" is the coming small hours, and work that
 // late belongs to the night that starts today.
@@ -80,37 +92,40 @@ function relativeDay(match, h, tz) {
   const base = new Date(Date.UTC(p.y, p.mo - 1, p.d + add));
   return [base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate()];
 }
-function humanTime(s, settings, tz) {
-  const clock = s.match(/\b(\d{1,2})(?:[:.](\d{2})\s*([ap]\.?m\.?)?|\s*([ap]\.?m\.?))(?=$|[\s,])/);
-  if (!clock) return null;
-  const ap = clock[3] || clock[4];
-  let h = +clock[1];
-  const mi = +(clock[2] || 0);
+function humanTime(s, clock, settings, tz) {
+  const ap = clock?.[3] || clock?.[4];
+  let h = Number(clock?.[1] ?? 0);
+  const mi = Number(clock?.[2] ?? 0);
   if (ap) {
     if (h < 1 || h > 12) return null;
     h = h % 12 + (ap[0] === 'p' ? 12 : 0);
   }
-  let rest = s.replace(clock[0], ' ').replace(/\bat\b|,/g, ' ').trim().replace(/\s+/g, ' ');
+  let rest = (clock ? s.replace(clock[0], ' ') : s).normalize('NFD').replace(/\p{M}/gu, '')
+    .replace(/\bat\b|,/g, ' ').trim().replace(/\s+/g, ' ');
   const relative = rest.match(RELATIVE);
   // Anything else left over ("tomorrow or Sunday") stays unread, never guessed.
-  if (relative) return relative[0] === rest ? [...relativeDay(relative, h, tz), h, mi] : null;
+  if (relative) return relative[0] === rest
+    ? { fields: [...relativeDay(relative, h, tz), h, mi], bareDay: !!relative[1] && !relative[2] } : null;
+  const next = /\bnext\b/.test(rest);
   rest = rest.replace(/\b(?:on|this|coming|next)\b/g, ' ');
-  const day = rest.match(/\b(sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\b/);
-  const want = day ? DAYS.indexOf(day[0].slice(0, 3)) : -1;
+  const day = rest.match(WEEKDAY);
+  const want = day ? dayIndex.get(day[0]) : -1;
   if (day) rest = rest.replace(day[0], ' ');
   rest = rest.trim().replace(/\s+/g, ' ');
   const now = Date.now();
   const p = localParts(settings.saturday || now, tz);
   const anchor = Date.UTC(p.y, p.mo - 1, p.d);
-  if (!rest && day) {
-    const base = new Date(anchor + (want - new Date(anchor).getUTCDay() + 7) % 7 * DAY);
-    // A weekday without a date means its next occurrence. Advance the
-    // calendar, not the UTC instant, so the requested wall time survives DST.
-    // Keep the demo anchored to its scenario and leave ambiguous times for
-    // parseTime to reject unless the caller supplies an explicit offset.
-    if (!settings.saturday && base.getTime() === anchor &&
+  if (day && (!rest || (!clock && /^(?:morning|afternoon|evening|night)$/.test(rest)))) {
+    // Explicit "next" with today's name uses the real local day, even in the demo.
+    const today = next ? localParts(now, tz) : null;
+    const nextWeek = today?.wd.toLowerCase() === DAYS[want];
+    const base = nextWeek ? new Date(Date.UTC(today.y, today.mo - 1, today.d + 7))
+      : new Date(anchor + (want - new Date(anchor).getUTCDay() + 7) % 7 * DAY);
+    // Outside the demo, a weekday time already past today rolls forward.
+    // Advance the calendar so the requested wall time survives a clock change.
+    if (clock && !settings.saturday && base.getTime() === anchor &&
         localToUtc(p.y, p.mo, p.d, h, mi, tz) < now) base.setUTCDate(base.getUTCDate() + 7);
-    return [base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), h, mi];
+    return { fields: [base.getUTCFullYear(), base.getUTCMonth() + 1, base.getUTCDate(), h, mi], bareDay: !rest };
   }
   const date = rest.match(/^(?:(\d{1,2}) ([a-z]+)|([a-z]+) (\d{1,2}))(?: (\d{4}))?$/);
   if (!date) return null;
@@ -122,7 +137,7 @@ function humanTime(s, settings, tz) {
   const distance = (y) => Math.abs(Date.UTC(y, mo - 1, d) - anchor);
   const y = date[5] ? +date[5] : [p.y, p.y + 1, p.y - 1].sort((a, b) => distance(a) - distance(b))[0];
   if (day && new Date(Date.UTC(y, mo - 1, d)).getUTCDay() !== want) return null;
-  return [y, mo, d, h, mi];
+  return { fields: [y, mo, d, h, mi], explicitDate: !!date[5] };
 }
 
 export function parseTime(raw, settings = {}) {
@@ -130,21 +145,30 @@ export function parseTime(raw, settings = {}) {
   const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
   // The next whole minute, so a check for "now" is never already in the past.
   if (/^(?:right )?now$/.test(s)) return { ms: Math.floor(Date.now() / MIN) * MIN + MIN };
-  const iso = s.match(/^(\d{4})-(\d\d)-(\d\d)[ t](\d{1,2}):(\d\d)(?::(\d\d)(?:\.(\d+))?)?\s*(z|[+-]\d\d:?\d\d)?$/);
-  const fields = iso ? iso.slice(1, 6).map(Number) : humanTime(s, settings, tz);
+  const elapsed = s.match(/^in (\d+) (minute|hour|day)s?$/);
+  if (elapsed) {
+    const units = { minute: MIN, hour: 60 * MIN, day: DAY };
+    const ms = Date.now() + Number(elapsed[1]) * units[elapsed[2]];
+    return { ms: Number.isFinite(new Date(ms).getTime()) ? ms : NaN };
+  }
+  const iso = s.match(/^(\d{4})-(\d\d)-(\d\d)(?:[ t](\d{1,2}):(\d\d)(?::(\d\d)(?:\.(\d+))?)?\s*(z|[+-]\d\d:?\d\d)?)?$/);
+  const clock = iso ? iso[4] : s.match(CLOCK);
+  const { fields, explicitDate = false, bareDay = false } = iso ? { fields: iso.slice(1, 6).map((field) => Number(field ?? 0)), explicitDate: true }
+    : humanTime(s, clock, settings, tz) || {};
   if (!fields || !validWall(...fields) || +(iso?.[6] || 0) > 59) return { ms: NaN };
+  if (!clock) return { ms: NaN, missingClock: true, ...(bareDay && { bareDay }) };
   const [y, mo, d, h, mi] = fields;
   const wall = Date.UTC(y, mo - 1, d, h, mi, +(iso?.[6] || 0), Number((iso?.[7] || '').padEnd(3, '0').slice(0, 3)));
   const offset = iso?.[8];
   if (offset) {
-    if (offset === 'z') return { ms: wall };
+    if (offset === 'z') return { ms: wall, explicitDate };
     const hours = +offset.slice(1, 3);
     const mins = +offset.slice(-2);
     if (hours > 23 || mins > 59) return { ms: NaN };
-    return { ms: wall - (offset[0] === '+' ? 1 : -1) * (hours * 60 + mins) * MIN };
+    return { ms: wall - (offset[0] === '+' ? 1 : -1) * (hours * 60 + mins) * MIN, explicitDate };
   }
   const hits = wallInstants(wall, tz);
-  return { ms: hits.length === 1 ? hits[0] : NaN, offsets: hits.map((ms) => offsetLabel(ms, tz)) };
+  return { ms: hits.length === 1 ? hits[0] : NaN, explicitDate, offsets: hits.map((ms) => offsetLabel(ms, tz)) };
 }
 export const parseWhen = (raw, settings) => parseTime(raw, settings).ms;
 
@@ -161,6 +185,10 @@ function seconds(ms) {
   const t = new Date(ms);
   const fraction = t.getUTCMilliseconds();
   return ':' + pad(t.getUTCSeconds()) + (fraction ? '.' + String(fraction).padStart(3, '0') : '');
+}
+export function offsetInstant(ms, tz) {
+  const { y, mo, d, h, mi } = localParts(ms, tz);
+  return `${y}-${pad(mo)}-${pad(d)}T${pad(h)}:${pad(mi)}${seconds(ms)}${offsetLabel(ms, tz)}`;
 }
 export function range(a, b, tz, { showUtc = false, exact = false } = {}) {
   const from = zoneLabel(tz, a);

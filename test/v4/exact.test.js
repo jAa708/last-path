@@ -77,7 +77,7 @@ test('one exact time beats a much nearer move of the other change to a different
   replay(input, plan);
 });
 
-test('a shorter end alone restores lost redundancy and uses one trial', () => {
+test('a shorter end alone restores lost spares and uses one trial', () => {
   const input = scenario([booking(), job('B', 150, 180)], [window(120, 480)], ['ABC']);
   const plan = proposeReslot({ ...input, maxTrials: 1 });
   assert.deepEqual([plan.before.exposures, plan.after.exposures], [1, 0]);
@@ -85,7 +85,7 @@ test('a shorter end alone restores lost redundancy and uses one trial', () => {
   assert.equal(move.kind, 'exact');
   assert.equal(move.effect, 'redundancy');
   assert.deepEqual(move.to, times(120, 140));
-  assert.match(move.reason, /restores redundancy/);
+  assert.match(move.reason, /gives back the spare/);
   replay(input, plan);
 });
 

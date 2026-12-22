@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Box, Button, CodeBlock, Heading, Inline, Label, LoadingButton, Lozenge, SectionMessage, Select, Spinner, Stack, Text, xcss } from '@forge/react';
 import { range } from '../../backend/time.js';
+import { titleFindingNote, titleReadLine } from '../forms';
 import { call, money, plural } from '../api';
 import { Failure, Item, Rich, Small, TypedField } from '../parts';
 
@@ -32,15 +33,16 @@ function resultLine({ checked, outages, period, partial }) {
 
 function Finding({ finding, sample, timeZone }) {
   const when = range(Date.parse(finding.start), Date.parse(finding.end), timeZone, { showUtc: true });
-  const duration = plural(finding.minutes, 'minute');
-  const minutes = finding.services.length > 1 ? `${duration} across ${finding.services.length} services` : duration;
+  // Each service with its own minutes, so that they match the hours beside them.
+  const each = finding.serviceMinutes?.map((s, _, all) => `${s.unfixed ? 'up to ' : ''}${s.minutes} min${all.length > 1 ? ` on ${s.name}` : ''}`).join(', ');
+  const minutes = each || (finding.services.length > 1 ? `on ${finding.services.length} services` : plural(finding.minutes, 'minute'));
   return (
     <Box xcss={findingBox}>
       <Stack space="space.050">
         <Rich weight="medium">{finding.services.join(', ')}</Rich>
         <Small>{`${when} (${minutes})`}</Small>
         {finding.changes.map((change) => (
-          <Rich key={change.key}>{sample ? change.key : <Item c={change} />}{change.summary ? ` ${change.summary}` : ''}</Rich>
+          <Rich key={change.key}>{sample ? change.key : <Item c={change} />}{change.summary ? ` ${change.summary}` : ''}{change.itemsFromTitle ? ` · ${titleFindingNote}` : ''}</Rich>
         ))}
       </Stack>
     </Box>
@@ -60,6 +62,7 @@ function LookBackResult({ result, timeZone }) {
         <Finding key={`${finding.start}-${index}`} finding={finding} sample={result.sample} timeZone={result.timeZone || timeZone} />
       ))}
       <Small>{`Last Path checked ${plural(result.checked, 'change')} out of ${result.read} it read.`}</Small>
+      {!result.sample && result.readFromTitle ? <Small>{titleReadLine(result.readFromTitle)}</Small> : null}
       {skipped.map(([reason, text]) => (
         <Small key={reason}>{`${plural(result.skipped[reason], 'change')} ${text}.`}</Small>
       ))}

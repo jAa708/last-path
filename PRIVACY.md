@@ -30,10 +30,16 @@ installed.
 - the id and name of the **Affected services** field when identified in Jira Service Management, and a flag
   for tracked Jira changes that name services without identifying the items taken down. The app does not
   store a copy of the field’s list of services.
+- for each tracked change, whether its item field is empty in Jira. When it is, Last Path compares the title with the ids and names on
+  the service map. It does not save what it finds as items of the change. A saved look back keeps the ids of the changes whose
+  items came from the title.
 - the last verdict written to each tracked work item.
 - the ids of tracked work items Last Path could not read at its last check (at most once an hour, when someone opens
   the board).
 - a cache of the "facts to verify", recomputed every hour or sooner when the schedule moves on.
+- for each redundancy number an administrator marks as confirmed: the group's id, its two numbers, a fingerprint of its members and
+  the date. Not who marked it. It stops counting after 90 days or when the group changes, is deleted the next time a number
+  is marked, and is removed when the demo is reset or removed.
 - recovery records for loading, resetting or removing the demo. These include the previous
   map, the work item ids and keys involved and the progress so far. They are kept until the operation is finished
   or cancelled from Last Path setup.
@@ -70,9 +76,8 @@ keeps a small cleanup marker and tries again on later visits.
   someone can see, other work items are not named. The work item someone is looking at, or asks the agent about after
   Jira showed it to them, is always named.
 - Service names, maintenance windows and configuration items are not restricted: everyone who can use the app sees the
-  service map. A finding that involves a work item you cannot see shows it as "a work item you cannot see", with the
-  time it runs and the configuration items it takes down, because they are needed to explain the finding. Its key and
-  summary are never shown.
+  service map. A finding that involves a work item you cannot see counts it as "a change you cannot see". Last Path shows the affected services, the time and the
+  cost. It keeps the key, the title and the items of that change hidden.
 - The sidebar reads **Affected services** with the viewer’s Jira access. It matches service ids or names to the
   map for display. Map health counts only changes the viewer can see that name services without items.
 - Workflow comments, comments on moved work items and the CAB pack name a related change only if it is in the
@@ -109,6 +114,8 @@ to people who can see every work item in it.
 - *Save a change in its sidebar, or apply a re-slot,* when the change comes from Jira: writes the planned start and
   end (and, from the sidebar, the items field) into that work item, as the person who clicked, with their edit
   permission.
+- *Add items from titles in Map health:* writes only the items field of the changes you ticked, as the administrator who clicked,
+  if that person can edit the work item and the field is still empty.
 - *Apply safe times* adds the label `last-path-moved` as the person applying. Where they may comment, the app names
   that person, records their confirmation of **Owners agreed** on the board and mentions the assignee and reporter
   (except that person) to request re-approval if needed. The board reports unconfirmed labels and comments.
@@ -127,7 +134,8 @@ to people who can see every work item in it.
 - If an administrator turns on external MCP access, the [tools](docs/mcp.md) send answers in prose and JSON
   to the connected client. This may be a third-party AI client. Answers can include service and item names,
   single points of failure, estimated costs, times, visible work item keys and summaries, warnings and proposed
-  moves with a plan id. The client can also send a map draft, which waits for a Jira administrator. The tools cannot
+  moves. The client can also send a map draft, which waits for a Jira administrator. Anyone who can use the app can send
+  one. Each person has one draft at a time and the site keeps up to five. The tools cannot
   apply a plan, change the map or edit Jira.
 
 **Retention and deletion.**

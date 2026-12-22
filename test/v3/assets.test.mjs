@@ -185,7 +185,7 @@ site('bulk expansion enriches only the matching reference, and missing objects s
   await enable(source);
   assert.deepEqual(stored(a).cis, ['a']);
   assert.deepEqual(stored(other).cis, ['(Assets object 41)']);
-  assert.equal((await svc.board()).totals.unchecked, 1);
+  assert.equal((await svc.board()).totals.unchecked, 2);
 });
 
 site('a rejected Assets expansion cannot expose bulk error details or replace the current source', async (t) => {

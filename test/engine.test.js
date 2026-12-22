@@ -135,7 +135,7 @@ test('re-slot reason relies on the earlier sequence when a single move would lea
     windows: [{ name: 'Night', start: 0, end: 200 * minute }] };
   const plan = E.proposeReslot(input);
   assert.deepEqual(plan.moves.map((move) => move.key), ['G', 'C', 'A', 'B']);
-  assert.equal(plan.moves[3].reason, 'Once C moves in this sequence, B + F leave secondary with no spare. Moving B restores redundancy.');
+  assert.equal(plan.moves[3].reason, 'Once C moves in this sequence, B + F leave secondary with no spare. Moving B gives back the spare.');
   const onlyC = changes.map((change) => change.key === 'C' ? { ...change, ...plan.moves[1].to } : change);
   assert.ok(E.analyze({ ...input, changes: onlyC }).collisions.some((e) => e.id === 'collision:B+F+G'));
 });

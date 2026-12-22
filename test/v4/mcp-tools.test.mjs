@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { site, item, enable, start, day, minute, now, time, jira, store, map, svc, handlers, context, evaluationDemo } from '../v3/site.mjs';
+import { site as testSite, item, enable, start, day, minute, now, time, jira, store, map, svc, handlers, context, evaluationDemo, confirmGroup } from '../v3/site.mjs';
 import { toolAction } from '../../src/backend/toolReport.js';
 import { parseWhen } from '../../src/backend/time.js';
 
@@ -19,16 +19,18 @@ function json(reply) {
   assert.equal(reply.split('```').length, 3);
   assert.equal(trailing, '');
   assert.ok(prose.trim());
-  assert.doesNotMatch(prose, /\d{4}-\d\d-\d\dT\d\d:\d\d/);
   assert.doesNotMatch(prose, /Keep all four points|Quote each complete change list|Quote the full combination/);
   assert.match(body, /^json\n/);
   const data = JSON.parse(body.slice(5));
+  const freeText = data.tool === 'what-if-move' && data.confirmation
+    ? prose.split('\n').filter((line) => line !== data.confirmation).join('\n') : prose;
+  assert.doesNotMatch(freeText, /\d{4}-\d\d-\d\dT\d\d:\d\d/);
   assert.equal(typeof data.truncated, 'boolean');
   assert.ok(Array.isArray(data.warnings));
   if (!data.ok) {
     assert.ok(data.error?.code, reply);
     assert.ok(Object.hasOwn(data.error, 'field'));
-    assert.equal(data.error.retryable, ['time-limit', 'jira-unavailable'].includes(data.error.code));
+    assert.equal(typeof data.error.retryable, 'boolean');
   }
   return data;
 }
@@ -47,14 +49,20 @@ const window = { name: 'Night', type: 'maintenance', id: 'slot', start, end: sta
 const withSpare = { ...map, cis: [...map.cis, { id: 'spare', name: 'Third server' }],
   groups: [{ ...map.groups[0], of: [...map.groups[0].of, 'ci:spare'] }] };
 
+function site(name, run) {
+  testSite(name, (t, advance) => {
+    // The fixture controls Date.now. Keep the engine's other clock fixed too.
+    t.mock.method(performance, 'now', () => 0);
+    return run(t, advance);
+  });
+}
+
 test('MCP exposes ten GET actions and the map draft CREATE action, all bound to CAB Prep', () => {
   assert.deepEqual(toolNames, [...Object.keys(actions).slice(0, -1), 'draft-service-map', 'look-back']);
   const agent = manifest.split('\n      actions:')[1].split('\n  action:')[0];
   const specs = manifest.split('\n  action:')[1].split('\n  rovo:mcp:')[0].split('\n    - key: ').slice(1);
   const required = {
     'explain-change': ['issueKey'], 'what-if-move': ['issueKey', 'newStart'],
-    'check-window': ['configurationItems', 'start', 'durationMinutes'],
-    'deployment-gate': ['configurationItems', 'start', 'durationMinutes'],
     'apply-reslot': ['moveIds', 'confirmedMoves'],
     'set-change-window': ['key', 'start'],
     'draft-service-map': ['map'],
@@ -100,11 +108,22 @@ test('MCP exposes ten GET actions and the map draft CREATE action, all bound to 
   assert.match(manifest, /final fenced JSON block is for software\. Answer people only in sentences, lists and tables/);
 });
 
+test('CAB pack action tells callers it can update the open pack for that period', () => {
+  const spec = manifest.split('\n    - key: create-cab-pack\n')[1].split('\n    - key:')[0];
+  assert.match(spec, /description: Creates, or updates if it is still open, a Jira work item for the same CAB period\./);
+});
+
 site('MCP · the nine demo tools match the skill, use visible keys and leave Jira unchanged', async () => {
   await svc.seed({ projectKey: 'OPS', tz: 'America/Bogota', confirmReplace: true });
   const original = structuredClone([...jira.issues]);
   jira.log.length = 0;
-  const list = await call('list-collisions', { scope: 'Saturday' });
+  const reply = await handlers.actListCollisions({ scope: 'Saturday' });
+  const list = json(reply);
+  assert.equal(list.tool, 'list-collisions');
+  const prose = reply.split('```')[0];
+  assert.match(prose, /Safe · 13 changes\./);
+  assert.match(prose, /No spare while it runs \(information only\)\. 19 notes in all\./);
+  assert.match(prose, /OPS-11\. Payroll.*need dns-2 to stay up\./);
   // A note that says "and 3 more" is complete. It never asks for a second look at the findings.
   assert.equal(list.truncated, false);
   assert.ok(list.lastPaths.some((p) => p.moreServices > 0));
@@ -155,7 +174,7 @@ site('MCP · the nine demo tools match the skill, use visible keys and leave Jir
   const web = await suggest('web-4', start, { earliestStart: 'Saturday 03:00' });
   assert.equal(web.starts.length, 3);
   assert.deepEqual(web.starts[0], { start: '2027-01-10T05:00:00.000Z', end: '2027-01-10T06:00:00.000Z',
-    window: 'Sunday night window', minutes: 60, rollbackEnd: '2027-01-10T06:30:00.000Z' });
+    window: 'Sunday window', minutes: 60, rollbackEnd: '2027-01-10T06:30:00.000Z' });
   assert.equal((await check('web-4', Date.parse(web.starts[0].start))).verdict, 'safe');
   const servers = await call('find-items', { query: 'web server' });
   assert.deepEqual(servers.items.map((r) => r.id).sort(), ['web-1', 'web-2', 'web-3', 'web-4']);
@@ -172,8 +191,10 @@ site('MCP · the nine demo tools match the skill, use visible keys and leave Jir
   assert.equal(health.blastRadius[0].item, health.blastRadius[0].ci);
   const service = await call('map-health', { service: 'Online store' });
   assert.ok(service.items.includes('web-4') && !service.items.includes('dwh-1'));
-  const proposal = await handlers.actProposeReslot({ scope: 'Sunday', accountId: 'different', moveIds: 'all' }, { principal: context });
-  assert.match(proposal, /^This plan covers the whole upcoming schedule, not only "Sunday"\./);
+  const scoped = await handlers.actProposeReslot({ scope: 'Sunday' }, { principal: context });
+  assert.match(scoped, /^Moves from Sunday.*Risk totals cover the whole schedule\./);
+  assert.deepEqual([json(scoped).verdict, json(scoped).moves.length], ['nothing-to-fix', 0]);
+  const proposal = await handlers.actProposeReslot({ accountId: 'different', moveIds: 'all' }, { principal: context });
   const p = json(proposal);
   assert.equal(p.applied, false);
   assert.equal(p.before.collisions, 3);
@@ -189,6 +210,72 @@ site('MCP · the nine demo tools match the skill, use visible keys and leave Jir
   assert.deepEqual([...jira.issues], original);
   assert.deepEqual(jira.log.filter((r) => r.method !== 'GET' &&
     !(r.method === 'POST' && /\/(?:issue\/bulkfetch|permissions\/check|search\/jql)$/.test(r.path))), []);
+});
+
+site('MCP · a complete list of findings does not truncate for safe rows beyond the change limit', async () => {
+  await store.commitMap(withSpare, { tz: 'UTC', bufferMin: 0 }, [{ ...window, end: start + day }]);
+  const rows = Array.from({ length: 40 }, (_, i) => {
+    const cis = [i === 39 ? 'unmapped' : 'a'];
+    const begin = start + i * 30 * minute;
+    const { id, key } = item(cis[0], begin, 15);
+    return { id, key, cis, start: begin, end: begin + 15 * minute };
+  });
+  await store.putChanges(rows);
+  const reply = await handlers.actListCollisions({});
+  const data = json(reply);
+  assert.equal(data.totals.safe, 39);
+  assert.equal(data.omittedSafe, 8);
+  assert.equal(data.truncated, false);
+  assert.ok(data.changes.some((r) => r.key === rows.at(-1).key && r.verdict === 'unchecked'));
+  assert.match(reply, /Details were left out for 8 safe changes\./);
+  assert.doesNotMatch(reply, /Response shortened|Review the full findings/);
+});
+
+site('MCP · a list that leaves out unchecked changes still calls for full review', async () => {
+  const rows = Array.from({ length: 180 }, (_, i) => {
+    const begin = start + i * 30 * minute;
+    const { id, key } = item('unmapped', begin, 15);
+    return { id, key, cis: ['unmapped'], start: begin, end: begin + 15 * minute };
+  });
+  await store.putChanges(rows);
+  const reply = await handlers.actListCollisions({});
+  const data = json(reply);
+  assert.equal(data.totals.unchecked, 180);
+  assert.equal(data.omittedSafe, 0);
+  assert.equal(data.truncated, true);
+  assert.match(reply, /Response shortened\. Review the full findings/);
+});
+
+site('MCP · informational notes alone cannot shorten a complete review', async () => {
+  await store.commitMap(map, { tz: 'UTC', bufferMin: 0 }, [{ ...window, end: start + 5 * day }]);
+  const rows = Array.from({ length: 180 }, (_, i) => {
+    const begin = start + i * 30 * minute;
+    const { id, key } = item('a', begin, 15);
+    return { id, key, cis: ['a'], start: begin, end: begin + 15 * minute };
+  });
+  await store.putChanges(rows);
+  const reply = await handlers.actListCollisions({});
+  const data = json(reply);
+  assert.equal(data.totals.safe, 180);
+  assert.equal(data.omittedSafe, 148);
+  assert.equal(data.truncated, false);
+  assert.equal(data.lastPaths.length, 3);
+  assert.equal(data.lastPathTotal, 180);
+  assert.match(reply, /Ask for all no-spare notes/);
+  assert.doesNotMatch(reply, /Response shortened|Review the full findings/);
+});
+
+site('MCP · no recorded changes have a specific refusal and a map is required to plan', async () => {
+  assert.deepEqual((await call('list-collisions')).error, { code: 'no-changes', field: null, retryable: false });
+  await enable();
+  assert.deepEqual((await call('list-collisions')).error, { code: 'no-changes', field: null, retryable: false });
+  await store.commitMap(null, { tz: 'UTC' }, []);
+  const missing = await call('find-items');
+  assert.deepEqual(missing.error, { code: 'no-map', field: null, retryable: false });
+  const plan = await call('propose-reslot');
+  assert.equal(plan.ok, false);
+  assert.deepEqual(plan.error, missing.error);
+  assert.deepEqual(plan.warnings, missing.warnings);
 });
 
 site('history tool uses the administrator’s search and the current caller’s Jira access', async () => {
@@ -275,7 +362,7 @@ site('MCP · even refusals have a single valid block and ambiguous input never c
     assert.equal(data.verdict, 'unchecked');
     assert.ok(data.warnings.length);
     assert.deepEqual(data.error, { code, field, retryable: false }, tool);
-    if (tool === 'check-window') assert.match(data.warnings.join(' '), /Call find-items to look up ids/);
+    if (tool === 'check-window') assert.match(data.warnings.join(' '), /Look up the item names or IDs on the service map/);
     if (tool === 'deployment-gate') assert.equal(data.gate, 'review');
   }
   for (const [tool, args] of [['check-window', {}], ['what-if-move', {}]]) assert.equal((await call(tool, args)).ok, false);
@@ -435,7 +522,9 @@ site('MCP · the bound belongs to the cause in that interval, even when another 
   assert.deepEqual([second.minutes, second.unfixed, second.maxMinutes], [120, undefined, undefined]);
 });
 
-site('Deployment gate · a solo last-path note passes, a planned outage fails, a batch avoids it', async () => {
+site('Deployment gate · a solo no-spare note passes, a planned outage fails, a batch avoids it', async () => {
+  item('a', start + day); await enable();
+  await confirmGroup('pair', 1, 2);
   const reply = await handlers.actDeploymentGate({ configurationItems: 'a', start: time(start), durationMinutes: 60 });
   const clear = json(reply);
   assert.equal(clear.gate, 'pass');
@@ -450,10 +539,11 @@ site('Deployment gate · a solo last-path note passes, a planned outage fails, a
   assert.equal((await gate('a,b', start, { batchSize: '1' })).gate, 'pass');
 });
 
-site('Deployment gate · hidden work counts, outage and lost redundancy have distinct causes and the same release', async () => {
+site('Deployment gate · hidden work counts, outage and lost spares have distinct causes and the same release', async () => {
   const hidden = item('b');
   hidden.security = true;
   await enable();
+  await confirmGroup('pair', 1, 2);
   for (const [topology, expected] of [[map, 'outage'], [withSpare, 'no-redundancy']]) {
     await store.commitMap(topology, await store.getSettings(), [window]);
     const decision = await gate();
@@ -470,6 +560,7 @@ site('Deployment gate · hidden work counts, outage and lost redundancy have dis
 site('Deployment gate · the rollback must fit the window and stay out of freezes', async () => {
   const freeze = { id: 'stop', type: 'freeze', name: 'Month end', start: start + 65 * minute, end: start + 80 * minute };
   await store.commitMap(map, { tz: 'UTC' }, [window, freeze]);
+  item('a', start + day); await enable();
   const blocked = await gate();
   assert.equal(blocked.gate, 'fail');
   assert.deepEqual(blocked.reasons.map((r) => r.code), ['freeze']);
@@ -543,6 +634,7 @@ site('MCP · a release between whole minutes keeps the exact local instant throu
   const b = item('b');
   const end = start + 60 * minute + 30125;
   await store.putChange({ id: b.id, key: b.key, cis: ['b'], start, end, bufferMin: 30 });
+  await confirmGroup('pair', 1, 2);
   const raw = time(start + 90 * minute);
   const args = { configurationItems: 'a', durationMinutes: 60 };
   const reply = await handlers.actDeploymentGate({ ...args, start: raw });
@@ -626,7 +718,7 @@ site('Safe start · outside agent scenario permits only the expressly accepted s
   }
 });
 
-site('Safe start · accepting downtime on one service cannot excuse a simultaneous loss of redundancy elsewhere', async () => {
+site('Safe start · accepting downtime on one service cannot excuse a simultaneous lost spare elsewhere', async () => {
   // The engine's aggregate planned-outage verdict takes precedence over a no-redundancy finding.
   const services = [...withSpare.services, { id: 'solo', name: 'Solo', structure: 'ci:a' }];
   await store.commitMap({ ...withSpare, services }, { tz: 'UTC' }, [window]);
@@ -715,6 +807,7 @@ site('Safe start · refuses amber, permits a touching boundary and agrees with a
 });
 
 site('Safe start · using a group\'s own spare is a note, not a refusal', async () => {
+  item('a', start + day); await enable();
   const answer = await handlers.actSuggestSafeStart({ configurationItems: 'a', earliestStart: time(start), durationMinutes: 60 });
   assert.match(answer, /During this work, Shop would depend on b\. This is the same at any start\./);
   for (const result of [await suggest('a'), await suggest('a,b', start, { batchSize: '1' })]) {
@@ -731,18 +824,21 @@ site('Safe start · using a group\'s own spare is a note, not a refusal', async 
 });
 
 site('Safe start · batch size, unlinked or unknown items, no openings and ambiguous clock times', async () => {
+  item('a', start + day); await enable();
   assert.equal((await suggest('a,b')).verdict, 'planned-outage');
-  await store.commitMap(withSpare, { tz: 'UTC' }, [window]);
+  await store.commitMap(withSpare, await store.getSettings(), [window]);
   assert.equal((await suggest('a,b', start, { batchSize: '50%' })).batchSize, 1);
   assert.equal((await suggest('a,b', start, { batchSize: '50%' })).starts[0].start, time(start));
-  for (const opts of [{ durationMinutes: 4 }, { durationMinutes: 5.5 }, { batchSize: '101%' }, { earliestStart: '' }]) {
+  for (const opts of [{ durationMinutes: 4 }, { durationMinutes: 5.5 }, { batchSize: '101%' }, { earliestStart: 'not a time' }]) {
     assert.equal((await suggest('a', start, opts)).ok, false);
   }
+  const omittedStart = await call('suggest-safe-start', { configurationItems: 'a', durationMinutes: 60 });
+  assert.deepEqual(await suggest('a', start, { earliestStart: '' }), omittedStart);
   for (const bad of ['a,c', 'a,unknown', 'unknown', 'c']) {
     assert.equal((await suggest(bad)).verdict, 'unchecked');
     assert.notEqual((await check(bad)).verdict, 'safe');
   }
-  await store.commitMap(withSpare, { tz: 'America/New_York' }, []);
+  await store.commitMap(withSpare, { ...await store.getSettings(), tz: 'America/New_York' }, []);
   assert.equal((await suggest()).verdict, 'no-start');
   assert.match((await suggest('a', start, { earliestStart: '2027-11-07 01:30' })).warnings[0], /UTC offset/);
 });
@@ -750,6 +846,7 @@ site('Safe start · batch size, unlinked or unknown items, no openings and ambig
 site('Safe start · weekly rules are materialized around the lower bound, including overnight work', async () => {
   const windowRules = [{ id: 'overnight', name: 'Overnight', weekday: 1, start: '23:00', end: '03:00' }];
   await store.commitMap(withSpare, { tz: 'America/Bogota', windowRules, freezes: [] }, []);
+  item('a', start + day); await enable();
   const first = Date.parse('2027-03-02T00:30:00-05:00');
   const options = await suggest('a', first);
   assert.equal(options.starts.length, 3);

@@ -60,7 +60,7 @@ for (const mode of ['labels', 'text', 'local']) {
     const comments = structuredClone(moved.map((job) => job.comments));
     // The owner reads why it moved: which other change, which service, which times.
     const db = moved.find((job) => job.key === 'OPS-1' || job.summary?.includes('pay-db-2') || job.fields?.summary?.includes('pay-db-2'));
-    assert.match(JSON.stringify(db.comments), /Last Path moved this change from [^"]+ to [^"]+\(Saturday night window\)\./);
+    assert.match(JSON.stringify(db.comments), /Last Path moved this change from [^"]+ to [^"]+\(Saturday window\)\./);
     assert.match(JSON.stringify(db.comments), /At the old times, this change and [A-Z]+-\d+ would together take down Payroll\. The applied plan clears the outage on Payroll\./);
     const { totals: after, changes } = await svc.board();
     assert.deepEqual([after.naive, after.collisions, after.exposures, after.alone, after.downtimeCost], [25, 0, 0, 1, 1500]);

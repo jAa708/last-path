@@ -218,7 +218,7 @@ inFakeSite('The demo tour leads to Payroll, changes k and returns the four san-b
   assert.equal((await vote(1)).ok, true);
   assert.equal((await uiHandler.board({})).data.totals.collisions, 3);
   const action = await actCheckWindow({ configurationItems: 'san-b', start: 'Saturday 01:30', durationMinutes: 60 });
-  assert.match(action, /fits inside the Saturday night window/);
+  assert.match(action, /fits inside the Saturday window/);
   for (const service of ['Online store', 'Payments API', 'Warehouse scanning']) {
     assert.ok(action.split('\n').some((line) => line.startsWith('Outage') && line.includes(service) && line.includes('san-a')));
   }

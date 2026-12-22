@@ -49,7 +49,7 @@ describe('Round 3 board and schedule contracts', () => {
       groups: [{ id: 'g', name: 'Group', k: 1, of: ['ci:a', 'ci:b'] }],
       services: [{ id: 's', name: 'Shop', costPerHour: 600, structure: 'grp:g' }],
     });
-    KV.set('windows', [{ id: 'w-sat', name: 'Saturday night window', start: SAT, end: SAT + 360 * MIN }]);
+    KV.set('windows', [{ id: 'w-sat', name: 'Saturday window', start: SAT, end: SAT + 360 * MIN }]);
   });
 
   test('U1 L15 U11 board renders before mirror and facts, returns admin status and sorts immediately after apply', async () => {

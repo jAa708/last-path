@@ -133,6 +133,7 @@ site('preview, property, board, diagram, sidebar, Rovo, MCP and CAB use the same
 
 site('check-window validates both inputs, rounds percentages once, and never writes', async () => {
   await store.commitMap(pool('ab'), { tz: 'UTC' });
+  item('a', start + 240 * minute); await enable();
   const answer = await check('25%');
   assert.match(answer, /Rolling \(25 % = 2 of 8 items at a time\)/);
   assert.match(answer, /Planned outage/);
@@ -144,7 +145,9 @@ site('check-window validates both inputs, rounds percentages once, and never wri
   assert.match(await check('25%', true), /disagree.*batchSize alone/);
   assert.match(await check(2, false), /disagree/);
   assert.match(await check(2, true, 'a'), /disagree/);
-  for (const bad of [false, [], 0, 2.5, '26pct', '0%', '101%', '-3', null]) assert.match(await check(bad), /whole number.*Nothing was saved/);
+  for (const bad of [false, [], 0, 2.5, '26pct', '0%', '101%', '-3']) assert.match(await check(bad), /whole number.*Nothing was saved/);
+  const noBatch = await check();
+  for (const blank of [null, '', '   ']) assert.equal(await check(blank), noBatch);
   assert.match(await check('50%', undefined, 'a,a,b'), /1 of 2/);
   assert.equal(edits().length, 0);
 });
@@ -198,7 +201,7 @@ site('the demo gives one booking caveat per finding on the board, sidebar, share
   const app = await mount('board', 'App', {}, async () => board);
   app().button('How this was checked').onClick();
   assert.match(app().text, /the longest joint outage each service could have \(up to 70 min per service\)/);
-  assert.match(app().text, /up to \$101700 at risk, at the illustrative rates in your map/);
+  assert.match(app().text, /up to \$101700 at risk, rollback time included, at the illustrative rates in your map/);
   const plan = await svc.propose(context);
   const proposal = await mount('board', 'Plan', { plan });
   proposal().button('How this plan was made').onClick();

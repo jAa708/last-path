@@ -19,7 +19,7 @@ site('Panel · a change stored in Last Path is found, moved and commented withou
   const current = await mount('panel', 'Verdict', app().child('Verdict'), call);
   const panel = () => current(app().child('Verdict'));
   await panel().button('Find a safe time').onClick();
-  assert.match(panel().text, /Sat, Dec 26, 03:00 – 05:00.*Saturday night/);
+  assert.match(panel().text, /Sat, Dec 26, 03:00 – 05:00.*Saturday window/);
   const other = () => JSON.stringify({ ...issue.fields, labels: undefined });
   const before = other();
   await panel().nodes.find(({ type, props }) => type.endsWith('Button') && text(props.children) === 'Use this time').props.onClick();

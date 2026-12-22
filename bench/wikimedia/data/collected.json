@@ -1,0 +1,37 @@
+{
+  "period": [
+    "2025-12-01",
+    "2026-12-01"
+  ],
+  "puppetHead": "f122ffcd41ba10896984ed568327a246de665989",
+  "mapVersionsUsed": 137,
+  "jobs": {
+    "main": 8815,
+    "booked": 5017
+  },
+  "jobsOnListedServers": {
+    "main": 4943,
+    "booked": 885
+  },
+  "reading": {
+    "booked: longer than 24 hours": 502,
+    "booked: steps read": 5536,
+    "booked: under a minute": 2,
+    "depool with no pool within 7 days": 144,
+    "downtime: servers not named": 271,
+    "end without a start: sre.hardware.upgrade-firmware": 2,
+    "end without a start: sre.hosts.downtime": 8,
+    "end without a start: sre.hosts.reboot-single": 4,
+    "end without a start: sre.hosts.reimage": 15,
+    "end without a start: sre.k8s.pool-depool-node": 5,
+    "entries": 53516,
+    "main: longer than 24 hours": 28,
+    "main: steps read": 9044,
+    "main: under a minute": 167,
+    "start without an end: sre.hardware.upgrade-firmware": 9,
+    "start without an end: sre.hosts.downtime": 6,
+    "start without an end: sre.hosts.reboot-single": 11,
+    "start without an end: sre.hosts.reimage": 67,
+    "start without an end: sre.k8s.pool-depool-node": 4
+  }
+}

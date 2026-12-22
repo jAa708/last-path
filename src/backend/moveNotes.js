@@ -33,9 +33,9 @@ function outcome(move, moves, before, after, name) {
       if (!exact) notes.push(cause(event, move, [...cleared, ...open], outage, name));
       const subject = exact ? `Together with ${name(partners[0].id)}'s exact time, this` : 'The applied plan';
       if (cleared.length) {
-        notes.push(`${subject} ${outage ? 'clears the outage on' : 'restores redundancy for'} ${list.format(cleared)}.`);
+        notes.push(`${subject} ${outage ? 'clears the outage on' : 'gives a spare back to'} ${list.format(cleared)}.`);
       }
-      if (open.length) notes.push(`Some ${outage ? 'outage' : 'loss of redundancy'} risk remains for ${list.format(open)}.`);
+      if (open.length) notes.push(`Some ${outage ? 'outage' : 'lost spare'} risk remains for ${list.format(open)}.`);
       if (notes.join(' ').length > 1800) return 'See the board for the full result of the applied moves.';
     }
   }
@@ -52,9 +52,9 @@ function outcome(move, moves, before, after, name) {
 function cause(event, move, services, outage, name) {
   const others = list.format(event.changes.filter((id) => id !== move.id).map(name));
   const single = event.alternativesComplete && event.alternatives.length === 1 && !event.rollingAlternatives;
-  if (!others || !single) return `At the old times, this change was part of ${outage ? 'an outage' : 'a loss of redundancy'} finding${others ? ` with ${others}` : ''}.`;
+  if (!others || !single) return `At the old times, this change was part of ${outage ? 'an outage' : 'a lost spare'} finding${others ? ` with ${others}` : ''}.`;
   return `At the old times, this change and ${others} ${event.unfixed ? 'could' : 'would'} together ${outage
-    ? `take down ${list.format(services)}` : `leave ${list.format(services)} with no redundancy`}.`;
+    ? `take down ${list.format(services)}` : `leave ${list.format(services)} with no spare`}.`;
 }
 
 async function approvalRequest(issue, actor, deadline) {

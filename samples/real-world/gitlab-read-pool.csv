@@ -1,0 +1,15 @@
+# A real pair of read replicas, rebuilt from GitLab's public change record of 3 December 2026.
+# Source: https://gitlab.com/gitlab-com/gl-infra/production/-/work_items/23457
+# The team restarted the members of a database cluster one at a time. Two of them served reads. Their correction says:
+# "Every time a member left the read pool, the remaining one took all the reads". It overloaded and caused an incident.
+# The machine names and the minutes in test/v4/gitlab-read-pool.test.mjs come from that page. GitLab did not take part,
+# has not reviewed this and does not use Last Path.
+# The group has no k on purpose: the question "is 1 of 2 enough?" is the one that decides the answer.
+type,id,name,extra
+service,sec-reads,Reads from the security database
+ci,patroni-sec-v18-103,Read replica 103,type=Database
+ci,patroni-sec-v18-104,Read replica 104,type=Database
+group,g-read-pool,Read replicas of patroni-sec-v18,
+member,g-read-pool,patroni-sec-v18-103
+member,g-read-pool,patroni-sec-v18-104
+depends,sec-reads,g-read-pool

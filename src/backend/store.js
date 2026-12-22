@@ -18,6 +18,8 @@ export const manualSource = () => ({
   mode: 'manual', jql: '', startField: null, endField: null, ciField: null, ciPrefix: '', lastSync: null,
 });
 const PREVIOUS_MAP = 'demo:previous-map';
+const TEAM_FACTS = 'facts-confirmed';
+const DEMO_FACTS = 'facts-confirmed:demo';
 const LOOK_BACK = 'look-back';
 const RESET_MESSAGE = 'The demo schedule is updating. Finish the reset in Last Path setup.';
 const HOUR = { value: 1, unit: 'HOURS' };
@@ -56,14 +58,17 @@ export async function listMapDrafts() {
 
 export async function putMapDraft(data) {
   const active = await listMapDrafts();
-  const slot = active.find((record) => record.accountId === data.accountId)?.key
-    || draftKeys.find((key) => !active.some((record) => record.key === key));
+  const replaced = active.find((record) => record.accountId === data.accountId);
+  const slot = replaced?.key || draftKeys.find((key) => !active.some((record) => record.key === key));
   if (!slot) return { full: true };
   const createdAt = Date.now();
-  const record = { ...data, createdAt, expiresAt: createdAt + DRAFT_TTL.value * 86_400_000 };
+  const { services, ...draft } = data;
+  const record = { ...draft, createdAt, expiresAt: createdAt + DRAFT_TTL.value * 86_400_000 };
   if (Buffer.byteLength(JSON.stringify(record), 'utf8') > MAP_DRAFT_BYTES) return { tooLarge: true };
+  // The names are a receipt for a later replacement. They must not reduce the size allowed for a draft.
+  if (services && Buffer.byteLength(JSON.stringify({ ...record, services }), 'utf8') <= MAP_DRAFT_BYTES) record.services = services;
   await kvs.set(slot, record, { ttl: DRAFT_TTL });
-  return { record };
+  return { record, replaced };
 }
 
 export const deleteMapDraft = (key) => kvs.delete(key);
@@ -371,7 +376,7 @@ export async function publish(rows, drop, settings, options = {}) {
     for (const id of drop) tx = tx.delete(CHANGE_PREFIX + id);
   }
   if (reset) {
-    tx = tx.set(KEYS.topology, bounded(reset.topology)).set(KEYS.windows, bounded(reset.windows)).delete(LOOK_BACK);
+    tx = tx.set(KEYS.topology, bounded(reset.topology)).set(KEYS.windows, bounded(reset.windows)).delete(LOOK_BACK).delete(DEMO_FACTS);
     tx = reset.missing.length ? tx.set('missing', reset.missing) : tx.delete('missing');
   }
   // Rebinding Jira names can update the entire schedule. Flip the staged
@@ -457,7 +462,7 @@ export async function cancelSeed(previous, settings) {
   await deleteChanges(seeding);
   await commitMap(previous, settings);
 }
-export async function commitMap(topology, settings, windows, importedTeam, { clearMapDrafts } = {}) {
+export async function commitMap(topology, settings, windows, importedTeam, { clearMapDrafts, confirmedFacts } = {}) {
   const index = nextIndex(await schedule());
   const staged = index.seeding;
   const demoChanged = (staged && settings.seeded) || settings.removal;
@@ -466,13 +471,14 @@ export async function commitMap(topology, settings, windows, importedTeam, { cle
   delete index.seeding;
   delete index.rollover;
   let tx = kvs.transact().set(SCHEDULE, index).set(KEYS.settings, bounded(settings));
-  if (demoChanged) tx = tx.delete(LOOK_BACK);
+  if (demoChanged) tx = tx.delete(LOOK_BACK).delete(DEMO_FACTS);
   if (staged) tx = tx.delete(PREVIOUS_MAP);
   if (importedTeam) tx = tx.set('team:map', bounded(topology)).set('team:settings', bounded(importedTeam));
   if (topology !== undefined) tx = topology ? tx.set(KEYS.topology, bounded(topology)) : tx.delete(KEYS.topology);
   if (windows !== undefined) tx = windows ? tx.set(KEYS.windows, bounded(windows)) : tx.delete(KEYS.windows);
   if (clearMapDrafts) for (const key of draftKeys) tx = tx.delete(key);
   else tx = await removeReviewedDraft(tx);
+  if (confirmedFacts !== undefined) tx = writeConfirmedFacts(tx, confirmedFacts, settings);
   await tx.execute();
 }
 export async function rollWeek({ changes, windows, settings }) {
@@ -530,6 +536,16 @@ export async function setMissing(ids) { if (ids.length) await kvs.set('missing',
 // ----- cached "facts to verify" (invalidated by edits and live schedule boundaries) -----
 export async function getFactsCache() { return kvs.get('facts-cache'); }
 export async function setFactsCache(v) { if (fits(v)) await kvs.set('facts-cache', v); }
+// A team's imported map still uses the team record if the demo work items are kept during setup.
+const confirmedFactsKey = (settings) => settings.seeded && (!settings.mapSource || settings.mapSource === 'demo') ? DEMO_FACTS : TEAM_FACTS;
+export async function getConfirmedFacts(settings) { return kvs.get(confirmedFactsKey(settings ?? await getSettings())); }
+function writeConfirmedFacts(tx, facts, settings) {
+  const key = confirmedFactsKey(settings);
+  return Object.keys(facts).length ? tx.set(key, bounded(facts)) : tx.delete(key);
+}
+export async function setConfirmedFacts(facts, settings) {
+  await writeConfirmedFacts(kvs.transact(), facts, settings).execute();
+}
 
 // ----- plans (expire after an hour; callers also check createdAt, because expired keys can linger before deletion) -----
 // Rovo confirms times, never an internal id. Remember only which plan each

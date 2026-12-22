@@ -333,7 +333,7 @@ describe('Round 3b server integration', () => {
     assert.match(await svc.changeText(a.key), /already counted as planned downtime/);
   });
 
-  test('V3 unproved participation is conservative across JQL, sidebar, Explain and what-if', async () => {
+  test('V3 excludes a redundant patch across JQL, sidebar, Explain and what-if', async () => {
     const paths = [...'abcdefg'].map((id) => `ci:${id}`);
     paths.push({ all: ['ci:a', 'ci:x'] });
     await store.commitMap({
@@ -343,17 +343,17 @@ describe('Round 3b server integration', () => {
     for (const ci of 'abcdefg') await track(ci);
     const x = await track('x');
     const board = await svc.board();
-    assert.equal(board.totals.safe, 0);
+    assert.equal(board.totals.safe, 1);
+    assert.equal(board.totals.collisions, 1);
     const view = await svc.issueView(subject(x));
-    assert.equal(view.status, 'red');
-    assert.equal(view.collisions[0].alternativesComplete, false);
-    assert.deepEqual(view.collisions[0].partnerSets, []);
-    assert.match(await svc.changeText(x.key), /may contribute/i);
+    assert.equal(view.status, 'green');
+    assert.deepEqual(view.collisions, []);
+    assert.match(await svc.changeText(x.key), /does not combine/i);
     const check = await feat.whatIfMoveText({ issueKey: x.key, newStart: new Date(at(60)).toISOString() });
-    assert.match(check, /Outage.*may contribute.*Shop/);
-    assert.doesNotMatch(check, /Together with|does not combine/);
+    assert.match(check, /does not combine/i);
+    assert.doesNotMatch(check, /Together with|may contribute/i);
     await svc.boardMaintenance();
-    assert.deepEqual([x.props['last-path'].verdict, x.props['last-path'].services], ['outage', 'Shop']);
+    assert.deepEqual([x.props['last-path'].verdict, x.props['last-path'].services], ['safe', '']);
   });
 
   test('V9 the resolver reports a committed edit even if releasing its writer fails', async (t) => {

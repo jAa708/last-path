@@ -1,0 +1,589 @@
+change,start_utc,minutes,aborted,services,database_clusters,says_something_stops,title
+19070,2025-01-03T19:50,5760,1,patroni-ci,patroni-ci-v16,0,[GPRD] Set max_parallel_workers_per_gather to 0 on CI database nodes
+19086,2025-01-07T18:15,240,0,patroni-ci,,0,2025-01-07: GPRD CI - Add a Patroni Replica
+19101,2025-01-09T17:00,30,0,,,0,2025-01-09: Roll out nginx preStop fix
+19104,2025-01-13T01:00,120,0,kube,,0,Replace production zonal GKE clusters node pools with new cgroup v2 enabled node pools
+19018,2025-01-15T01:00,1440,0,kube,,1,2025-01-14: [ops] Rotate Certificate Authority for GKE/Kubernetes Cluster
+19127,2025-01-17T10:00,5,0,,,0,Update username and email for GitLab Admin Bot account
+21078,2025-01-19T11:00,90,0,haproxy,,1,FY26-Q4 HAProxy DR Gameday (outage in us-east1-b)
+18810,2025-01-21T19:30,10,0,,,0,Update prometheus_alert_db_indicators_settings ApplicationSetting with gitlab_sec schema on gprd (production)
+19141,2025-01-23T03:45,60,0,web,,0,2025-01-20: [GPRD] Update cluster database lb configuration for chef nodes and k8s pods post-migration
+19155,2025-01-23T10:30,10,0,,,0,2025-01-23: Index gitlab-org on Zoekt
+19020,2025-01-24T16:00,30,0,registry,,0,[GPRD] Container Registry: Enable Registry Background Migration Process
+19203,2025-01-28T23:00,10,0,console,,0,2025-01-29: Verify SDS availability
+19157,2025-01-29T09:00,20,0,zoekt,,0,2025-01-29 Zoekt assign namespaces
+19201,2025-01-30T15:30,360,0,logging,,0,2025-01-30: Shrink log.gprd.gitlab.net by 10%
+19212,2025-02-03T11:00,30,0,,,0,2025-02-03: [GPRD] Add omnibus active_record_encryption secrets
+19228,2025-02-03T16:00,20,0,zoekt,,0,2025-02-03 Zoekt assign namespaces
+19209,2025-02-03T22:00,1440,0,logging,,0,2025-02-03: Enable Elastic Enterprise
+19123,2025-02-04T11:00,20,0,,,0,Lock the billing relationship for key Google Cloud projects
+19204,2025-02-09T23:00,30,0,,,0,"2025-02-10: Grafana, remove unused Angular plugins"
+19252,2025-02-10T03:30,120,0,redis-cluster-sessions,,0,2025-02-12 [GPRD] Configure application for using redis-cluster-sessions in gprd
+19273,2025-02-11T21:00,120,0,,,0,2025-02-10: [GPRD] Upgrade bastion nodes OS
+19144,2025-02-12T03:00,60,0,web,,0,[GPRD] Enable USE_REDIS_CACHE_STORE_AS_SESSION_STORE environment variable
+19294,2025-02-12T12:00,5,0,,,0,2025-02-12: Enable root_moved_permanently_redirection feature on production
+19120,2025-02-15T02:00,360,0,patroni patroni-ci patroni-registry,,1,[2025-02-15][GPRD]Execute PG minor upgrade 16.6 in Production
+19235,2025-02-17T00:00,30,0,,,0,docs.gitlab.com Hugo launch
+19293,2025-02-17T08:00,60,0,redis-cluster-chat-cache,,0,2025-02-10: Chat Redis instance - Traffic Cessation - Production
+19290,2025-02-19T03:00,5,0,sidekiq,,0,2025-02-12: Fix an invalid record in production DB
+19338,2025-02-21T16:00,60,0,haproxy,,0,[GPRD] HAProxy: Enable dynamic peer discovery
+19392,2025-02-28T13:35,5,0,zoekt,,0,2025-02-28: Reset the state for stuck Zoekt repositories
+19452,2025-03-04T09:00,480,1,,,0,2025-03-04: Test Rollout of Rails 7.1 to gstg-cny and gprd-cny
+19396,2025-03-05T23:00,180,0,haproxy,,0,[GPRD] Upgrade HAProxy Pages to Ubuntu 22.04
+19456,2025-03-11T03:30,30,0,mimir,,0,2025-03-10: Upgrade Mimir to 2.15.0
+19473,2025-03-12T03:30,30,0,mimir,,0,Enable S2 compression in Mimir
+19435,2025-03-12T14:00,120,0,,,0,2025-03-06: Elastic Search monitoring-cluster 8.12.3 -> 8.17.3
+21556,2025-03-18T12:30,30,0,patroni-ci,,0,[C2][GPRD] Add a new CI replica database to the CI patroni cluster in GPRD
+19471,2025-03-21T01:00,360,0,pgbouncer pgbouncer-ci pgbouncer-registry,,0,2025-03-21: [GPRD] Upgrade pgbouncer nodes to Ubuntu 22.04
+19495,2025-03-24T21:30,180,0,haproxy,,0,[GPRD] HAProxy Registry and HAProxy CI Ubuntu 22.04 Upgrade
+19508,2025-03-25T23:00,4320,0,,,0,2025-03-25 - Decommission the `patroni-embedding` database from GSTG and GPRD
+19453,2025-03-27T15:00,480,0,,,0,2025-03-27: Test Rollout of Rails 7.1 to gstg-cny and gprd-cny
+19529,2025-03-28T14:00,120,0,,,0,2025-03-24: Elastic search gitlab-logs-prod 8.12.3 - 8.17.3
+19568,2025-04-01T05:00,20,1,git gitaly,,1,2025-04-07: Add CPU capacity to Gitaly's production canary node (gitaly-cny-01-stor-gprd.c.gitlab-production.internal).
+19596,2025-04-02T11:30,90,1,ci-runners,,0,2025-04-02: Upgrade a single idle (private) runner-manager to Ubuntu 22.04
+19339,2025-04-02T20:00,360,0,,patroni-ci-v14 patroni-main-v14 patroni-registry-v14,0,[GPRD][Sec Decomp] - Phase 4 Rollout - Separate read and write connection for Sec from Main (shared primary host)
+19511,2025-04-03T09:00,35,1,registry,,0,Container Registry: Apply post-deployment migrations in v4.19.0
+19604,2025-04-03T11:30,90,0,ci-runners,,0,2025-04-03: Upgrade a single idle (private) runner-manager to Ubuntu 22.04
+19609,2025-04-03T16:30,60,0,pgbouncer,,0,[GPRD]Adjust pgbouncer-main pool_size (revert change from CR 19339)
+19605,2025-04-06T05:00,20,0,gitaly,,1,2025-04-06: Add CPU capacity to Gitaly's production canary node (gitaly-cny-01-stor-gprd.c.gitlab-production.internal)
+19620,2025-04-07T12:40,5,0,zoekt,,0,2025-04-07: Zoekt re-order enabled namespace records
+19623,2025-04-09T20:30,120,0,patroni-sec,,0,[GPRD]Resolve patroni Pending restart status for patroni-sec cluster
+19634,2025-04-10T02:00,60,0,,,0,2025-04-10 - Update network policies in gprd to allow access to GCE metadata endpoint
+19607,2025-04-10T12:00,210,0,dev-gitlab-org,,1,Upgrade Dev instane to Ubuntu 22.04
+19603,2025-04-14T00:00,120,0,,,0,[GPRD] MAIN database - Tune bgwriter to attempt reducing physical replica lagging
+19659,2025-04-15T06:00,30,0,zoekt,,0,2025-04-15: GPRD: Zoekt: Expand PVCs
+19284,2025-04-19T05:00,120,0,api ci-runners patroni registry sidekiq web web-pages,,1,2025-04-19 06:00 UTC: Decompose GitLab.com's PostgreSQL Database into Main and Sec
+19581,2025-04-19T05:00,120,0,api patroni patroni-sec sidekiq web,,0,[GPRD][Sec Decomp] 2025-04-19 05:00 UTC: Decompose GitLab.com's PostgreSQL Database into Main and Sec
+19407,2025-04-21T17:00,90,0,ci-runners,,0,[GSTG/GPRD] [2025-04-21T18:00:00Z] CI Runners Gameday
+19032,2025-04-21T22:00,10,0,,,0,Update prometheus_alert_db_indicators_settings ApplicationSetting with gitlab_sec schema using patroni-sec on gprd (production)
+19670,2025-04-22T00:00,30,0,patroni,,0,[GPRD] MAIN database - Validate WAL recovery prefetch options for tuning standby WAL streaming
+19677,2025-04-22T00:00,70,0,pgbouncer-ci,,0,[GPRD] Bump default max_client_conn for pgbouncer-ci and pgbouncer-sidekiq-ci
+19704,2025-04-24T00:40,60,0,monitoring,,0,Change Prometheus GRPD regional nodepool
+19716,2025-04-24T13:10,120,0,redis-cluster-queues-meta sidekiq,,0,2025-04-24: Rollout track_sidekiq_concurrency_limit_execution feature flag
+19617,2025-04-28T07:00,240,0,ci-runners,,0,2025-04-06: Upgrade Private non-active Runner Managers OS to Ubuntu 22.04
+19740,2025-04-29T22:00,60,0,patroni-registry,,0,[GPRD]Fix registry pg_sequences check
+19744,2025-05-01T05:30,30,0,,,0,2025-04-30: Add Environment variable to Wiz Sensor Service on Gitaly Nodes
+19719,2025-05-01T20:00,360,0,patroni-sec,,0,[GPRD] patroni-sec - configure snapshots + stand up archive/delayed hosts
+19770,2025-05-07T05:30,30,0,,,0,2025-05-07: Add Environment variable to Wiz Sensor Service on Gitaly Nodes in Prod
+19785,2025-05-08T08:00,120,0,,,0,Upgrade Postgres from 14 to 16 in pre environment
+19789,2025-05-09T11:00,15,0,zoekt,,0,2025-05-09: Zoekt Retry indexing of failed projects
+19728,2025-05-13T02:00,60,0,mimir,,0,Migrate Mimir Ingester to new nodepool
+19799,2025-05-19T08:00,5760,0,http-router,,0,2025-05-19: Production Change HTTP Router Rule Set to Session Token
+19762,2025-05-19T21:00,120,0,ci-runners,,0,2025-05-04: Upgrade Private blue deployment Runner Managers OS to Ubuntu 22.04
+19858,2025-05-20T15:00,15,0,redis-cluster-ratelimiting,,0,Bump maxclients config for redis-cluster-ratelimiting
+19825,2025-05-21T20:00,70,0,pgbouncer,,0,[GPRD]Pgbouncer/Pgbouncer-sidekiq Bump max_client_conn ~20%
+19864,2025-05-22T10:00,10,0,zoekt,,0,"2025-05-22: Update ""Delete offline nodes after"" in Exact Code Search admin settings"
+19591,2025-05-23T04:30,30,0,kas,,0,"kas: rotate observability secret, expires on 2025-05-30"
+19843,2025-05-23T14:00,10,0,,,0,[2025-05-23]: enable composite identify for Duo Workflow
+19870,2025-05-24T10:00,20,0,gitaly,,1,[GPRD] Enable `fast_commit` on canary Gitaly
+19862,2025-05-25T14:00,180,0,patroni,patroni-main-v16,0,2025-05-25 [GPRD] switch 'main' Patroni leader and trigger GCP migration manually of leader and two replicas
+19778,2025-05-26T00:00,30,0,,,0,2025-05-26: Remove Grafana Angular plugins
+19873,2025-05-26T22:00,120,0,console,,0,2025-05-23: [db-benchmarking] Upgrade console nodes OS
+19896,2025-05-27T13:00,30,0,redis-sidekiq,,0,2025-05-27: Increase OS disk size for redis-sidekiq catchall shard
+19897,2025-05-27T15:15,5,0,gitaly,,0,Prune residual empty dirs and temp dirs from gitlab-org/gitlab repo
+19671,2025-05-28T07:00,35,0,registry,,0,Container Registry: Apply post-deployment migrations in registry v4.21.0
+19902,2025-05-28T11:00,10,1,zoekt,,0,2025-05-28: Truncate Zoekt repository table
+19893,2025-05-29T05:00,60,1,customersdot,,1,stgsub and stgsub-ref: Upgrade CloudSQL Instance Customers-DB from Postgres 12 to Postgres 16
+19895,2025-05-30T00:00,30,0,customersdot,,0,prdsub: Enable connection/disconnection logging on customersdot DB
+19910,2025-05-30T05:00,60,0,customersdot,,1,stgsub and stgsub-ref: Upgrade CloudSQL Instance Customers-DB from Postgres 12 to Postgres 16
+19894,2025-06-03T00:00,30,0,,,0,2025-06-02: Grafana 12 Upgrade
+19906,2025-06-03T22:00,240,0,ci-runners,,0,2025-05-28: Upgrade Runners Managers OS to Ubuntu 22.04
+19911,2025-06-04T01:00,120,0,patroni-registry,,0,CR [GPRD] Increase data storage for Patroni Registry nodes
+19905,2025-06-04T03:00,30,0,search,,0,Enable LogsDB mode for all indexes in production Elasticsearch
+19942,2025-06-04T11:30,120,0,zoekt,,1,Index the namespaces with missing zoekt repositories
+19624,2025-06-08T07:00,85,0,customersdot,,1,C1 Upgrade CloudSQL Instance for Customers-DB from Postgres 12 to Postgres 16
+19947,2025-06-08T21:00,60,0,,,1,Upgrade CloudSQL Instance for restore-pubsub and restore-stgsub from Postgres 12 to Postgres 16 in gitlab-restore
+19952,2025-06-09T21:30,180,0,ci-runners,,0,2025-06-05: Upgrade Runners Managers OS to Ubuntu 22.04
+19970,2025-06-10T08:00,10,0,zoekt,,0,2025-06-10: Zoekt: Clear delete_repo task backlog
+19953,2025-06-11T03:00,30,0,customersdot,,0,Disable public IP address on CustomersDB (stgsub & stgsub-ref)
+19985,2025-06-11T14:00,10,0,zoekt,,0,2025-06-11: Zoekt: Clear delete_repo task backlog
+19989,2025-06-15T16:00,20,0,,,0,[GPRD] Enable language server version restrictions for 4.17.0 and earlier
+19967,2025-06-15T23:00,180,0,ci-runners,,0,2025-06-09: Upgrade Runners Managers OS to Ubuntu 22.04
+19999,2025-06-16T10:00,90,0,sidekiq,,0,2025-06-13: upgrade nodepool and deploy import-shared-storage sidekiq shard for shared storage jobs in gprd
+20008,2025-06-17T01:30,180,0,ci-runners,,0,2025-06-16: Upgrade Runners Managers OS to Ubuntu 22.04
+20010,2025-06-17T06:30,30,0,,,0,2025-06-17: Enable Wiz Sensor on Canary Node
+19872,2025-06-17T08:00,240,0,patroni,,0,"C1 - GPRD - MAIN database - test changing wal_compression from ""on"" (pglz) to ""lz4"""
+19962,2025-06-18T01:00,90,0,console,,0,2025-06-08: [GPRD] Upgrade console nodes OS
+20031,2025-06-18T14:00,5,0,search,,0,2025-06-18: Delete unused advanced search indices
+19889,2025-06-18T21:00,120,0,haproxy,,0,2025-05-26: [GPRD] Increase regional LB draining timeout
+19979,2025-06-23T01:00,20,0,customersdot,,0,Disable public IP address on CustomersDB (prdsub)
+20019,2025-06-23T22:00,180,0,ci-runners,,0,2025-06-17: Upgrade Runners Managers OS to Ubuntu 22.04
+19938,2025-06-24T01:00,60,0,patroni,patroni-main-v16,0,C2 - GPRD - Revert CR #19670 - Revert WAL recovery prefetch and decode buffer to their original values on nodes 106 and 107
+20059,2025-06-24T21:00,120,0,ci-runners,,0,2025-06-23: Upgrade Runners Managers OS to Ubuntu 22.04
+20063,2025-06-25T10:30,30,0,cloud-sql ops-gitlab-net,,0,2025-06-25: Upgrade ops-central CloudSQL instance to Enterprise Plus
+20064,2025-06-26T09:30,60,0,sidekiq,,0,[gprd] - Enable LABKIT_METRICS_ENABLED (sidekiq)
+20020,2025-06-26T13:00,90,0,ci-runners,,1,2025-06-26 [GPRD] FY26-Q2 CI Runners Gameday
+20065,2025-06-26T13:30,60,0,web,,0,[gprd] - Enable LABKIT_METRICS_ENABLED (web)
+20105,2025-07-02T12:00,180,0,patroni,,0,[GPRD] - Add a Patroni replica node for the main cluster
+20109,2025-07-02T18:00,90,0,patroni,,0,[2025-07-02 18:00 UTC]: C1 - GPRD - MAIN database - Add PgBouncer Instance and Reduce DB Connection Pool Sizes
+20040,2025-07-03T18:00,30,0,,,1,Enable SSL for restore-pubsub and restore-stgsub in gitlab-restore
+20102,2025-07-04T01:00,10,0,vault,,1,2025-07-04: Fix the Vault private service connect target to point to the internal Istio ingress
+20088,2025-07-04T04:00,20,0,patroni patroni-ci patroni-registry patroni-sec,,0,C1 - GPRD - MAIN database - Change wal_compresion to lz4
+20048,2025-07-04T11:00,90,1,,,0,2025-07-04: Deploy import-shared-storage sidekiq shard with taints and tolerations in gprd
+20119,2025-07-04T11:00,90,0,,,0,2025-07-04: [gprd] Deploy import-shared-storage sidekiq shard with taints and tolerations
+22457,2025-07-07T00:30,30,0,patroni patroni-ci patroni-registry,,0,[GPRD] Switch console-ro node to systemd-resolved for Consul name resolution
+20134,2025-07-08T15:15,720,0,,,0,Re-enable Security::AnalyzersStatus::SettingChangedUpdateWorker
+20139,2025-07-09T14:30,30,0,registry,,0,[GPRD] Container Registry: Re-Enable Registry Background Migration Process (part 2)
+20129,2025-07-09T15:30,60,0,,,0,2025-07-07: Add logrotate recipe to all environments
+20084,2025-07-10T01:00,360,0,consul patroni,,0,2025-07-10: Renew CA certificate for Consul in gprd
+20158,2025-07-11T13:00,60,1,redis,,0,"2025-07-11: Increase tcp-backlog on cache,chat-cache,database-lb, feature-flag, queues-meta"
+20176,2025-07-11T18:30,240,0,patroni patroni-ci,,0,gprd - increase file handle limits on main and CI
+20062,2025-07-14T23:00,180,0,ci-runners,,0,2025-06-24: Upgrade tamland and qa Runners Managers OS to Ubuntu 22.04
+20188,2025-07-15T10:30,60,0,redis,,0,2025-07-15: Increase repl-backlog-size in production
+20070,2025-07-15T17:00,30,0,zoekt,,0,2025-06-25: GPRD: Zoekt: Expand PVCs to 3Ti
+20210,2025-07-17T08:30,10,1,search,,0,Re-run the ES migration `re_introduce_backfill_vulnerabilities` to speed up vulnerabilities indexing
+20214,2025-07-17T15:10,120,1,search,,0,2025-07-17: Advanced Search: Re-index vulnerabilities using a script
+20219,2025-07-18T09:30,120,1,search,,0,2025-07-18: Advanced Search: Re-index vulnerabilities using a script [Attempt 2]
+20208,2025-07-21T01:00,180,0,ci-runners,,0,2025-07-16: Upgrade Runners Managers [macos] OS to Ubuntu 22.04
+20220,2025-07-22T02:00,120,0,kube,,1,2025-07-22: Rebuild the zonal GKE cluster gprd-us-east1-b
+20198,2025-07-22T08:00,30,0,,,0,Update Cloudflare ruleset for `cloud.gitlab.com` to return HTTP 404 errors for unmatched paths
+20241,2025-07-22T11:00,120,0,redis,,0,"2025-07-22: Revert tcp-backlog increase on ratelimiting,cache"
+20218,2025-07-22T21:00,180,0,ci-runners,,0,2025-07-17: Upgrade Runners Managers [macos stage 2] OS to Ubuntu 22.04
+20228,2025-07-25T02:00,180,0,kube,,1,2025-07-25: Rebuild the zonal GKE cluster gprd-us-east1-c
+20248,2025-07-29T01:00,90,0,ci-runners,,0,2025-07-23: Update TLS certificates used by ci-gateway internal load balancers
+20229,2025-07-31T03:00,240,0,kube,,1,2025-07-31: Rebuild the zonal GKE cluster gprd-us-east1-d
+20286,2025-08-01T06:40,15,0,redis-cluster-ratelimiting,,0,[GPRD] Enable Lazy Freeing for redis-cluster-ratelimiting
+20292,2025-08-01T16:00,15,0,,,0,Run rake task to resend failed AutoRenew payment notification emails CustomersDot Production
+19701,2025-08-03T14:00,720,0,,,0,[GPRD][Sec Decomp] Truncate gitlab_sec tables in main (and vice-versa)
+20074,2025-08-05T11:00,120,0,cloud-sql ops-gitlab-net,,0,2025-08-05: [OPS] Upgrade ops-central CloudSQL instance to PostgreSQL v16
+22666,2025-08-10T09:00,60,0,sidekiq,,0,Route Ai::DuoWorkflows::ProcessAuditEventsWorker to the quarantine Sidekiq shard in gprd
+20311,2025-08-11T00:15,30,0,monitoring stackdriver,,0,2025-08-07: Enable Stackdriver ingest delay
+20319,2025-08-11T19:30,10,0,zoekt,,0,2025-08-08: Zoekt: Remove unused PVCs
+20315,2025-08-13T01:00,30,0,,,1,[C1][GPRD] VACUUM FULL on pg_statistic/pg_attribute
+20336,2025-08-13T09:00,180,0,ci-runners,,0,2025-08-13: macos runners to 18.3.0~pre.87.gba3a15f2
+20344,2025-08-18T13:30,120,0,,,0,Backfill renewal_term_period_type for Zuora Local Subscriptions on CustomersDot Production
+20358,2025-08-19T09:00,4320,0,patroni-registry,,0,GPRD - Build Patroni registry v17 Archive and Delayed DB hosts
+20426,2025-08-26T23:30,15,0,cloudflare,,0,2025-08-26: add auth.aws.gitlab.com to the SAN
+20389,2025-08-27T03:00,90,0,ci-runners,,1,2025-08-27: FY26-Q3 CI Runners Gameday
+20430,2025-08-27T09:00,120,1,ci-runners,,0,2025-08-27: macos runner host AMI upgrade and runner to 18.4.0~pre.57.gb4cc0820-1
+20380,2025-08-27T13:20,30,0,patroni,,0,[GPRD][2025-08-27] Change ownership of incident_19206_merge_request_diffs_trigger_function
+20435,2025-08-27T19:00,90,0,ci-runners,,0,2025-08-27: macos runners update to 18.3.0~pre.128.g86b6c639-1 and host images upgrade
+20443,2025-08-28T17:00,60,0,patroni-ci,,0,[gprd] Add a new CI replica database to the CI patroni cluster in GPRD
+20405,2025-08-29T14:00,10080,0,ai-gateway customersdot,,0,Rotate JWT signing keys in CDot Production
+20296,2025-08-31T12:00,80,0,gitaly,,1,Gitaly Storage Node Upgrade (Day 3)
+20453,2025-09-03T11:00,120,1,,patroni-main-v16,0,[gprd] Fix chef converging on VMs
+20462,2025-09-05T08:00,20160,0,git,,0,Migrate `gitlab-org/gitlab` to use the reftable backend
+20500,2025-09-09T13:00,10,0,haproxy,,0,2025-09-09: Gracefully shut down HAProxy on haproxy-main-09-lb-gprd.c.gitlab-production.internal
+20481,2025-09-12T10:00,30,0,api haproxy web,,0,2025-09-12: Remove prefix-based routing for gitlab-org to cny
+20498,2025-09-13T12:00,15,0,,,0,[GPRD] Remove FK in merge_request_diff_commits table
+20472,2025-09-16T17:00,120,0,,patroni-main-v16,0,[gprd] Fix chef converging on Patroni VM
+20539,2025-09-17T00:30,30,0,cloudflare,,0,2025-09-17: Migration of auth.[gcp|token].gitlab.com from Cloudflare Load Balancer to Proxied DNS
+20509,2025-09-17T07:00,120,0,patroni-registry,,0,2025-09-17 [GPRD] Increase the Patroni Registry Database size from 3.5TB to 5.1TB
+20550,2025-09-17T12:30,30,0,registry,,0,"[pre, staging, production] Test CI pipeline for executing post deploy migrations"
+20559,2025-09-18T10:00,120,0,redis,,0,"2025-09-17: Enable Lazy Freeing on Redis Clusters (cluster-chat-cache, feature-flag, queues-meta, registry)"
+20574,2025-09-18T19:30,5760,0,patroni-sec,,0,2025-09-18: GPRD - Rebuild Patroni Sec Archive and Delayed DB Host to Optimize Disk Storage Costs
+20567,2025-09-19T08:00,14400,0,redis-cluster-queues-meta redis-cluster-ratelimiting redis-cluster-shared-state sidekiq,,0,2025-09-19: Enable Sidekiq circuit breaking and concurrency limit related feature flags
+20595,2025-09-24T09:00,240,0,kube,,0,Upgrade Production GKE cluster Node Pools to v1.33
+20638,2025-10-01T06:00,30,0,kube,,0,2025-10-01: Migrate cert-manager from Flux+Helmfile to ArgoCD
+20603,2025-10-02T07:30,90,0,,,1,FY26-Q3 HAProxy DR Gameday (outage in us-east1-c)
+20653,2025-10-03T05:00,15,0,,,0,2025-10-03: Migrate Grafana from Helmfile to ArgoCD
+20657,2025-10-06T02:00,30,0,external-dns,,0,2025-10-06: Migrate external-dns from Flux+Helmfile to ArgoCD
+20587,2025-10-07T09:00,90,0,ci-runners,,0,2025-10-07: macos runners update to 18.4.0~pre.115.gb2218bab-1 and job images upgrade
+20660,2025-10-08T08:00,120,0,,,0,CR: Enable feature flag `stop_writing_builds_metadata`
+20580,2025-10-08T17:00,20,0,,,0,[GPRD] Enable Secret Push Protection on remaining GitLab owned groups
+20685,2025-10-08T21:00,10,0,,,0,Update name of composite identify for Duo Workflow
+20700,2025-10-14T02:00,30,0,logging,,0,2025-10-14: Migrate fluentd-elasticsearch from Tanka to ArgoCD
+20731,2025-10-17T14:30,30,0,,,0,[gprd] Repair chef-client converge issues with gitlab-ee on delayed main replica
+20734,2025-10-17T19:00,30,0,,,0,2025-10-17: Clear redis cache for legacy_onboarding experiment
+20742,2025-10-20T10:00,5,0,,,0,[Feature flag]: Rollout of `allow_immediate_namespaces_deletion` feature flag
+20733,2025-10-20T14:00,30,0,redis,,0,2025-10-20: [gprd] Decommission redis-registry-cache sentinel
+20744,2025-10-21T00:30,30,0,logging,,0,Migrate fluentd-archiver to vector for gprd
+20746,2025-10-21T02:00,15,0,plantuml,,0,2025-10-21: Migrate PlantUML deployment from Tanka to ArgoCD
+20755,2025-10-22T13:00,300,0,redis,,0,[GPRD] Rollout cupcake-rdb to Redis clusters
+20669,2025-10-23T11:00,60,0,patroni,,0,[GPRD] Upgrade gitlab-patroni version to 1.7.6 and gitlab_walg to 1.1.5
+20645,2025-10-23T13:00,480,1,,,0,"2025-10-23: Test Rails 7.2 Rollout (gstg-cny, gprd-cny)"
+20761,2025-10-24T01:00,15,0,woodhouse,,0,2025-10-24: Migrate woodhouse from Tanka to ArgoCD
+20751,2025-10-24T05:00,240,0,patroni,patroni-main-v16,0,[GPRD] Manually Trigger the GCP migrations for a node in 'main' Patroni DB
+20439,2025-10-24T16:00,5760,0,patroni-sec,,0,[GPRD] [2025-10-24 to 2025-10-28] - Upgrade PostgreSQL to PG17 - sec database
+20720,2025-10-27T17:45,30,0,,,0,Customer Zero: Verify Vulnerability Data Retention Contingency Plan
+20764,2025-10-28T02:00,15,0,,,0,2025-10-28: Migrate delivery-metrics from Tanka to ArgoCD
+20773,2025-10-28T04:00,30,0,patroni-ci,,0,[gprd] Add a new CI replica database to the CI patroni cluster in GPRD
+20777,2025-10-28T12:00,30,0,redis,,0,[GPRD] Enable SKIP_CREDENTIALS_FETCH for Redis clusters
+20783,2025-10-29T01:30,30,0,mimir,,0,Mimir - Add early head compaction based on in memory series.
+20785,2025-10-30T02:00,15,0,redis-pubsub,,0,2025-10-30: Migrate redis-pubsub gprd from Tanka to ArgoCD
+20786,2025-10-30T03:00,15,0,,,0,2025-10-30: Migrate external-secrets from Helmfile to ArgoCD
+20789,2025-10-30T09:00,480,0,,,0,"2025-10-30: Test Rails 7.2 Rollout (gstg-cny, gprd-cny)"
+20787,2025-10-31T07:45,5,0,,,0,2025-10-30: [GPRD] Update DB duration limit in application settings
+20814,2025-11-07T09:00,480,1,,,0,2025-11-07: Rails 7.2 Manual Rollout to production
+20792,2025-11-10T23:00,30,0,incident-io pingdom,,0,2025-11-10: Cut over from PagerDuty to incident.io On Call
+20838,2025-11-13T20:00,240,0,,,0,Update GitLab Runner to version 18.4.0~pre.246.g71914659-1 across all Linux and MacOS GitLab.com Hosted Runner shards
+20825,2025-11-14T09:00,480,0,,,0,2025-11-14: Rails 7.2 Manual Rollout to production
+20850,2025-11-17T13:00,10,0,ci-runners,,0,2025-11-17: Add new tag to the `small-amd64` runners
+20855,2025-11-19T02:00,30,0,argocd,,1,2025-11-19: Migrate ArgoCD from ops-gitlab-gke cluster to ops-central cluster
+20795,2025-11-19T09:00,60,0,patroni-ci,patroni-ci-v17,0,[GPRD] Manually upgrade postgresql extension `pg_stat_kcache` to version 2.3.1 on patroni-ci-v17 cluster
+20597,2025-11-20T20:00,10,0,,,0,Run migration to self-migrate gitlab owned projects to not use pipeline variables
+20884,2025-11-25T09:00,30,0,patroni-registry,,0,[GPRD] Add a new replica to the container registry patroni cluster in gprd environment
+20888,2025-12-01T12:00,420,1,,,0,"2025-12-01: Test Rollout of Ruby 3.3 to gstg-cny, gprd-cny and gstg-ref"
+20891,2025-12-02T00:00,240,0,patroni,,0,C2 - GPRD - Test C4 + Hyperdisk with Production Workload - Patroni-MAIN
+20896,2025-12-02T05:00,90,0,,,0,[GPRD] [2025-12-02] - Create PostgreSQL PG17 infrastructure - main database
+20894,2025-12-02T09:00,30,0,patroni-registry,,0,[gprd] Configure auto_explain for Patroni Registry DB
+20918,2025-12-03T11:00,420,0,,,0,"2025-12-03: Test Rollout of Ruby 3.3 to gstg-cny, gprd-cny and gstg-ref"
+20902,2025-12-04T13:20,2,0,,,0,Enable content embeds in Markdown on GitLab.com
+20440,2025-12-05T16:00,5760,1,patroni,,0,[GPRD] [2025-12-05 to 2025-12-09] - Upgrade PostgreSQL to PG17 - main database
+20558,2025-12-08T03:45,30,0,mimir,,0,Upgrade Mimir to 2.17.3
+20977,2025-12-10T05:00,15,0,,,0,"Change gold plan CI active jobs limit to 100,000"
+20978,2025-12-10T12:35,10,0,search,,0,Re-run the ES migration `backfill_token_status_by_report_types_in_vulnerabilities` as there was a default value bug
+20986,2025-12-18T10:00,30,0,patroni,,0,[GPRD] Merge the MR on chef-repo to fix the GCE DNS resolving issues on Ubuntu 22.04 patroni servers
+21012,2025-12-22T11:00,120,1,,,1,2025-12-22: [STG]Disable Advanced code search
+21009,2025-12-23T09:00,90,0,,,0,2025-12-23 Deploy to GitLab.com in Holiday PCL
+21010,2025-12-29T09:00,90,0,,,0,2025-12-29 Deploy to GitLab.com in Holiday PCL
+21051,2026-01-07T10:00,60,0,ci-runners,,0,2026-01-07: CI macOS runners to version 18.7.0~pre.433.g3a5f2314
+20969,2026-01-08T13:00,480,1,,,0,2026-01-08: Rollout Ruby 3.3 to Production
+21077,2026-01-16T09:15,20,1,,,0,[GPRD] Detach ci_builds_metadata partitions - aborted
+21076,2026-01-17T11:00,210,0,redis-pubsub,,0,[GPRD] Migrate redis-pubsub from K8s to VM
+21055,2026-01-18T08:00,60,0,redis redis-sidekiq,,0,[Production ] Reboot redis-sidekiq-* and redis-* for kernel update.
+21045,2026-01-21T00:00,10,0,,,0,2026-01-21: [STG] Update `terraform_state_encryption_enabled` to false in application settings
+21104,2026-01-21T05:00,60,0,,,0,[GPRD] Re-initialise Teleport agents on gitaly-*-stor-gprd hosts
+21123,2026-01-22T11:00,120,0,,,1,2026-01-22: [STG] Disable Advanced code search
+21065,2026-01-22T12:00,480,0,,,0,2026-01-22: Rollout Ruby 3.3 to Production
+21114,2026-01-22T17:00,10,0,incident-io,,0,2026-01-22: Rotate incident.io service account GitLab token
+21115,2026-01-22T17:00,5,0,,,0,2026-01-22: rollout `sign_in_form_vue` feature flag
+20863,2026-01-25T00:00,15,0,,,0,2026-01-25: Run bigint column swap on merge_requests migration stage 2
+21141,2026-01-26T14:00,30,1,,,0,Enable Topology Service client for production GitLab application
+21074,2026-01-26T23:00,5,0,incident-io,,0,2026-01-13: test routing GitLab.com ci-runners alerts to Runners Platform escalation
+21128,2026-01-28T04:00,10,0,,,0,2026-01-28: [PRD] Update `terraform_state_encryption_enabled` to false in application settings
+21057,2026-01-28T18:00,30,0,,,0,Remove unused Chef environments
+21151,2026-01-30T00:00,30,0,incident-io,,0,2026-01-27: start routing CI Runners alerts for GitLab.com to Runners Platform team
+21169,2026-01-30T08:30,120,0,patroni,,0,[GPRD] [2026-01-31 ] - TEST Upgrade PostgreSQL to PG17 - main database
+21090,2026-02-05T08:00,45,0,,,0,[GPRD] Truncate ci_builds_metadata partitions
+21150,2026-02-11T00:00,240,0,kube,,1,2026-02-11: Upgrade production GKE clusters to v1.34
+21255,2026-02-11T18:00,2880,0,api internal-api web websockets,,0,Enable Workhorse health check listener for all deployments
+21249,2026-02-11T23:00,1450,0,web-pages,,0,2026-02-11: Uploade wildcard TLS certificate *.gitlab.io
+21271,2026-02-13T00:00,15,0,pulp,,0,2026-02-13: Migrate Pulp from Helmfile to ArgoCD
+21288,2026-02-14T15:00,60,0,ci-runners,,0,2026-02-14: macOS runners deployment for macos-26-xcode-26
+21297,2026-02-17T15:00,5,0,search,,0,Notes index: Revert the `index.max_terms_count` changes
+20964,2026-02-17T19:00,120,0,,,0,2026-02-17: Upgrade Elasticsearch monitoring-cluster 8.17.4 -> 8.19.11
+21283,2026-02-17T23:00,10,0,,,0,Delete duplicated default security scan profile
+21302,2026-02-18T01:00,15,0,kube,,0,2026-02-18: Migrate KEDA from Helmfile to ArgoCD
+21313,2026-02-18T02:00,15,0,kube,,0,2026-02-18: Migrate PriorityClasses from Helmfile to ArgoCD
+21314,2026-02-18T05:00,45,0,mimir,,0,Enable distributed tracing for Mimir
+21270,2026-02-20T00:00,60,0,kube,,0,2026-02-20: Migrate gprd-us-east1-d GKE cluster node pools to N4D
+21318,2026-02-20T10:00,20,0,argocd,,0,2026-02-19: Migrate wiz-sensor from Helmfile to ArgoCD
+21349,2026-02-20T19:00,60,0,customersdot,,0,Run scripts on CDot to create SF Opportunity
+21339,2026-02-23T01:00,30,0,logging,,0,Rollout Vector to replace fluentd in GPRD GKE Clusters
+21343,2026-02-23T02:00,15,0,kube,,0,2026-02-23: Migrate vault-k8s-secrets from Helmfile to ArgoCD
+21219,2026-02-23T18:00,30,0,,,0,Remove Chef roles from server that are no longer in the Chef-Repo
+21358,2026-02-24T01:00,15,0,kube ops-gitlab-net,,0,2026-02-23: Migrate gitlab-runner (ops) from Helmfile to ArgoCD
+21334,2026-02-24T10:00,15,0,argocd,,0,2026-02-19: Migrate reloader from Helmfile to ArgoCD
+21368,2026-02-25T02:00,15,0,kube ops-gitlab-net,,0,2026-02-25: Migrate ops.gitlab.net from Helmfile to ArgoCD
+21391,2026-02-26T06:30,15,0,monitoring,,0,Migrate Prometheus Remote Write endpoint to internal gateway
+21378,2026-02-26T08:00,30,0,,,0,2026-02-26: Disable URLCache dry-run mode for Container Registry
+21372,2026-02-26T10:00,45,0,argocd consul,,0,Migrate consul-exporter from Helmfile to ArgoCD
+20966,2026-02-27T19:00,120,0,,,0,2026-02-27: Upgrade Elasticsearch gitlab-logs-prod 8.17.3 -> 8.19.11
+21402,2026-03-02T04:30,6,0,,,0,Increase gitlab-pages authCookieSessionTimeout to 60m
+21390,2026-03-03T03:00,10,0,kube,,0,2026-03-03: Add additional secondary IP ranges for pods in production GKE clusters
+20908,2026-03-04T10:30,90,0,registry,,0,Increase container-registry notifications HTTP timeout to 2.5s
+20972,2026-03-04T19:00,120,0,,,0,2026-03-04: Upgrade Elasticsearch monitoring-cluster 8.19.11 -> 9.3.1
+21392,2026-03-05T08:00,50,0,registry,,0,2026-03-05: Enable workload identity and Signed URL caching for container-registry in gprd-cny
+21456,2026-03-06T00:00,20,0,istio,,0,2026-03-06: Migrate Istio from Helmfile to ArgoCD
+21463,2026-03-06T04:00,20,0,kube,,0,2026-03-06: Migrate OAuth2-Proxy from Helmfile to ArgoCD
+21489,2026-03-09T12:00,5,0,,,0,2026-03-09: Update GitLab.com's security.txt file
+21393,2026-03-10T10:00,45,0,argocd,,0,Migrate x509-certificate-exporter from Helmfile to ArgoCD
+21469,2026-03-10T16:00,60,0,patroni-ci,patroni-ci-v17,0,Fix Chef convergence on patroni-ci-v17-102-db-gprd by removing legacy gitlab_pre apt repo
+21496,2026-03-11T00:00,20,0,kube,,0,2026-03-11: Migrate kube-dns from Helmfile to ArgoCD
+21510,2026-03-12T05:30,30,0,pgbouncer,,0,[GPRD] Increase the non-urgent sidekiq pgbouncer pool size from 15 → 20
+21514,2026-03-12T10:00,20,0,argocd,,0,2026-03-12: Migrate reloader from Helmfile to ArgoCD (remaining environments)
+21509,2026-03-13T00:00,120,0,kube,,0,2026-03-13: Migrate gprd-us-east1-b GKE cluster node pools to N4D
+21541,2026-03-16T02:00,20,0,camoproxy,,0,2026-03-16: Migrate Camoproxy from Helmfile to ArgoCD
+21563,2026-03-17T22:00,30,0,gitaly,,0,Prod: Roll out using libp2p yamux library on gitaly fleet-wide
+21581,2026-03-18T04:00,20,0,atlantis,,0,2026-03-18: Migrate Atlantis from Helmfile to ArgoCD
+21494,2026-03-18T07:30,120,0,registry,,0,2026-03-18: Enable workload identity and Signed URL caching for container-registry in gprd
+21516,2026-03-18T14:00,30,0,search,,1,Add more data nodes to Elasticsearch cluster used for Advanced Search
+21587,2026-03-18T19:30,120,0,patroni-ci,patroni-ci-v17,0,[C2][GPRD] Add a new CI replica database to the CI patroni cluster in GPRD (node 110)
+21593,2026-03-19T03:00,15,0,mimir,,0,Downscale Mimir Store Gateways
+21592,2026-03-19T07:00,360,0,patroni-ci,,0,[C2] Emergency Hardware Replacement: CI Database Cluster Upgrade (N2 to C4)
+21576,2026-03-19T16:00,60,0,,,0,2026-03-17: Replace PackageCloud installation scripts with Pulp
+21604,2026-03-20T04:00,20,0,vault,,0,2026-03-20: Migrate Vault from Helmfile to ArgoCD
+21546,2026-03-20T08:00,180,0,,,0,Enable Topology Service client for production GitLab application
+21585,2026-03-20T10:00,30,0,argocd,,0,Migrate gitlab-agent from Helmfile to ArgoCD
+21497,2026-03-24T10:00,45,0,argocd,,0,Migrate nats from Helmfile to ArgoCD
+21619,2026-03-24T13:30,5,0,,,0,Enable external MCP feature for gitlab-com group
+21611,2026-03-25T05:30,30,0,pgbouncer-ci,,0,[GPRD] Increase gitlabhq_production_sidekiq urgent pgbouncer pool size (35 → 40) in CI
+21607,2026-03-26T19:00,30,0,patroni,patroni-main-v17,0,"Drop the ""logical_test""/""nik_test_activity""/""pgcheckums_test"" table and logical_test_id_seq sequence"
+21643,2026-03-27T01:00,20,0,consul,,0,2026-03-27: Migrate Consul from Helmfile to ArgoCD
+21656,2026-03-31T03:00,120,0,kube,,0,2026-03-31: Migrate gprd-us-east1-c GKE cluster node pools to N4D
+21571,2026-03-31T17:00,30,0,,,0,gprd: remove stale Chef nodes from gprd environment
+21668,2026-03-31T23:00,60,0,clickhouse,,0,2026-03-31: Migrate `clickhouse-operator` to ArgoCD
+21572,2026-04-01T13:00,30,0,,,0,pre: Remove stale Chef nodes from pre environment
+21693,2026-04-02T02:00,60,0,monitoring runway,,0,2026-04-02: Migrate runway-exporter to ArgoCD
+21701,2026-04-02T04:30,30,0,,,0,2026-04-02: [gprd] Install alter_new_sequences_max_value trigger on the production databases
+20974,2026-04-03T18:00,120,0,,,0,2026-03-13: Upgrade Elasticsearch gitlab-logs-prod 8.19.11 -> 9.3.1
+21699,2026-04-06T03:30,45,0,,,0,2026-04-02: [gprd] Alter the sequence range on the production database
+21700,2026-04-08T00:30,240,0,kube,,1,2026-04-08: Upgrade production GKE clusters to v1.35
+21713,2026-04-08T04:00,30,0,,,0,2026-04-06: [gprd] Start claiming unique attributes on production instance
+21285,2026-04-08T07:00,90,0,ci-runners,,1,2026-04-08: FY27-Q1 CI Runners Gameday
+21654,2026-04-08T14:00,30,0,,,0,Enable Security Manager default role
+21688,2026-04-09T17:30,180,0,patroni patroni-ci,,0,Release gitlab-patroni 1.10.3 to GPRD environment
+21427,2026-04-12T23:30,20,0,,,0,2026-04-12: Run bigint column swap on merge_requests bigint migration stage 3
+21718,2026-04-13T00:00,180,0,patroni-ci,,0,[GPRD][Patroni-CI Hardware Optimisation] Phase 1 - Add nodes 01 and 20 (c4-std-48) and 21-24 (c4-hm-144) into cluster
+21687,2026-04-13T10:00,30,0,argocd,,0,2026-04-13: Migrate teleport-agent from Helmfile to ArgoCD
+21613,2026-04-15T04:00,480,0,pgbouncer,,0,[C2][GPRD] pgbouncer clusters: System patching and kernel reboot
+21780,2026-04-15T08:00,60,0,,,0,Enable Siphon for a short period of time on PRD Primary
+21803,2026-04-15T18:00,2,0,search,,0,Commits index: Revert the index.max_terms_count changes
+21768,2026-04-16T03:30,45,0,,,0,2026-04-13: [gprd] Start claiming unique attributes on production instance
+21799,2026-04-16T09:00,60,0,sidekiq,,0,Re-route PipelineProcessWorker to urgent-ci-pipeline
+21774,2026-04-16T10:00,30,0,argocd,,0,2026-04-16: Migrate velero from Helmfile to ArgoCD
+21738,2026-04-17T03:00,180,0,patroni-ci,,0,[GPRD][Patroni-CI Hardware Optimisation] Phase 2 - Deploy Remaining Nodes 25-29 in GPRD
+21801,2026-04-20T08:30,180,0,,,0,Enable Siphon for a short period of time on PRD Primary (again)
+21844,2026-04-21T21:00,30,0,orbit,,0,2026-04-21: Knowledge Graph enablement
+21839,2026-04-22T01:00,20,0,teleport,,0,2026-04-22: Migrate Teleport Cluster from Helmfile to ArgoCD
+21840,2026-04-22T09:00,30,0,,,0,2026-04-22: OS upgrade for pre env praefect node (VM) to 22.04
+21832,2026-04-22T10:00,30,0,argocd,,0,2026-04-22: Migrate mailgun-exporter from Helmfile to ArgoCD
+21841,2026-04-22T10:00,30,0,argocd,,0,2026-04-22: Migrate pagespeed from Helmfile to ArgoCD
+21798,2026-04-23T02:30,180,0,patroni-ci,,0,[GPRD][Patroni-CI Hardware Optimisation]Phase 3 - Perform switchover
+21806,2026-04-23T11:00,30,0,argocd,,0,2026-04-16: Migrate data-insights-platform from Helmfile to ArgoCD
+21877,2026-04-28T13:30,120,0,customersdot,,0,[prdsub] Create CustomersDot CloudSQL replica in production
+21903,2026-04-29T01:00,30,0,api,,0,2026-04-28: Disable ci-jobs-api backend ingress
+21882,2026-04-29T10:00,30,0,argocd,,0,2026-04-29: Migrate gitaly-exporter from Helmfile to ArgoCD
+21887,2026-04-29T15:00,5,0,web,,0,Requesting Tokinator bot user be added to Global Search allowlist and bypass API rate limit
+21918,2026-04-30T00:00,30,0,search,,0,2026-04-30: Migrate Pubsubbeat from gitlab-helmfiles to ArgoCD
+21857,2026-04-30T01:00,480,0,ci-runners,,0,2026-04-22: rebalance private runner managers by moving nodes 7 and 8 to us-east1-b
+21879,2026-04-30T02:00,120,0,patroni-ci,,0,[GPRD] [Patroni-CI Hardware Optimisation] Phase 4 - Remove old N2 nodes and C4-hm-192 nodes for Patroni-CI
+21931,2026-04-30T05:00,20,0,cloudflare,,0,2026-04-30: Migrate cloudflare-exporter from gitlab-helmfiles to ArgoCD
+21925,2026-04-30T17:30,360,0,patroni,,0,[GPRD] Enable sync_replication_slots on all Patroni clusters
+21948,2026-05-03T00:00,20,0,,,0,2026-05-04: Migrate db-snowplow from gitlab-helmfiles to ArgoCD
+21937,2026-05-03T14:00,60,1,ci-runners,,0,2026-05-03: macOS runners upgrade to support runner 18.11 and various host/job image upgrades
+21946,2026-05-04T01:00,20,0,search,,0,2026-05-04: Migrate es-diagnostics from gitlab-helmfiles to ArgoCD
+21963,2026-05-04T02:00,20,0,monitoring,,0,2026-05-04: Migrate prometheus-scrape-configs from gitlab-helmfiles to ArgoCD
+21966,2026-05-04T04:00,20,0,mailroom,,0,2026-05-04: Migrate imap-mailbox-exporter from gitlab-helmfiles to ArgoCD
+21909,2026-05-04T10:00,60,0,argocd,,0,2026-05-04: Migrate stackdriver-exporter from Helmfile to ArgoCD
+21971,2026-05-05T01:00,20,0,monitoring,,0,2026-05-05: Migrate prometheus-postgres-exporter from gitlab-helmfiles to ArgoCD
+21990,2026-05-05T12:30,120,0,api,,0,Create test organizations on Production
+21975,2026-05-06T10:00,60,0,argocd,,0,2026-05-06: Migrate elasticsearch-exporter from Helmfile to ArgoCD
+21809,2026-05-06T12:30,180,1,api,,0,[GPRD] Route canary traffic away from NGINX
+22014,2026-05-07T08:00,120,0,,,0,2026-05-06: Bump omnibus-gitlab cookbook to 0.20.0 in gprd
+22024,2026-05-08T11:30,60,0,api haproxy,,0,[PRE/GSTG/GPRD] Bump gitlab-haproxy cookbook to 7.17.2 across haproxy-main fleet
+22002,2026-05-10T00:00,5,1,,,0,Run RemoveCascadeFkFromMergeRequestDiffFiles99208b8fac manually
+22020,2026-05-10T13:00,60,0,ci-runners,,0,2026-05-10: macOS runners upgrade to support runner 18.11 and various host/job image upgrades
+21967,2026-05-11T02:00,180,0,,,0,[GPRD] [Patroni-CI Hardware Optimisation] Update WALG_DISK_RATE_LIMIT for new C4 backup nodes
+22040,2026-05-11T03:00,20,0,monitoring,,0,2026-05-11: Migrate prometheus from gitlab-helmfiles to ArgoCD
+21999,2026-05-11T20:00,120,0,,,0,26-05-11 20:00: Enable Data Streams and Remove Rollover Aliases for Elasticsearch Non Prod Logging Cluster
+22050,2026-05-13T01:00,15,0,ops-gitlab-net,,1,2026-05-13: rename Ops GitLab Runner Helm release
+21928,2026-05-13T19:00,5,0,,,0,2026-05-13: Increase parallel batched background migrations to 6
+21969,2026-05-15T04:00,60,0,,,0,[GPRD] Truncate ci_builds_metadata_101 partition
+21983,2026-05-17T21:30,10,0,,,0,Manually run `ReplaceForeignKeyOnProjectUploadStates` post-deployment migration
+22112,2026-05-18T02:00,60,0,pgbouncer,patroni-main-v17,0,[GPRD] Increase the non-urgent sidekiq pgbouncer pool size from 20 → 25
+22055,2026-05-18T13:30,180,0,api,,0,[GPRD] Retry: Route canary traffic away from NGINX
+22125,2026-05-19T06:30,15,0,,,0,CR: Re-enable audit event streaming for gitlab-org namespace
+22143,2026-05-20T01:00,30,0,patroni patroni-ci patroni-registry,patroni-ci-v17 patroni-main-v17 patroni-registry-v17 patroni-sec-v17,0,[GPRD] Enable Consul-backed services for Patroni backup/console nodes on backup-replica nodes
+22191,2026-05-25T01:00,180,0,kube,,0,2026-05-25: Migrate gprd regional GKE clusters node pools to N4D
+22201,2026-05-25T02:00,30,0,,,0,Disable v2 Dashboards in Grafana
+22206,2026-05-27T01:00,240,0,patroni,patroni-main-v17,0,2026-05-26: GPRD - Add a Patroni Replica to patroni-main cluster
+22222,2026-05-29T10:00,15,0,,,0,[gprd] Configure object storage for SDD workplan content
+22234,2026-06-03T09:00,180,0,,,0,Upgrade Postgres to 17 on dev.gitlab.org
+22144,2026-06-06T01:00,4320,0,patroni-registry,,1,[C2] [GPRD] [2026-06-06 to 2026-06-09] - Upgrade PostgreSQL to PG18 on Registry
+22239,2026-06-09T00:00,120,1,patroni patroni-ci patroni-registry,patroni-ci-v17 patroni-main-v17 patroni-registry-v17 patroni-sec-v17,0,[GPRD]Update Hardcoded Patroni Backup/console node name with consul service name
+22247,2026-06-09T23:15,60,0,,,0,[gprd] Add new shard to redis-cluster-ratelimiting
+22252,2026-06-10T14:15,30,0,,,0,Remove TranslatedByShark namespace block from Cloudflare WAF (INC-21518)
+22280,2026-06-11T16:00,300,0,,,0,[gprd] Scale out `redis-cluster-ratelimiting` by resharding the keys
+22287,2026-06-15T10:00,30,0,,,0,CR: Re-enable audit event streaming for gitlab-org namespace after updating denylist for event type filters
+22303,2026-06-15T13:30,15,0,search,,0,[GPRD] Global search Elasticsearch cluster upgrade cleanup
+22323,2026-06-19T11:00,60,0,redis,,0,[GPRD] Increase maxclients for redis-cluster-ratelimiting in gprd (75k → 100k)
+22321,2026-06-20T21:00,60,0,ci-runners,,0,2026-06-20: macOS runners upgrade to 19.1.0~pre.1227.g817ab3ac-1 and host/job image upgrades
+22326,2026-06-23T13:00,120,0,,,0,[gprd] Reboot redis-cluster-ratelimiting existing-shard nodes for chef-client 16.18.30 upgrade
+22375,2026-06-25T00:00,5,0,,,0,2026-06-25: Update gitlab.com instance-level Oauth application for ChatGPT
+22377,2026-06-26T12:00,15,0,mimir,,0,Enable max_estimated_fetched_chunks_per_query_multiplier on Mimir
+22363,2026-06-27T01:00,4320,0,patroni-sec,,1,[C2] [GPRD] [2026-06-27 to 2026-06-30] - Upgrade PostgreSQL to PG18 on Sec
+22386,2026-06-29T00:00,45,0,mimir,,0,Upgrade Mimir to 3.1.2
+22426,2026-06-30T22:00,45,0,mimir,,0,Migrate Mimir stores to dedicated nodepool
+22414,2026-07-01T07:15,5,0,,,0,Renew ChatGPT gitlab.com OAuth application secret
+22438,2026-07-06T15:30,180,0,patroni,,0,"C2 [GPRD] Increase data disk storage for Patroni-MAIN, Patroni-dr-archive, Patroni-dr-delayed"
+22467,2026-07-07T12:00,30,0,redis-sidekiq sidekiq,,0,2026-07-07: [gprd] Remove unwanted jobs from Sidekiq's RetrySet
+22334,2026-07-07T15:00,4320,0,http-router topology-rest,,0,Path-based routing rollout — Block 1 (Organizations)
+22122,2026-07-08T20:00,120,0,,,0,2026-07-08 20:00 Enable Data Streams and Remove Rollover Aliases for Elasticsearch Prod Logging Cluster
+22465,2026-07-09T00:30,120,0,patroni patroni-ci patroni-registry,patroni-ci-v17 patroni-main-v17 patroni-registry-v18 patroni-sec-v18,0,[GPRD] Update Hardcoded Patroni Backup/console node name with consul service name (re-attempt)
+22452,2026-07-09T14:15,120,0,,,0,[C3] [GPRD] [2026-07-09] - Pre-Upgrade Step to PG18 on CI - Disable Slot and Snapshot on existing v17 GPRD CI cluster
+22496,2026-07-10T07:15,60,0,redis-cluster-ratelimiting,,0,[gprd] Add new nodes for the 6th Shard to redis-cluster-ratelimiting
+22497,2026-07-10T09:00,30,0,redis-cluster-ratelimiting,,0,[gprd] Scale out `redis-cluster-ratelimiting` by resharding the keys to 6th shard
+22493,2026-07-10T09:50,120,1,,,0,2026-07-10: Enable packhorse for gitlab-org/gitlab
+22444,2026-07-10T22:00,4500,1,patroni-ci,,1,[C2] [GPRD] [2026-07-11 - 2026-07-14] - Upgrade PostgreSQL to PG18 on CI
+22450,2026-07-14T15:00,45,0,,,0,2026-07-14: Quarantine Shard GPRD
+22521,2026-07-15T11:00,60,0,,,0,2026-07-15: Retry AuditEvents::AuditEventStreamingWorker migration to quarantine shard (tuned concurrency)
+21434,2026-07-17T10:00,120,0,,,1,2026-07-17: [GPRD] Add gRPC (HTTP/2) support to KAS (canary only)
+22538,2026-07-17T10:00,120,0,,,1,2026-07-17: [GPRD] Cut main HTTP/2 traffic over to kas_grpc
+22476,2026-07-22T10:00,120,0,,,0,2026-07-22: Deploy to GitLab.com during PCL for the R&D Summit
+22569,2026-07-27T09:00,5,0,,,0,Add chatgpt to GitLab production omniauth.auto_link_user
+22600,2026-07-29T11:25,30,0,redis-cluster-cache,,0,2026-07-29: [gprd] Increase maxmemory for redis-cluster-cache
+22608,2026-07-29T16:40,300,0,,,0,Lower DNS ndots to 2 for GitLab production (gprd) pods via global.dnsConfig
+22605,2026-07-31T11:00,120,1,redis-cluster-cache,,0,2026-07-29: [grpd] enable-debug-command and update chef-client version on redis-cluster-cache
+22619,2026-07-31T12:00,30,0,kube,,0,Change: gprd - Fully-qualify global.workhorse.host to reduce DNS lookup overhead
+22591,2026-08-04T00:30,5,0,,,0,Change request: create instance-wide oauth app for MCP auth
+22631,2026-08-04T10:00,5,0,,,0,2026-08-04: Backfill usage limits records
+22218,2026-08-04T12:00,60,0,web,,0,[gprd] - Enable DEBUG_DURATION_S for apdex_duration_s instrumentation
+22592,2026-08-04T15:00,2100,0,,patroni-main-v17,0,GPRD - C2 - Launch Patroni-MAIN LVM backup node
+22507,2026-08-07T22:00,4500,1,patroni-ci,,1,[C2] [GPRD] [2026-08-08 - 2026-08-11] - Upgrade PostgreSQL to PG18 on CI
+22293,2026-08-10T17:00,60,0,,,0,Run rake task to backfill trial_subscription__c on local Zuora subscriptions in Production
+22690,2026-08-12T20:00,1440,0,,,0,[C3] [GPRD] Adding DIP Redundant Siphon Slots on Production
+22685,2026-08-13T09:00,60,0,redis-pubsub,,0,2026-08-13: [gprd] Staggered SENTINEL RESET to clear redis-pubsub Sentinel CPU spin
+22601,2026-08-13T15:00,90,0,redis-cluster-cache,,0,[gprd] Add new shard to redis-cluster-cache
+22670,2026-08-17T00:00,90,0,haproxy,,1,FY27-Q3 HAProxy DR Gameday (outage in us-east1-b)
+22413,2026-08-17T09:00,1440,0,patroni-ci,,0,[gprd] `pg_repack` the ci_builds table
+22716,2026-08-17T10:30,15,0,patroni,,0,Run PDM `RemoveTmpBigintFkForDeploymentsPhaseTwoRetryTwo` manually via Change Request on gprd
+22673,2026-08-17T14:00,4320,0,http-router topology-rest,,0,Path-based routing rollout — Block 4
+22711,2026-08-17T14:00,120,0,,,0,[C3] [GPRD] [2026-08-17] - Pre-Upgrade Step to PG18 on CI - Disable Slot and Snapshot on existing v17 GPRD CI cluster
+22698,2026-08-18T12:00,60,0,redis-cluster-cache,,0,2026-08-12: [grpd] Scaleout redis-cluster-cache by resharding the keys to new shard
+22674,2026-08-19T14:00,4320,0,http-router topology-rest,,0,Path-based routing rollout — Block 5
+22720,2026-08-21T22:00,1320,0,patroni-ci,,1,[C2] [GPRD] [2026-08-21 - 2026-08-23] - Mock-up Upgrade PostgreSQL to PG18 on CI Test
+22684,2026-08-23T23:30,90,0,ops-gitlab-net,,1,2026-08-23: Migrate ops.gitlab.net (gitlab-ops) Redis to Memorystore Valkey over TLS
+22719,2026-08-24T00:00,20,0,,,0,Contingency: manually run post-deploy migration AddLegacyColumnsToPartitionedMergeRequestDiffCommits on gprd
+22675,2026-08-24T14:00,4320,0,http-router topology-rest,,0,Path-based routing rollout — Block 6
+22759,2026-08-24T14:00,60,0,sidekiq,,0,[GPRD] Route non-urgent CI workers to low-urgency-ci-pipeline
+22734,2026-08-24T21:30,120,0,patroni,patroni-main-v17 patroni-main-v18,0,GPRD - C2 - Lower max_slot_wal_keep_size from 5200GB to 3640GB on patroni-main-v17
+22676,2026-08-26T14:00,4320,0,http-router topology-rest,,0,Path-based routing rollout — Block 7
+22768,2026-08-26T21:30,90,0,patroni pgbouncer,patroni-ci-v18 patroni-main-v18 patroni-sec-v18,0,"2026-08-26: [gstg] Create dedicated PgBouncer pool gitlabhq_production_sidekiq_quarantine (main/ci/sec, write + read paths)"
+22776,2026-08-27T21:30,120,0,patroni-sec,patroni-sec-v18,0,"[C2] Decommission gprd-patroni-sec-v18 canary node 105 (right-sizing canary teardown, dbo#757)"
+22771,2026-08-28T00:00,120,0,cloud-sql ops-gitlab-net,,1,2026-08-28: Migrate ops.gitlab.net DB (ops-central) back to us-central1 and upgrade to PostgreSQL 17
+22784,2026-08-30T14:00,60,0,ci-runners,,0,2026-08-30: macOS runners upgrade to 19.3.0~pre.1657.g433525f9
+22821,2026-08-31T00:00,30,0,ops-gitlab-net,,0,2026-08-31: Upgrade GitLab on ops.gitlab.net from v18 to v19
+22677,2026-08-31T14:00,4320,0,http-router topology-rest,,0,Path-based routing rollout — Block 8
+22678,2026-09-02T14:00,4320,0,http-router topology-rest,,0,Path-based routing rollout — Block 9
+22841,2026-09-02T21:00,480,0,backup-restore-testing,,0,gprd - C4 - Create dedicated DMS snitch for sec restore verification and re-enable pipeline schedule 511
+22835,2026-09-03T11:00,15,0,,,0,Configure object storage for CI catalog component bundles
+22857,2026-09-04T17:00,5,0,,,0,[C4] Set ci_lint_limit_per_user to 500
+22846,2026-09-08T16:00,2880,0,patroni-sec,,0,gprd - C2 - Rebuild Patroni Sec DR Delayed replica (timeline divergence since 2026-07-01)
+22898,2026-09-11T17:00,5,0,,,0,[C4] Set ci_lint_limit_per_user to 100
+22859,2026-09-11T22:00,960,0,patroni-sec,,0,[C2] [GPRD] [2026-09-11] - Enable Siphon Resilience Slot Testing in GPRD SEC
+22907,2026-09-14T10:00,5,0,,,0,[2026-09-14] Backfill usage limit records for trials
+22939,2026-09-15T18:00,360,0,patroni-sec,patroni-sec-v18,0,[C3] [GPRD] [2026-09-15] - Single Siphon Slot Advance Test on GPRD SEC
+22947,2026-09-15T19:00,10080,0,ai-gateway customersdot,,0,Rotate JWT signing keys in CDot Production - Sept 2026
+22976,2026-09-16T18:30,20,0,gitaly,,1,Scale up Gitaly node from c3d-standard-90 to a C3D 360 vCPU VM
+22944,2026-09-17T09:00,390,1,cloudflare git haproxy,,0,Enable Topology Service client for gitlab-shell on gprd (Cells SSH routing)
+22955,2026-09-17T09:00,60,0,haproxy,,0,2026-09-17: Point the gprd HAProxy fleets at the internal apt mirror
+22962,2026-09-17T11:00,240,0,haproxy,,0,2026-09-17: Upgrade the gprd HAProxy VMs to 3.0
+22977,2026-09-20T20:00,60,0,ci-runners,,0,2026-09-20: macOS runners macos-27-xcode-27 rollout
+22929,2026-09-21T09:00,7245,0,patroni,,0,Apply `transaction_timeout` role exemptions on the gstg and gprd Patroni clusters
+22975,2026-09-22T12:00,60,1,redis-cluster-shared-state,,0,2026-09-22: [gprd] Move concurrency-limit deferred-job storage to MemoryStore
+22865,2026-09-24T21:30,90,0,pgbouncer,patroni-ci-v17 patroni-ci-v18 patroni-main-v17 patroni-sec-v17 patroni-sec-v18,0,"2026-09-24: [gprd] Create dedicated PgBouncer pool gitlabhq_production_sidekiq_quarantine (main/ci/sec, write + read paths)"
+22739,2026-09-25T08:20,120,0,,,0,CustomersDot PRODUCTION: Backfill usage_billing_subscription_daily summary table
+23009,2026-09-28T02:00,60,0,,,0,2026-09-28: Manually run PDM 20260916020819 from gitlab-org/gitlab!251019 (abuse_report_user_mentions -> notes FK removal)
+23034,2026-09-29T09:30,5,0,,,1,Monitor dotcom zoekt reindexing
+23049,2026-09-30T17:00,5,0,,,0,[C4] Set ci_lint_limit_per_user to 400
+23072,2026-10-02T10:00,480,0,,,0,"2026-10-02: Test Rails 8.0 Rollout (gstg-cny, gprd-cny)"
+23078,2026-10-02T19:00,60,0,patroni-ci,patroni-ci-v17,0,[C3] [GPRD] [2026-10-02] - Run pgScope SQL Capture on patroni-ci-v17-22-db-gprd (Gprd CI Node)
+23004,2026-10-05T06:00,60,0,redis-cluster-shared-state,,0,[gprd] Move concurrency-limit deferred-job storage to MemoryStore
+23076,2026-10-06T21:30,4320,0,patroni,patroni-main-v17,0,gprd - C2 - Build new Patroni Main DR Delayed replica on C4 + Hyperdisk Balanced (postgres-main-dr-delayed-c4-v17-01)
+23125,2026-10-09T12:00,30,0,customersdot,,0,Run rake task to backfill usage_billing_sessions in Production
+23099,2026-10-09T18:00,1440,0,patroni-ci,patroni-ci-v17,0,[C2] [GPRD] [2026-10-09] - Run pgScope SQL Capture on patroni-ci-v17-22-db-gprd (Gprd CI Node)
+22779,2026-10-11T23:00,60,0,,patroni-ci-v17 patroni-ci-v18 patroni-main-v17 patroni-main-v18 patroni-registry-v18 patroni-sec-v18,0,[C2] [GPRD]: Change WAL-G backup schedule to weekly full + delta backup on all Patroni clusters
+23147,2026-10-13T20:00,60,0,patroni-ci,patroni-ci-v17,0,[C2] [GPRD] [2026-10-13] - Run pgScope SQL Capture on Gprd CI Leader Node (patroni-ci)
+23237,2026-10-14T10:30,20,0,,,0,2026-10-14: Change production Bitbucket omniauth credentials
+23006,2026-10-14T21:00,840,0,patroni-sec,,0,[C3] [GPRD] [2026-10-14] - Enable Siphon Resilience Slot in GPRD SEC (Backup Refresh)
+23236,2026-10-15T15:00,120,0,patroni,,0,gprd - C2 - Decommission old Patroni Main DR Delayed replica (postgres-main-dr-delayed-v17-01)
+23247,2026-10-16T14:00,1440,0,patroni,patroni-main-v17,0,gprd - C2 - Rebuild Patroni Main replicas patroni-main-v17-01 and patroni-main-v17-09 (destroy and recreate from snapshot)
+22974,2026-10-16T15:00,30,1,,,0,2026-10-16: Clear expired omnibus-gitlab CI artifacts on GitLab.com
+23263,2026-10-18T17:00,60,0,ci-runners,,0,2026-10-18: macOS runners 19.5.0~pre.2318.gf6d63971 and job image upgrade
+23259,2026-10-19T10:00,90,0,redis-cluster-cache,,0,[GPRD] Add shard 07 to redis-cluster-cache
+23260,2026-10-19T12:00,60,0,redis-cluster-cache,,0,[GPRD] Scaleout redis-cluster-cache by resharding the keys to new 07 shard
+23193,2026-10-19T14:00,4320,0,http-router topology-rest,,0,Enable scope-based /jwt/auth routing (GITLAB_JWT_AUTH_ROUTING_ENABLED)
+23316,2026-10-22T19:30,30,0,,,0,2026-10-22: Rollback GitLab learn labs to default org
+23321,2026-10-25T18:00,60,0,ci-runners,,0,2026-10-25: macOS runners 19.6.0~pre.2383.gf72252ef-1 upgrade
+23281,2026-10-26T03:30,150,0,,,0,[CR] [C3] Test package size limits on auto-build process using the Friday-Monday commit backlog in the GitLab process
+23248,2026-10-26T04:40,2,0,,,0,Enable YouTube and Figma content embeds in Markdown on GitLab.com
+23313,2026-10-27T14:00,120,0,,,0,Replace gitlab.com apex SPF record with Valimail SPF macro
+23345,2026-10-28T09:00,10,0,api git rate-limiting web,,0,Fix the docs link in the GitLab.com rate limit 429 response body (rate_limiting_response_text)
+23374,2026-10-31T11:00,60,0,customersdot,,1,2026-10-31 11:00 UTC: Increase CustomersDot production CloudSQL tier (customers-db-2780 + replica) - INC-15862
+23258,2026-11-02T11:30,60,0,apt-mirror,,0,"Point the gprd fleet at the internal apt mirror for td-agent, google-cloud-sdk and postgresql"
+23346,2026-11-02T21:00,4320,0,,,0,Move gitlab-logs-prod Elasticsearch hot tier and Kibana to c4a hardware
+23363,2026-11-03T12:00,245,0,cloudflare haproxy,,0,gitlab.com HTTP(S): send 1% of requests to the HAProxy pods on GKE
+23398,2026-11-03T13:25,60,0,redis-cluster-ratelimiting,,0,[gprd] Add new nodes for shard-07 and shard-08 to redis-cluster-ratelimiting
+23400,2026-11-03T22:00,10080,0,patroni-sec,patroni-sec-v18,0,[C3] [GPRD] [2026-11-03 -- 2026-11-09] - Enable Siphon Resilience Slot Testing in GPRD SEC
+23298,2026-11-04T00:00,60,0,,,0,2026-10-26: Update external-dns to 1.23.0 on Runway Production Clusters
+23399,2026-11-04T01:15,60,0,redis-cluster-ratelimiting,,0,[gprd] Scale out `redis-cluster-ratelimiting` by resharding keys to shard-07 and shard-08
+23388,2026-11-04T10:00,120,0,redis-cluster-queues-meta,,0,[GPRD] Enable debug command and disallow debug for rails user on redis-cluster-queues-meta
+23389,2026-11-04T12:00,90,0,redis-cluster-queues-meta,,0,[GPRD] Add shard 04 to redis-cluster-queues-meta
+23404,2026-11-04T12:00,240,0,cloudflare haproxy,,0,2026-11-04: gitlab.com HTTP(S): HAProxy pods on GKE from 1% to 10% in 1% steps
+23390,2026-11-04T13:30,90,0,redis-cluster-queues-meta,,0,[GPRD] Scaleout redis-cluster-queues-meta by resharding the keys to new 04 shard
+23391,2026-11-04T23:00,45,0,,,0,[2026-11-04: GPRD] Bulkhead Phase 1: Drop ruleset:current from the QA agent Cloudflare skip rule
+23413,2026-11-05T12:00,210,0,cloudflare haproxy,,0,2026-11-05: gitlab.com HTTP(S): HAProxy pods on GKE from 10% to 20% in 2% steps
+23428,2026-11-06T08:45,240,0,patroni patroni-ci,,0,"Re-enable partition_manager_sync_partitions on gprd (INC-15918 follow-up, gitlab-org/gitlab#638350)"
+23425,2026-11-06T12:00,235,1,cloudflare haproxy,,0,2026-11-06: gitlab.com HTTP(S): HAProxy pods on GKE from 20% to 50% in 5% steps
+23436,2026-11-06T14:00,30,0,patroni-ci,,0,CR [GPRD] Delete preparing ci_partitions row 118 on gprd to stop CI partition attach retries
+23246,2026-11-06T14:30,30,0,gitaly,,0,Run the ci:backfill_catalog_bundles Rake task on GitLab.com production
+23437,2026-11-06T15:30,165,0,cloudflare haproxy,,0,"2026-11-06: gitlab.com HTTP(S): HAProxy pods on GKE, load distribution test 20% → 50% → 20%"
+23426,2026-11-06T22:00,1440,0,patroni-ci,patroni-ci-v17,0,[C2] [GPRD] [2026-11-06 -- 2026-11-07] - Enable Siphon Resilience Slot Testing in GPRD CI
+23453,2026-11-09T16:00,150,0,cloudflare haproxy,,0,"2026-11-09: gitlab.com HTTP(S): HAProxy pods on GKE, 20% → 50% on the c4 fleet"
+23452,2026-11-09T18:00,2880,0,patroni-sec,patroni-sec-v18,0,"[GPRD]-[C3]- Recover Patroni Sec DR Archive replica (disk full, stale 6.1T data18.bak)"
+23419,2026-11-09T20:00,60,0,sidekiq,,0,Route AuditEvents::Streaming::NatsConsumerWorker and NatsPartitionConsumerWorker to the quarantine Sidekiq shard in gprd
+23381,2026-11-10T00:00,130,0,,patroni-main-v17,0,[C2] [GPRD] Mount patroni-main data disks with nodiscard and disable fstrim.timer
+23304,2026-11-10T09:00,960,0,,,0,2026-11-10: Rails 8.0 Manual Rollout to production
+23459,2026-11-10T12:00,195,0,cloudflare haproxy,,0,2026-11-10: gitlab.com HTTP(S): HAProxy pods on GKE from 50% to 100%
+23464,2026-11-11T15:00,105,0,ci-runners haproxy kas,,0,2026-11-11: gprd: add the GKE HAProxy address to the internal gateway DNS records
+23469,2026-11-12T08:30,2885,0,rate-limiting,,0,[Rate Limit Rollout] Enforce the per-token limit for expired OAuth tokens (rate_limiter_expired_oauth_token_per_token_enforce)
+23090,2026-11-12T09:00,15,0,search sidekiq,,0,[gprd] Clean up stuck and failed semantic code search repositories
+23471,2026-11-12T09:00,300,0,redis-sidekiq,,0,[GPRD] Use dedicated Sidekiq shard for storing low-urgency CI jobs
+23408,2026-11-12T16:30,150,0,web,,0,Add the packages API throttles to GITLAB_THROTTLE_DRY_RUN on gstg and gprd
+23162,2026-11-13T00:00,60,1,patroni,,0,[GSTG] Test WithHeldLockRetries on staging before the gprd peak test
+23487,2026-11-13T16:00,105,0,cloudflare haproxy kas,,0,2026-11-13: gprd: add the GKE HAProxy address to the kas.gitlab.com Spectrum origin list
+23480,2026-11-14T14:00,180,0,redis-sidekiq,,0,[GPRD] Use dedicated Sidekiq shard for storing urgent CI jobs
+23458,2026-11-16T09:00,60,0,patroni,patroni-ci-v17 patroni-main-v17 patroni-sec-v18,0,"[GPRD] Add Patroni ignore_slots for Siphon logical slots on sec-v18, ci-v17 and main-v17 (INC-14518 follow-up)"
+23424,2026-11-16T13:30,30,0,api sidekiq web,,0,[C2] Set the pipeline variable plan limits on GitLab.com
+23506,2026-11-16T14:00,75,0,cloudflare git haproxy,,0,2026-11-16: gprd: send half of gitlab.com ssh traffic to HAProxy on Kubernetes
+23511,2026-11-16T20:00,12960,0,,,0,2026-11-16: Advisory Production Change Lock (2026-11-16 20:00 UTC and 2026-11-25 20:00 UTC)
+23513,2026-11-16T20:00,15,0,,,0,2026-11-16: Register Slack's MCP server in the GitLab.com AI Catalog
+23523,2026-11-17T13:00,60,0,patroni sidekiq,,0,"2026-11-17: Delete v3 advisory sync checkpoints in pm_checkpoints to force a full advisory resync (S1, Unknown severity on Dependency Scanning)"
+23432,2026-11-18T00:00,270,0,,patroni-main-v18,0,[GSTG] Lazy drop (tail-first batched drain) of merge_request_diff_files_archived on patroni-main to validate lazy_drop.py before GPRD
+23535,2026-11-19T10:00,140,0,ci-runners haproxy,,0,2026-11-19: gprd: move the ci-gateway traffic to Kubernetes
+23519,2026-11-19T17:10,90,0,,,0,[C3] [GPRD] Patroni DR nodes: use /standby-leader for the pgbouncer Consul check
+23510,2026-11-23T23:45,10,0,sidekiq,,0,Increase concurrent_relation_export_limit for Gitlab.com
+23561,2026-11-24T11:30,120,0,sidekiq,,0,[GPRD] Route WebHooks::LogExecutionWorker to the catchall_b Sidekiq shard in gprd
+23581,2026-11-25T04:00,150,0,haproxy,,0,"2026-11-25: [GSTG, GPRD] Rotate recaptcha deploy token for HAProxy VMs"
+23575,2026-11-25T10:10,30,0,,,0,Unlock 105 merge requests left locked by the 2026-11-17 Redis connection-limit incident
+23084,2026-11-25T20:00,7920,0,,,0,2026-11-25: Hard Production Change Lock (2026-11-25 20:00 UTC and 2026-12-01 08:00 UTC.)
+23582,2026-11-27T01:00,60,0,patroni,,0,[GSTG] Test WithHeldLockRetries on staging before the gprd peak test (second attempt)
+23585,2026-12-01T12:00,60,0,redis-cluster-ratelimiting,,0,[GPRD] Add new nodes for shard 09-12 to redis-cluster-ratelimiting
+23618,2026-12-01T13:00,140,0,haproxy web-pages,,1,2026-12-01: gprd: move the GitLab Pages IPv4 traffic to Kubernetes
+23623,2026-12-01T23:00,60,0,,,0,2026-12-01: [GPRD] Enable the gve-queue-recovery DaemonSet on the n4d nodes
+23456,2026-12-02T04:00,120,0,patroni,patroni-ci-v18 patroni-main-v17 patroni-registry-v18,0,"[GPRD] Enable Patroni softdog watchdog on registry-v18 in log-only mode (Phase 1, INC-14518)"
+23449,2026-12-02T10:30,30,0,api,,0,[GPRD] Enable ci_lint_api_require_authentication application setting
+23636,2026-12-02T12:00,120,0,haproxy,,0,2026-12-02: gprd: stop the haproxy-main and haproxy-ci VMs
+23571,2026-12-02T15:00,60,0,web,,0,"2026-12-02: Reconcile the Foundational agents settings of about 88 top-level groups, then set `duo_group_agent_readiness_settings` to 10%"
+23586,2026-12-03T06:00,90,0,redis-cluster-ratelimiting,,0,"[GPRD] Scale out `redis-cluster-ratelimiting` by resharding keys to shard-09, shard-10, shard-11, and shard-12"
+23457,2026-12-03T08:00,120,0,patroni,patroni-ci-v18 patroni-main-v17 patroni-sec-v18,0,"[GPRD] Enable Patroni softdog watchdog on sec-v18 in log-only mode (Phase 1, INC-14518)"
+23583,2026-12-03T08:30,60,0,patroni,patroni-ci-v17 patroni-ci-v18 patroni-main-v17 patroni-registry-v18 patroni-sec-v18,0,[C2] [GPRD] Pin gitlab-patroni 1.16.1: nodiscard and fstrim.timer off on Patroni data disks via Chef
+23637,2026-12-03T09:00,120,0,pulp,,0,2026-12-03: Serve Pulp package files from the Cloudflare cache in ops (2 of 3: gitlab-ce)
+23557,2026-12-03T12:15,120,0,vault,,0,Upgrade Vault on the ops cluster from 2.0.3 to 2.2.2
+23599,2026-12-03T13:00,90,0,redis-cluster-queues-meta,,0,[GPRD] Add shards 05 and 06 to redis-cluster-queues-meta
+23600,2026-12-03T14:30,90,0,redis-cluster-queues-meta,,0,[GPRD] Scaleout redis-cluster-queues-meta by resharding the keys to new 05 and 06 shards
+23572,2026-12-03T15:00,60,1,web,,0,"2026-12-03: Rerun the Foundational agents reconcile task, then set `duo_group_agent_readiness_settings` to 50%"
+23650,2026-12-03T16:00,60,0,api,,0,[C3] [GPRD] Assemble 3 organizations of cohort batch C0-A00 (Cells migration)
+23584,2026-12-04T04:00,120,0,patroni-sec,patroni-sec-v18,0,"[C2] [GPRD] patroni-sec-v18-102: change machine type to c4-highmem-48 in place (dbo-issue-tracker#757, step 1)"
+23578,2026-12-04T14:02,10,0,,,0,Set integration_executions_datadog to 3000 for GitLab.com
+23577,2026-12-04T15:39,10,0,,,0,Set integration_executions to 500 for GitLab.com
+23671,2026-12-04T19:30,30,0,,,0,2026-12-04: Rollback GitLab learn labs to default org
+23652,2026-12-08T09:00,120,0,pulp,,0,"2026-12-08: Serve Pulp package files from the Cloudflare cache in ops (3 of 3: gitlab-ee, gitlab-runner, gitlab-fips, gitlab-ci-multi-runner)"
+23682,2026-12-08T10:00,120,0,haproxy registry,,1,2026-12-08: gprd: move registry.gitlab.com to the HAProxy pods in Kubernetes
+23573,2026-12-08T15:00,60,1,web,,0,"2026-12-08: Rerun the Foundational agents reconcile task, then enable `duo_group_agent_readiness_settings` for every group"
+23704,2026-12-08T15:00,30,0,api,,0,[C3] [GPRD] Assemble 1 organization of cohort batch C0-A01 (Cells migration)
+23707,2026-12-08T16:00,180,0,,,0,Enable batched_subscription_sync feature flag on CustomersDot production
+23709,2026-12-09T09:00,4320,0,redis-cluster-shared-state,,0,[GPRD] Reboot all Redis clusters
+23542,2026-12-09T10:00,30,0,api,,0,"Set the compare API and delete-merged-branches rate-limit settings on GitLab.com (gitlab-org/gitlab#639297, #639311)"
+23696,2026-12-10T03:00,45,0,cloudflare,,0,2026-12-10: [GPRD] Cache gitlab-org tool binaries at the Cloudflare edge
+23699,2026-12-10T06:00,1475,0,rate-limiting,,0,[Rate Limit Rollout] Enforce the per-IP limit for anonymous GraphQL (rate_limiter_unauthenticated_graphql_limits_enforce)
+23627,2026-12-10T08:30,150,0,patroni-sec,patroni-main-v17 patroni-sec-v17 patroni-sec-v18,0,"[C2] [GPRD] Grow the patroni-sec-v18 data disks from 16 TB to 20 TB (Patroni, DR archive, DR delayed)"
+23717,2026-12-10T10:30,70,0,api web,,0,2026-12-10: Enable the feature flag `rate_limit_rules_from_file` on production
+23644,2026-12-10T11:00,600,1,,,0,"2026-12-10: Test Rollout of Ruby 3.4 to gstg-cny, gstg-ref and gprd-cny"
+23651,2026-12-10T11:30,60,0,patroni,patroni-sec-v18,0,[GPRD] Raise nf_conntrack_max to 1048576 on patroni-sec-v18 (INC-16633 corrective action)
+23730,2026-12-10T17:00,30,0,,,0,Read-only console check after enabling batched_subscription_sync on CustomersDot production
+23668,2026-12-11T04:30,150,0,patroni-sec,patroni-sec-v18,0,"[C2] [GPRD] patroni-sec-v18-103: change machine type to c4-highmem-48 in place (dbo-issue-tracker#757, step 3)"
+23742,2026-12-11T14:30,180,0,http-router,,0,2026-12-11: [GPRD] Serve generic package downloads from the Cloudflare cache
+23685,2026-12-11T15:00,90,0,redis-cluster-cache,,0,[GPRD] Add shard 08 to redis-cluster-cache
+23737,2026-12-11T15:00,90,0,istio,,0,"2026-12-11: Move production Istio Helm charts off Istio's retired GCS repository (ops, gitlab-analysis)"
+23729,2026-12-12T12:00,480,0,patroni sidekiq,,0,2026-12-12: [GPRD] First package versions sync on GitLab.com
+23743,2026-12-14T09:00,4320,1,api git,,0,Roll out duo_workflow_use_token_issuer on GitLab.com
+23740,2026-12-14T13:30,30,0,api sidekiq web,,0,[GPRD] Set ci_max_job_candidates_per_pipeline application setting to 3000
+23738,2026-12-14T15:00,90,0,consul kube,,0,[GPRD] Pin kube-dns service.consul stub domain to Consul DNS ClusterIPs before GKE 1.36
+23755,2026-12-14T16:00,90,0,trigger-gke,,0,[GPRD] First production install of Trigger (trigger-gke)
+23726,2026-12-15T04:00,150,1,patroni-sec,patroni-sec-v18,0,"[C2] [GPRD] patroni-sec-v18-101: change machine type to c4-highmem-48 in place (dbo-issue-tracker#757, step 4)"
+23718,2026-12-15T05:00,120,0,cloudflare,,0,2026-12-14: [GPRD] Move the Cloudflare zone settings of 18 zones to provider v5 environments
+23712,2026-12-15T10:00,60,0,,,1,C3 - [2026-12-15] - Enable Private Service Connect on Cloud SQL restore-prdsub (gitlab-restore) for DBLab
+23716,2026-12-16T01:30,30,0,,,0,Set notes_update_limit to 300 on GitLab.com (gitlab-org/gitlab#634354)
+23728,2026-12-16T02:00,30,0,,,0,Set merge_requests_rebase_limit to 30 on GitLab.com (gitlab-org/gitlab#638595)
+23763,2026-12-16T09:00,240,0,redis redis-actioncable redis-sidekiq,,0,[GPRD] Reboot all Sentinel-based Redis nodes for system patching
+23751,2026-12-16T10:00,60,0,,,0,Create the Service:: labels in gitlab-org from the runbooks service catalog
+23775,2026-12-16T23:00,15,0,patroni-ci,patroni-ci-v18,0,2026-12-16: Delete the 11 idle dbe-patroni-ci-v18 capacity reservations in gitlab-production
+23780,2026-12-17T05:00,60,0,cloudflare,,0,2026-12-17: [GPRD] Move the Cloudflare zone settings of 6 zones module zones from dns to dns-v5
+23686,2026-12-17T10:00,60,0,redis-cluster-cache,,0,[GPRD] Reshard redis-cluster-cache onto shard 08
+23796,2026-12-18T13:00,120,0,http-router,,0,2026-12-18: [GPRD] Switch generic package downloads to the cached redirect
+23735,2026-12-18T15:00,10,0,,,0,Add Sidekiq PgBouncer pool wait settings on gprd
+23766,2026-12-19T08:00,1440,0,patroni-ci,patroni-ci-v17,0,[C2] [GPRD] [2026-12-19] - Run pgScope SQL Capture on patroni-ci-v17-22-db-gprd (Gprd CI Node)
+23762,2026-12-21T10:00,5220,0,api iam-auth-gke-grpc patroni sidekiq web,,0,2026-12-21: [GPRD] Enable iam_data_replication and replicate the OAuth applications and refresh tokens to IAM

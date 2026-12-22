@@ -5,6 +5,7 @@
 // Output shapes are covered by test/extras.test.js; the map formats are described in samples/README.md.
 
 const E = require('./index.js');
+const { csvRecords, headerError, serviceColumns, csvRates, joinSettings } = require('./csv.js');
 
 const MINUTE = 60 * 1000;
 const LIMITS = { cis: 2000, groups: 500, services: 100, lines: 50000, chars: 5000000, bytes: 200000, depth: 12,
@@ -135,10 +136,10 @@ function factSentence(fact, outages, exposures, changeInAlone, covered, flips) {
   const basis = fact.effect.costBasis;
   const tail = cost ? `, with about ${money(cost)} ${cost > 0 ? 'more' : 'less'} downtime cost${basis ? ` (${basis})` : ''}` : '';
   const parts = [];
-  // "1 fewer outage and 1 more period with no redundancy left on Online store" when both counts concern the same
+  // "1 fewer outage and 1 more period with no spare left on Online store" when both counts concern the same
   // services; otherwise each part names its own services.
   if (!covered.length && outages.length && exposures.length && delta.outages && delta.exposures && listNames(outages) === listNames(exposures)) {
-    return `If the group "${groupName}" ${requirement} (not ${k}): ${count(delta.outages, 'outage')} and ${count(delta.exposures, 'period')} with no redundancy left on ${listNames(outages)}${tail}.`;
+    return `If the group "${groupName}" ${requirement} (not ${k}): ${count(delta.outages, 'outage')} and ${count(delta.exposures, 'period')} with no spare left on ${listNames(outages)}${tail}.`;
   }
   if (outages.length) {
     const on = listNames(outages);
@@ -152,7 +153,7 @@ function factSentence(fact, outages, exposures, changeInAlone, covered, flips) {
   }
   if (exposures.length) {
     const on = listNames(exposures);
-    parts.push(delta.exposures ? `${count(delta.exposures, 'period')} with no redundancy left on ${on}` : `the times with no spare left on ${on} shift`);
+    parts.push(delta.exposures ? `${count(delta.exposures, 'period')} with no spare left on ${on}` : `the times with no spare left on ${on} shift`);
   }
   if (covered.length) parts.push(`joint causes during planned downtime change on ${listNames(covered)}`);
   // Do not disclose issue identities in a fact shared with all board readers.
@@ -376,6 +377,8 @@ function parseExtra(text, kind, at, warnings) {
     if (!pair.trim()) continue;
     const eq = pair.indexOf('=');
     const key = (eq < 0 ? pair : pair.slice(0, eq)).trim();
+    // "group,g-web,Web servers,2" can only mean the minimum. Ignoring it would leave the most forgiving reading.
+    if (kind === 'group' && eq < 0 && /^\d+$/.test(key) && out.k == null) { out.k = key; continue; }
     const canon = allowed[key.toLowerCase()];
     if (!canon) { warnings.push(`${at}: '${key}' is not a ${kind} setting and was ignored (use ${Object.values(allowed).join(', ')}).`); continue; }
     out[canon] = eq < 0 ? '' : pair.slice(eq + 1).trim();
@@ -390,51 +393,6 @@ const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9._-]+$/.test(id);
 const missingItem = /^\((?:no configuration items|unidentified Assets object|Assets object .*|Assets label and key disagree)\)$/i;
 const assetLabel = (id) => typeof id === 'string' && !!id && id.trim() === id && !/[\p{Cc},|;]/u.test(id) && !missingItem.test(id);
 const idError = (at, id) => `${at}: invalid id ${short(id)}. Use only letters A-Z or a-z, digits, '.', '_' and '-'.`;
-
-// Keep the physical line number of each record. Inside quotes a line break (including CRLF) is data, and
-// a continuation that looks like a comment or a new row belongs to the same field.
-function* csvRows(text, errors) {
-  const lines = text.split(/(\r\n|\n|\r)/);
-  const count = (lines.length + 1) / 2;
-  if (count > LIMITS.lines) { errors.push(`The file has ${thousands(count)} lines; the limit is ${thousands(LIMITS.lines)}.`); return; }
-  for (let i = 0; i < lines.length; i += 2) {
-    if (!lines[i].trim() || lines[i].trimStart().startsWith('#')) continue;
-    const line = i / 2 + 1;
-    const fields = [];
-    let cur = '';
-    let quoted = false;
-    let inQuotes = false;
-    let closed = false;
-    for (;;) {
-      const raw = lines[i];
-      for (let j = 0; j < raw.length; j += 1) {
-        const ch = raw[j];
-        if (inQuotes) {
-          if (ch !== '"') cur += ch;
-          else if (raw[j + 1] === '"') { cur += '"'; j += 1; }
-          else { inQuotes = false; closed = true; }
-        } else if (ch === ',') {
-          fields.push(closed ? cur : cur.trim());
-          cur = '';
-          closed = false;
-        } else if (closed) {
-          if (ch.trim()) { errors.push(`Line ${i / 2 + 1}: unexpected text after a closing quote.`); return; }
-        } else if (ch === '"') {
-          if (cur.trim()) { errors.push(`Line ${i / 2 + 1}: unexpected quote in an unquoted field.`); return; }
-          cur = '';
-          inQuotes = true;
-          quoted = true;
-        } else cur += ch;
-      }
-      if (!inQuotes) break;
-      if (i + 1 >= lines.length) { errors.push(`Line ${line}: unclosed double quote.`); return; }
-      cur += lines[i + 1];
-      i += 2;
-    }
-    fields.push(closed ? cur : cur.trim());
-    yield { fields, quoted, line };
-  }
-}
 
 // In the extended format, each row is one entity. The JSON column
 // preserves the original tree, including unnamed inline nodes. Dangerous
@@ -457,8 +415,7 @@ function entityDetails(extra) {
 const equipmentHint = 'This looks like a list of equipment. Last Path also needs to know which items can replace each other. Start from the template with one service, or ask CAB Prep or your coding agent to draft the map from this list.';
 
 function equipmentHeader(fields) {
-  const columns = fields.length === 1 ? fields[0].split(/[;\t]/) : fields;
-  const names = new Set(columns.map((c) => c.replace(/[\s_-]/g, '')));
+  const names = new Set(fields.map((c) => c.replace(/[\s_-]/g, '')));
   return ['name', 'ciid', 'class', 'type', 'location'].filter((c) => names.has(c)).length >= 2;
 }
 
@@ -466,7 +423,11 @@ function fromCsv(text, report) {
   const { errors, warnings } = report;
   let cols = null;
   const rows = [];
-  for (const { line, fields, quoted } of csvRows(text, errors)) {
+  const fail = (line, message) => {
+    errors.push(line ? 'Line ' + line + ': ' + message : message);
+    return false;
+  };
+  for (const { line, fields, quoted, separator, header } of csvRecords(text, fail, LIMITS.lines)) {
     if (!cols) {
       const lower = fields.map((f) => f.toLowerCase());
       if (lower.length === 4 && lower.join(',') === objectHeader) {
@@ -474,7 +435,7 @@ function fromCsv(text, report) {
         continue;
       }
       if (lower.includes('type') && lower.includes('id')) {
-        cols = { type: lower.indexOf('type'), id: lower.indexOf('id'), name: lower.indexOf('name'), extra: lower.indexOf('extra') };
+        cols = { ...serviceColumns(lower), type: lower.indexOf('type'), id: lower.indexOf('id'), name: lower.indexOf('name'), extra: lower.indexOf('extra') };
         cols.standard = cols.type === 0 && cols.id === 1 && cols.name === 2 && (cols.extra === 3 || cols.extra === -1);
         // Some inventories also have type and id columns. Give actual
         // map rows precedence, even if the columns have been reordered.
@@ -482,22 +443,23 @@ function fromCsv(text, report) {
         continue;
       }
       if (equipmentHeader(lower)) { errors.push(equipmentHint); return null; }
-      errors.push(`Line ${line}: the first line must be the header type,id,name,extra.`);
+      fail(line, headerError(header));
       cols = { type: 0, id: 1, name: 2, extra: 3, standard: true };
     }
     if (cols.objects && fields.length !== 4) {
       errors.push(`Line ${line}: expected four columns including extra-json.`);
       continue;
     }
-    if (fields.length > 4 && cols.standard && !quoted) {
+    if (!cols.objects) joinSettings(cols, fields, separator);
+    if (fields.length > 4 && cols.standard && !quoted && separator === ',' && cols.width <= 4) {
       // An unquoted name with commas: keep the last column as the settings if it looks like them.
       const last = fields[fields.length - 1];
       const tail = last.includes('=') || last === '' ? 1 : 0;
       const name = fields.slice(2, fields.length - tail).join(', ');
       warnings.push(`Line ${line}: more than 4 columns, so '${name}' was read as the name (put names with commas in double quotes).`);
       fields.splice(2, fields.length - 2, name, tail ? last : '');
-    } else if (fields.length > 4) warnings.push(`Line ${line}: columns after the fourth were ignored.`);
-    rows.push({ line, fields });
+    } else if (fields.length > Math.max(4, cols.width)) warnings.push(`Line ${line}: extra columns were ignored.`);
+    rows.push({ line, fields, separator });
   }
   if (errors.length) return null;
   if (!cols) { errors.push('The file has no header line (type,id,name,extra) and no rows.'); return null; }
@@ -539,6 +501,7 @@ function fromCsv(text, report) {
       }
       if (!validId(id) && !(details.assetKey && assetLabel(id))) { errors.push(idError(at, id)); continue; }
       const list = type === 'ci' ? cis : type === 'group' ? groups : services;
+      if (type === 'service') csvRates(details, cols, r.fields, r.separator);
       list.push({ ...details, id, name: name ? readCell(name) : details.name });
       continue;
     }
@@ -552,6 +515,7 @@ function fromCsv(text, report) {
     }
     const kv = parseExtra(extra, type, at, warnings);
     if (type === 'service') {
+      csvRates(kv, cols, r.fields, r.separator);
       services.push({ id, name: name || id, ...serviceSettings(kv, at, warnings), structure: null });
     } else if (type === 'ci') {
       cis.push({ id, name: name || id, type: kv.type || '', dc: kv.dc || '' });
@@ -564,7 +528,7 @@ function fromCsv(text, report) {
 
   // Use the same normalisation, k handling, reference checks and limits
   // as a JSON import. Ids and duplicates were checked above on each row.
-  if (cols.objects) return fromJson({ cis, groups, services }, report);
+  if (cols.objects) return fromJson({ cis, groups, services }, report, false);
 
   const ref = (id, at, what) => {
     const k = kinds.get(id);
@@ -619,7 +583,7 @@ function fromCsv(text, report) {
   return topo;
 }
 
-function fromJson(input, report) {
+function fromJson(input, report, checkKeys = true) {
   const { errors, warnings } = report;
   let obj = input;
   if (typeof input === 'string') {
@@ -638,6 +602,13 @@ function fromJson(input, report) {
     errors.push(`${kind} number ${i + 1} has no id.`);
     return false;
   };
+  const warnKeys = (row, kind, expected) => {
+    if (!checkKeys) return;
+    const unknown = Object.keys(row).filter((key) => !expected.includes(key));
+    if (unknown.length) {
+      warnings.push(`${kind} '${row.id}' has unknown ${plural(unknown.length, 'key', 'keys')} ${preview(unknown.map(short))}. Use ${expected.join(', ')}.`);
+    }
+  };
   const cis = arr('cis').filter(withId('CI')).map((c) => ({
     id: c.id, name: c.name == null || c.name === '' ? c.id : String(c.name),
     type: c.type == null ? '' : String(c.type), dc: c.dc == null ? '' : String(c.dc),
@@ -645,6 +616,7 @@ function fromJson(input, report) {
   }));
   const groups = arr('groups').filter(withId('Group')).map((g) => {
     const { id } = g;
+    warnKeys(g, 'Group', ['id', 'name', 'k', 'of', 'kAssumed']);
     const hasK = g.k != null && g.k !== '';
     const k = !hasK ? 1 : (typeof g.k === 'string' ? Number(g.k) : g.k);
     const assumed = !hasK || (k === 1 && g.kAssumed === true);
@@ -654,6 +626,7 @@ function fromJson(input, report) {
   });
   const services = arr('services').filter(withId('Service')).map((s) => {
     const { id } = s;
+    warnKeys(s, 'Service', ['id', 'name', 'structure', ...Object.values(EXTRA_KEYS.service)]);
     return {
       id, name: s.name == null || s.name === '' ? id : String(s.name),
       ...serviceSettings(s, `Service '${id}'`, warnings),
@@ -1162,7 +1135,7 @@ function whatIf({ topology, changes = [], candidate, bufferMin = 30, now = null,
         const parts = new Map();
         const added = [];
         for (const slice of s.slices) {
-          if (!slice.members.includes(key)) continue;
+          if (!slice.members.includes(key) && !slice.possible?.includes(key)) continue;
           const causes = slice.alternatives.filter((alt) => alt.includes(key));
           const { start, end } = slice;
           const already = existing.some((old) => old.start <= start && old.end >= end

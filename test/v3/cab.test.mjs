@@ -366,8 +366,9 @@ site('CAB 2 · a manual transaction failure preserves the plan and both original
 
 for (const manual of [true, false]) {
   site('CAB 2 · omitting a prerequisite cannot create downtime in a ' + (manual ? 'manual' : 'Jira') + ' plan', async () => {
-    // The shorter two-move solution puts a in the slot vacated by b+c.
-    // Without that prerequisite a+b would take the first service down later.
+    // The first move takes b+c to the free slot at 180 because b+c already
+    // works at 0. The second puts a in the vacated slot at 90, where a+b
+    // would take the first service down if the first move were omitted.
     const topology = { cis: [...'abcd'].map((id) => ({ id })), groups: [],
       services: [['a', 'b'], ['c', 'd']].map(([x, y]) => ({ id: x, name: x, costPerHour: 60,
         structure: { k: 1, of: ['ci:' + x, 'ci:' + y] } })) };
@@ -379,7 +380,7 @@ for (const manual of [true, false]) {
     }
     if (!manual) await enable();
     const p = await svc.propose(context);
-    assert.deepEqual(p.moves.map((m) => [m.key, (m.to.start - start) / minute]), [['OPS-3', 0], ['OPS-1', 90]]);
+    assert.deepEqual(p.moves.map((m) => [m.key, (m.to.start - start) / minute]), [['OPS-3', 180], ['OPS-1', 90]]);
     if (manual) await assert.rejects(select(p), /add downtime/);
     else {
       const receipt = await select(p);
@@ -399,7 +400,12 @@ site('CAB 2 · Rovo accepts only the named keys and never silently expands a bad
   assert.equal(edits().length, 0);
   const result = await run(p.moves[1].key.toLowerCase());
   assert.match(result, /Applied 1 move.*2 outages → 1/);
+  assert.match(result, /The other moves need a new proposal, because the schedule changed\./);
   assert.ok(!result.includes(p.moves[0].key));
+  assert.equal(edits().length, 1);
+  const [remaining] = p.moves;
+  const next = await handlers.actApplyReslot({ planId: p.id, moveIds: remaining.key, confirmedMoves: destinations([remaining]) }, principal);
+  assert.match(next, /expired/);
   assert.equal(edits().length, 1);
 });
 
@@ -417,6 +423,7 @@ site('F2 · Rovo needs an explicit all or confirmed keys, even for a valid plan'
   assert.equal(edits().length, 0);
   const result = await handlers.actApplyReslot({ planId: p.id, moveIds: ' all ', confirmedMoves: destinations(p.moves) }, principal);
   assert.match(result, /Applied 2 moves.*2 outages → 0/);
+  assert.doesNotMatch(result, /The other moves need a new proposal/);
   assert.equal(edits().length, 2);
   assert.equal(memory.has('plan:' + p.id), false);
 });
@@ -428,7 +435,7 @@ test('CAB 2 · each new card selects every public move id, disables empty Apply 
   assert.match(board, /isLoading=\{applying\} isDisabled=\{!selected\} onClick=\{\(\) => \{ if \(applying\) return;.*setAsking\(true\).*Apply .*plural\(selected, 'move'\)/);
   assert.match(board, /const confirm = \(\) => \{ setAsking\(false\); onApply\(moveIds\); \};/);
   assert.match(board, /call\('apply', \{ planId: plan.id, moveIds \}\)/);
-  assert.match(board, /estimates cover the full plan/);
+  assert.match(board, /call\('planChoice', \{ planId: plan\.id, moveIds \}\)/);
   assert.doesNotMatch(board, /Apply all moves/);
 });
 

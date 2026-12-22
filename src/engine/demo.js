@@ -85,7 +85,7 @@ const CHANGES = [
   ['Reboot sso-2 after OS patching', ['sso-2'], 0, SSO_BOOKING_MIN, 0, 40],
   ['Kernel patch on web-1', ['web-1'], 4, 60, 0],
   ['Kernel patch on web-2', ['web-2'], 4, 60, 0],
-  ['Kernel patch on web-3', ['web-3'], 4 + 10 / 60, 50, 0],
+  ['Deploy store release 8.4 to web-3', ['web-3'], 4 + 10 / 60, 50, 0],
   ['Patch domain controller ad-dc-1', ['ad-dc-1'], 3, 60, 0],
   ['Patch domain controller ad-dc-2', ['ad-dc-2'], 3.5, 60, 0],
   ['Firmware update on load balancer lb-1', ['lb-1'], 1, 60, 0],
@@ -122,8 +122,8 @@ function changes(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
 
 function windows(saturdayMs, localAt = utcLocalAt(saturdayMs)) {
   return [
-    { id: 'w-sat', name: 'Saturday night window', type: 'maintenance', start: localAt(0, 0), end: localAt(0, SATURDAY_END) },
-    { id: 'w-sun', name: 'Sunday night window', type: 'maintenance', start: localAt(1, 0), end: localAt(1, 6) },
+    { id: 'w-sat', name: 'Saturday window', type: 'maintenance', start: localAt(0, 0), end: localAt(0, SATURDAY_END) },
+    { id: 'w-sun', name: 'Sunday window', type: 'maintenance', start: localAt(1, 0), end: localAt(1, 6) },
     { id: 'w-tue', name: 'Tuesday evening window', type: 'maintenance', start: localAt(3, 22), end: localAt(4, 2) },
     { id: 'w-thu', name: 'Thursday evening window', type: 'maintenance', start: localAt(5, 22), end: localAt(6, 2) },
     { id: 'f-qe', name: 'Change freeze', type: 'freeze', start: localAt(2, 8), end: localAt(3, 20) },

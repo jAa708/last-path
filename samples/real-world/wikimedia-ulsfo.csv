@@ -1,0 +1,55 @@
+# Real pools of one Wikimedia site, ulsfo, as published on 12 March 2026.
+# Source: https://github.com/wikimedia/operations-puppet (conftool-data/node/ulsfo.yaml and hieradata/common/service.yaml).
+# k is the published depool threshold times the servers in the pool, rounded up. Names of services are ours.
+# Independent use of public records. Wikimedia has not reviewed this file and is not affiliated with Last Path.
+# It carries no users or costs, so on its own it shows $0 at risk. Study: bench/wikimedia/README.md
+type,id,name,extra
+service,wiki-pages,Wiki pages (text cache)
+service,wiki-media,Images and media (upload cache)
+service,redirects,Redirects for other domains
+ci,cp4037,cp4037,type=Cache server;dc=ulsfo
+ci,cp4038,cp4038,type=Cache server;dc=ulsfo
+ci,cp4039,cp4039,type=Cache server;dc=ulsfo
+ci,cp4040,cp4040,type=Cache server;dc=ulsfo
+ci,cp4041,cp4041,type=Cache server;dc=ulsfo
+ci,cp4042,cp4042,type=Cache server;dc=ulsfo
+ci,cp4043,cp4043,type=Cache server;dc=ulsfo
+ci,cp4044,cp4044,type=Cache server;dc=ulsfo
+ci,cp4045,cp4045,type=Cache server;dc=ulsfo
+ci,cp4046,cp4046,type=Cache server;dc=ulsfo
+ci,cp4047,cp4047,type=Cache server;dc=ulsfo
+ci,cp4048,cp4048,type=Cache server;dc=ulsfo
+ci,cp4049,cp4049,type=Cache server;dc=ulsfo
+ci,cp4050,cp4050,type=Cache server;dc=ulsfo
+ci,cp4051,cp4051,type=Cache server;dc=ulsfo
+ci,cp4052,cp4052,type=Cache server;dc=ulsfo
+ci,ncredir4001,ncredir4001,type=Redirect server;dc=ulsfo
+ci,ncredir4002,ncredir4002,type=Redirect server;dc=ulsfo
+ci,ncredir4003,ncredir4003,type=Redirect server;dc=ulsfo
+ci,ncredir4004,ncredir4004,type=Redirect server;dc=ulsfo
+group,cache-text,Text cache servers (6 of 8 must run),k=6
+member,cache-text,cp4037
+member,cache-text,cp4038
+member,cache-text,cp4039
+member,cache-text,cp4040
+member,cache-text,cp4041
+member,cache-text,cp4042
+member,cache-text,cp4043
+member,cache-text,cp4044
+group,cache-upload,Media cache servers (6 of 8 must run),k=6
+member,cache-upload,cp4045
+member,cache-upload,cp4046
+member,cache-upload,cp4047
+member,cache-upload,cp4048
+member,cache-upload,cp4049
+member,cache-upload,cp4050
+member,cache-upload,cp4051
+member,cache-upload,cp4052
+group,redirect-pool,Redirect servers (2 of 4 must run),k=2
+member,redirect-pool,ncredir4001
+member,redirect-pool,ncredir4002
+member,redirect-pool,ncredir4003
+member,redirect-pool,ncredir4004
+depends,wiki-pages,cache-text
+depends,wiki-media,cache-upload
+depends,redirects,redirect-pool

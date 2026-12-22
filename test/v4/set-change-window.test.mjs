@@ -4,7 +4,7 @@ import { api, ci, config, context, edits, enable, evaluationDemo as demo, from, 
 
 const actor = { principal: context };
 const move = (input, invocation = actor) => handlers.actSetChangeWindow(input, invocation);
-const sunday = { key: 'ITC-5', start: 'Sunday 02:00' };
+const sunday = { key: 'ITC-5', start: '2026-12-27 02:00' };
 const dates = (issue) => [Date.parse(issue.fields[from]), Date.parse(issue.fields[to])];
 const cached = (issue) => [stored(issue)?.start, stored(issue)?.end];
 const simulation = async ({ key, start }) => {
@@ -35,7 +35,7 @@ site('set-change-window · P9 moves ITC-5 to Sunday, keeps the hour and Reset de
   assert.deepEqual(original, [Date.UTC(2026, 11, 26, 9), Date.UTC(2026, 11, 26, 10)]);
   job.fields.assignee = { accountId: 'alice', accountType: 'atlassian' };
   job.fields.reporter = { accountId: 'last-path', accountType: 'app' };
-  assert.equal((await simulation(sunday)).verdict, 'safe');
+  assert.equal((await simulation(sunday)).verdict, 'no-redundancy');
   assert.equal((await svc.board({ facts: false })).totals.collisions, 3);
   jira.log.length = 0;
   const reply = await move({ ...sunday, accountId: 'forged' });
@@ -66,50 +66,63 @@ site('set-change-window · P9 moves ITC-5 to Sunday, keeps the hour and Reset de
   assert.equal((await svc.board({ facts: false })).totals.collisions, 3);
 });
 
-site('set-change-window · window fit, joint outage, loss of redundancy and solo outage agree with what-if', async (_, advance) => {
+site('set-change-window · window fit, joint outage, lost spare and solo outage agree with what-if', async (_, advance) => {
   await demo(advance);
   for (const [key, start, verdict, reason, service] of [
-    ['ITC-1', 'Saturday 04:10', 'outside-window', /window/i],
-    ['ITC-5', 'Saturday 03:40', 'outage', /outage/i, /Online store/],
-    ['ITC-8', 'Saturday 04:10', 'no-redundancy', /spare|redundancy/i, /Payroll.*Email|Email.*Payroll/],
-    ['ITC-23', 'Sunday 00:10', 'planned-outage', /outage/i, /Reporting/],
+    ['ITC-1', '2026-12-26 04:10', 'outside-window', /window/i],
+    ['ITC-5', '2026-12-26 03:40', 'outage', /outage/i, /Online store/],
+    ['ITC-8', '2026-12-26 04:10', 'no-redundancy', /spare|redundancy/i, /Payroll.*Email|Email.*Payroll/],
+    ['ITC-23', '2026-12-27 00:10', 'planned-outage', /outage/i, /Reporting/],
   ]) {
     const input = { key, start };
     assert.equal((await simulation(input)).verdict, verdict);
     const answer = await refused(input, reason);
     if (service) {
       assert.match(answer, service);
-      assert.match(answer, /suggest-safe-start|propose-reslot/);
+      assert.match(answer, /Look for another start or use Find safe times on the board/);
     }
   }
 });
 
 site('set-change-window · checks the supplied end including rollback, and honours an ISO offset or local time', async (_, advance) => {
   const job = await demo(advance);
-  const input = { key: job.key, start: 'Saturday 02:30' };
-  assert.equal((await simulation(input)).verdict, 'safe');
+  const input = { key: job.key, start: '2026-12-26 02:30' };
+  assert.equal((await simulation(input)).verdict, 'no-redundancy');
   // Extending by just one minute reaches ITC-6 during rollback.
-  assert.match(await refused({ ...input, end: 'Saturday 03:31' }, /spare|redundancy/i), /Online store/);
-  await refused({ ...sunday, end: 'Sunday 05:31' }, /window/i);
+  assert.match(await refused({ ...input, end: '2026-12-26 03:31' }, /spare|redundancy/i), /Online store/);
+  await refused({ ...sunday, end: '2026-12-27 05:31' }, /window/i);
   const reply = await move({ key: job.key, start: '2026-12-27 02:00', end: '2026-12-27T04:15:00-04:00' });
   assert.match(reply, /02:00.*03:15/);
   assert.deepEqual(dates(job), [Date.UTC(2026, 11, 27, 7), Date.UTC(2026, 11, 27, 8, 15)]);
   assert.deepEqual(cached(job), dates(job));
 });
 
+site('set-change-window · a blank or null optional end keeps the original duration', async (_, advance) => {
+  const job = await demo(advance);
+  const [beforeStart, beforeEnd] = dates(job);
+  for (const end of ['', '   ', null]) {
+    const reply = await move({ ...sunday, end });
+    assert.match(reply, /ITC-5.*Sun, Dec 27, 02:00.*03:00/);
+    const [movedStart, movedEnd] = dates(job);
+    assert.equal(movedEnd - movedStart, beforeEnd - beforeStart);
+    assert.deepEqual(cached(job), dates(job));
+    assert.equal((await svc.resetDemo()).warning, null);
+  }
+});
+
 site('set-change-window · a window refusal still identifies a simultaneous outage and offers alternatives', async (_, advance) => {
   await demo(advance);
-  const input = { key: 'ITC-5', start: 'Saturday 04:45' };
+  const input = { key: 'ITC-5', start: '2026-12-26 04:45' };
   const preview = await simulation(input);
   assert.equal(preview.windowFit, false);
   assert.equal(preview.verdict, 'outage');
   const reply = await refused(input, /window/i);
-  assert.match(reply, /outage.*Online store.*suggest-safe-start/i);
+  assert.match(reply, /outage.*Online store.*Look for another start/i);
 });
 
-site('set-change-window · P4 a solo last-path note is informational when what-if is safe', async (_, advance) => {
+site('set-change-window · P4 a solo no-spare note is informational when what-if is safe', async (_, advance) => {
   await demo(advance);
-  const input = { key: 'ITC-1', start: 'Saturday 03:00' };
+  const input = { key: 'ITC-1', start: '2026-12-26 03:00' };
   const preview = await simulation(input);
   assert.equal(preview.verdict, 'safe');
   assert.deepEqual(preview.lastPaths[0].services, ['Payroll']);
@@ -124,7 +137,7 @@ site('set-change-window · refuses invalid times, ambiguous keys and payload-onl
   await refused({ ...sunday, start: 'Saturday 25:00' }, /time|start|read/i);
   await refused({ ...sunday, start: 'unknown\n\ntime' }, /time|start|read/i);
   await refused({ ...sunday, end: 'Sunday 02:80' }, /time|end|read/i);
-  await refused({ ...sunday, end: 'Sunday 01:00' }, /end|duration|minutes/i);
+  await refused({ ...sunday, end: '2026-12-27 01:00' }, /end|duration|minutes/i);
 });
 
 site('set-change-window · hidden or absent work cannot be named or moved', async (_, advance) => {
@@ -153,7 +166,7 @@ site('set-change-window · requires Edit as the user and project administration 
 
 site('set-change-window · a pin added after a safe preview takes effect immediately', async (_, advance) => {
   const job = await demo(advance);
-  assert.equal((await simulation(sunday)).verdict, 'safe');
+  assert.equal((await simulation(sunday)).verdict, 'no-redundancy');
   job.labels.push('last-path-pinned');
   await refused(sunday, /pinned/i);
 });

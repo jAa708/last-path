@@ -130,11 +130,11 @@ export function explain(service, scenario, t) {
   const together = finding ? listText(finding.changes.map((set) => listText([...set].sort(byNumber))), 'or') : '';
   if (status === 'down') {
     const g = pick('cut');
-    if (!g) return { status, title: `${service.name} is down`, text: `${together} together take it down.` };
+    if (!g) return { status, title: `${service.name} would be down`, text: `${together} together take it down.` };
     const closed = g.lanes.filter((l) => l.state === 'closed');
     const left = g.lanes.filter((l) => l.state === 'open').map((l) => l.name);
-    return { status, title: `${service.name} is down`,
-      text: `${g.name} needs ${g.k} of ${g.lanes.length} and ${left.length ? `only ${listText(left)} ${left.length > 1 ? 'are' : 'is'} left` : 'nothing is left'}. Closed by ${listText(keysOf(closed))}.` };
+    return { status, title: `${service.name} would be down`,
+      text: `${g.name} needs ${g.k} of ${g.lanes.length} and ${left.length ? `only ${listText(left)} ${left.length > 1 ? 'are' : 'is'} left` : 'nothing is left'}. Taken down by ${listText(keysOf(closed))}.` };
   }
   if (status === 'maybe') {
     const g = pick('may', 'cut');
@@ -145,14 +145,14 @@ export function explain(service, scenario, t) {
   }
   if (status === 'planned') {
     const g = pick('cut');
-    return { status, title: `${service.name} is down on purpose`,
+    return { status, title: `${service.name} would be down on purpose`,
       text: `${together} ${finding.changes[0]?.length > 1 ? 'take' : 'takes'} ${g ? listText(g.lanes.filter((l) => l.state === 'closed').map((l) => l.name)) : 'it'} down, and there is no second one. Approve it as downtime.` };
   }
   const g = pick('last');
   const open = g ? g.lanes.filter((l) => l.state !== 'closed').map((l) => l.name) : [];
   const left = listText(open);
   if (status === 'spare') {
-    return { status, title: `${service.name} is on its last path`,
+    return { status, title: `${service.name} has no spare left`,
       text: g ? `${together} used up the spare. If ${listText(open, 'or')} fails now, the service goes down.` : `${together} used up the spare.` };
   }
   if (status === 'single' && !g) {

@@ -64,7 +64,7 @@ button { font: inherit; color: inherit; }
 .night line.grid { stroke: var(--line); }
 .rail { stroke: var(--rail); stroke-width: 1.75; fill: none; }
 .rail.spare { stroke: var(--last); stroke-width: 4; }
-.rail.maybe { stroke: var(--cut); stroke-width: 4; stroke-dasharray: 9 6; }
+.rail.maybe { stroke: var(--cut); stroke-width: 2.5; stroke-dasharray: 2 5; stroke-linecap: round; opacity: .75; }
 .gap { fill: var(--cut-wash); }
 .gap.planned { fill: var(--plan-wash); }
 .stop { stroke: var(--cut); stroke-width: 3; stroke-linecap: round; }
@@ -107,7 +107,7 @@ text.clock { fill: var(--paper) !important; font-weight: 600; font-variant-numer
 .way.idle { stroke: var(--idle); }
 .way.last { stroke: var(--last); stroke-width: 5; }
 .way.closed { stroke: var(--shut); stroke-width: 2; stroke-dasharray: 1 7; }
-.way.may { stroke: var(--cut); stroke-dasharray: 9 7; }
+.way.may { stroke: var(--cut); stroke-width: 2.5; stroke-dasharray: 2 6; }
 .dot { fill: var(--pick-ink); stroke: var(--wash); stroke-width: 1.5; }
 .dot.lost { fill: var(--cut); }
 .knot { fill: var(--wash); stroke: var(--rail); stroke-width: 2.5; }
@@ -129,3 +129,14 @@ text.clock { fill: var(--paper) !important; font-weight: 600; font-variant-numer
 .cross { stroke: var(--cut); stroke-width: 3; stroke-linecap: round; }
 .cross.planned { stroke: var(--plan); }
 .empty { padding: 24px 16px; color: var(--soft); }
+
+/* A published outage, told above the picture; what is real and what is assumed, below it. */
+.story { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-start; justify-content: space-between; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.story .told { flex: 1 1 420px; max-width: 74ch; }
+.story h3 { margin: 0 0 2px; font-size: 16px; line-height: 20px; font-weight: 600; }
+.story p { margin: 0; color: var(--soft); }
+.facts { margin: 0; padding: 10px 16px 12px; border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; line-height: 18px; }
+.facts a { color: var(--ds-link, #1868db); }
+.facts.own { padding: 6px 8px; }
+.tab .day { margin-left: 6px; font-weight: 400; color: var(--faint); }
+.tab[aria-selected="true"] .day { color: inherit; opacity: .8; }

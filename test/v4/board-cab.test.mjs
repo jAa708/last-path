@@ -47,7 +47,7 @@ site('CAB destination · setup offers Jira projects and standard types, saves th
   assert.equal(pack.project, 'CAB');
   assert.equal(pack.fields.issuetype.id, '5');
   assert.match(JSON.stringify(pack.description), /Shop/);
-  assert.match(JSON.stringify(pack.description), /a restricted change/);
+  assert.match(JSON.stringify(pack.description), /2 changes you cannot see/);
   assert.doesNotMatch(JSON.stringify(pack.description), /OPS-\d+|Change 1\d+/);
   assert.equal(result.data.linkToken, null);
   assert.deepEqual(pack.links, []);
@@ -373,15 +373,15 @@ site('Board · the three numbers and the night lead, the method opens on demand,
   const window = await mount('board', 'WindowSchedule', saturday);
   assert.ok(window().child('Timeline').t);
   const header = await mount('board', 'WindowHeader', { w: saturday.w });
-  assert.match(header().text, /1 combination with no redundancy left/);
-  assert.match(app().text, /1 combination with no redundancy left/);
+  assert.match(header().text, /1 combination with no spare left/);
+  assert.match(app().text, /1 combination with no spare left/);
   // Only windows with something to look at get cards. The rest is one line.
   assert.deepEqual(app().nodes.filter((n) => n.type === 'WindowSection').map((n) => n.props.w.id), ['w-sat', 'w-sun']);
   assert.match(app().text, /Nothing to look at in Tuesday evening window \(1 change\) and Thursday evening window \(1 change\)\./);
   app().button('How this was checked').onClick();
   assert.equal(app().child('SourceLine').expanded, true);
   assert.match(app().text, /rollback time after.*lastPathVerdict/);
-  assert.doesNotMatch(app().text + window().text, /case(s)? with no redundancy|part of a case/);
+  assert.doesNotMatch(app().text + window().text, /case(s)? with no spare|part of a case/);
   app().button('How this was checked').onClick();
   assert.doesNotMatch(app().text, /lastPathVerdict/);
 });

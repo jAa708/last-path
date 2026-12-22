@@ -70,7 +70,7 @@ site('Rovo Apply is quiet for the actor and the other reader loses a newly restr
 site('Setting a Rovo window also silences its resulting no-spare finding for the actor', async (_, advance) => {
   const job = await evaluationDemo(advance);
   await firstVisits();
-  const reply = await handlers.actSetChangeWindow({ key: job.key, start: 'Sunday 02:00' }, { principal: context });
+  const reply = await handlers.actSetChangeWindow({ key: job.key, start: '2026-12-27 02:00' }, { principal: context });
   assert.match(reply, /3 outages → 2/);
   assert.equal(await news(context), null);
   const other = await news(peer);

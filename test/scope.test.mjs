@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { resolveScope } from '../src/backend/scope.js';
 
 const windows = [
-  { id: 'w-sat', name: 'Saturday night window' },
-  { id: 'w-sun', name: 'Sunday night window' },
+  { id: 'w-sat', name: 'Saturday window' },
+  { id: 'w-sun', name: 'Sunday window' },
   { id: 'w-thu', name: 'Thursday evening window' },
 ];
 
@@ -24,7 +24,7 @@ test('a weekend is one window when only one falls on it, and the whole schedule 
 
 test('a window id, a name or a weekday picks one window', () => {
   assert.equal(resolveScope(windows, 'w-sun').id, 'w-sun');
-  assert.equal(resolveScope(windows, 'Saturday night window').id, 'w-sat');
+  assert.equal(resolveScope(windows, 'Saturday window').id, 'w-sat');
   assert.equal(resolveScope(windows, "Thursday's CAB").id, 'w-thu');
   assert.equal(resolveScope(windows, 'saturday').id, 'w-sat');
 });

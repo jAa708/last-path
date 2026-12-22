@@ -60,7 +60,7 @@ site('Panel demo · shows Payroll first and moves ITC-1 only after the inline co
 
   jira.log.length = 0;
   await panel().button('Find a safe time').onClick();
-  assert.match(panel().text, /Sat, Dec 26, 03:00 – 05:00.*Saturday night.*Use this time/);
+  assert.match(panel().text, /Sat, Dec 26, 03:00 – 05:00.*Saturday window.*Use this time/);
   const use = () => buttons(panel(), 'Use this time');
   assert.ok(use().length > 0 && use().length <= 3);
   await use()[0].props.onClick();
@@ -126,7 +126,7 @@ site('Panel demo · uncertain findings say what could happen without claiming a 
   const finding = render().nodes.find(({ type, props }) => type === 'SectionMessage' && /Customer login/.test(props.title));
   assert.match(finding.props.title, /Customer login \(SSO\).*HR portal can go down/);
   assert.match(text(finding.props.children), /Exact times not set/);
-  assert.doesNotMatch(render().text, /Possible overlap|Every working path is cut/);
+  assert.doesNotMatch(render().text, /Possible overlap|Too little is left running/);
 });
 
 site('Panel demo · browse-only users see the verdict with no edit or move button, and a pin prevents a move', async (_, advance) => {
@@ -167,28 +167,28 @@ site('Panel demo · Check first uses the draft time, duration and items without 
   const original = jiraDates(issue);
   jira.log.length = 0;
   await check();
-  assert.match(editor().text, /At this time: Outage with ITC-2 \(Payroll\)/);
+  assert.match(editor().text, /Service verdict: Outage with ITC-2 \(Payroll\)/);
   editor().id('lp-time').onChange('03:00');
   await check();
-  assert.match(editor().text, /At this time: Safe/);
+  assert.match(editor().text, /Service verdict: Safe/);
   editor().id('lp-date').onChange('2026-12-27');
   editor().id('lp-time').onChange('01:00');
   await check();
-  assert.match(editor().text, /At this time: Safe/);
+  assert.match(editor().text, /Service verdict: Safe/);
   editor().id('lp-date').onChange(date);
   editor().id('lp-time').onChange('00:30');
   await check();
-  assert.match(editor().text, /At this time: Outage with ITC-2 \(Payroll\)/);
+  assert.match(editor().text, /Service verdict: Outage with ITC-2 \(Payroll\)/);
   select(editor, 'lp-dur', 15);
   await check();
-  assert.match(editor().text, /At this time: Safe/);
+  assert.match(editor().text, /Service verdict: Safe/);
   select(editor, 'lp-dur', 120);
   editor().id('lp-time').onChange('01:00');
   const samePath = editor().id('lp-cis').options.find(({ value }) => value === 'pay-db-1');
   assert.ok(samePath);
   editor().id('lp-cis').onChange([samePath]);
   await check();
-  assert.match(editor().text, /At this time: (Safe|No redundancy left)/);
+  assert.match(editor().text, /Service verdict: (Safe|No spare left)/);
   assert.deepEqual(jiraDates(issue), original);
   assert.deepEqual(writes(), []);
   assert.deepEqual(memory, before);

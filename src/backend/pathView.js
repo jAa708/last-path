@@ -1,9 +1,9 @@
 // Data for the interactive path view on the board: how each service is built, which changes close which items and
-// when, and what the engine found. The drawing decides nothing: every outage, planned outage and loss of redundancy
+// when, and what the engine found. The drawing decides nothing: every outage, planned outage and lost spare
 // comes from the same engine as the board, and the client only clips it to one maintenance window.
 import engine from '../engine/index.js';
 import * as store from './store.js';
-import { batchName } from './work.js';
+import { batchName, groupHiddenChanges } from './work.js';
 import * as svc from './service.js';
 import { schedulingWindows } from './windows.js';
 
@@ -47,7 +47,7 @@ export function scenario({ topology, settings }, rows, vis, now, movedIds = new 
     for (const ev of result[bucket] || []) {
       if (ev.past) continue;
       for (const s of ev.services) {
-        const sets = (s.alternatives?.length ? s.alternatives : [ev.changes]).slice(0, 4).map((list) => list.map(nameOf));
+        const sets = (s.alternatives?.length ? s.alternatives : [ev.changes]).slice(0, 4).map((list) => groupHiddenChanges(list.map(nameOf), HIDDEN));
         for (const [start, end] of s.intervals || []) {
           if (end <= now) continue;
           findings.push({ service: s.id, kind: kind === 'down' && (s.unfixed || ev.unfixed) ? 'maybe' : kind, start, end, changes: sets });
@@ -60,16 +60,17 @@ export function scenario({ topology, settings }, rows, vis, now, movedIds = new 
     const d = svc.display(c, vis);
     const unfixed = engine.unfixedBooking(c);
     return {
-      key: d.key, summary: d.summary, items: c.cis, start: c.start, end: c.end, until: engine.changeEnd(c),
-      ...(unfixed ? { soft: 'unfixed', minutes: c.downtimeMin } : c.rolling && c.cis.length > 1 ? { soft: 'rolling', note: batchName(c) } : {}),
-      ...(movedIds.has(c.id) ? { moved: true } : {}),
+      key: d.key, summary: d.summary, items: d.visible ? c.cis : [], start: c.start, end: c.end, until: engine.changeEnd(c),
+      ...(d.visible && (unfixed ? { soft: 'unfixed', minutes: c.downtimeMin }
+        : c.rolling && c.cis.length > 1 ? { soft: 'rolling', note: batchName(c) } : {})),
+      ...(d.visible && movedIds.has(c.id) ? { moved: true } : {}),
     };
   });
   return { changes, moreChanges: upcoming.length - changes.length, findings,
     totals: { outages: result.totals.collisions, noSpare: result.totals.exposures } };
 }
 
-export async function pathView({ accountId }, { planId } = {}) {
+export async function pathView({ accountId }, { planId, moveIds } = {}) {
   const state = svc.effective(await svc.keepDemoFresh(await svc.loadAll(), { persist: false }));
   const { topology, settings } = state;
   const now = Date.now();
@@ -81,7 +82,9 @@ export async function pathView({ accountId }, { planId } = {}) {
     // A plan belongs to the person who asked for it, exactly like Apply. A plan for another schedule is not drawn.
     const plan = await store.getPlan(planId);
     if (plan && accountId && plan.by === accountId && plan.revision === state.revision) {
-      const to = new Map(plan.moves.map((m) => [m.id, m.to]));
+      // The drawing follows the moves still ticked on the board.
+      const chosen = Array.isArray(moveIds) ? plan.moves.filter((m) => moveIds.includes(m.moveId)) : plan.moves;
+      const to = new Map(chosen.map((m) => [m.id, m.to]));
       const rows = state.changes.map((c) => (to.has(c.id) ? { ...c, start: to.get(c.id).start, end: to.get(c.id).end } : c));
       scenarios.plan = scenario(state, rows, vis, now, new Set(to.keys()));
     }

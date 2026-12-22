@@ -24,13 +24,13 @@ test('Window header keeps all six counts readable together, including singular a
   const labels = header.children.filter((n) => n.type === 'StatusLabel');
   assert.equal(labels.length, 6);
   await checkLabel(labels[0].props, '3 outages', 'danger');
-  await checkLabel(labels[1].props, '1 combination with no redundancy left', 'warning');
+  await checkLabel(labels[1].props, '1 combination with no spare left', 'warning');
   await checkLabel(labels[2].props, '2 planned outages', 'discovery');
   await checkLabel(labels[3].props, '12 not checked', 'neutral');
   await checkLabel(labels[4].props, '1 change in a freeze', 'warning');
   await checkLabel(labels[5].props, '23 during planned downtime', 'discovery');
   const other = render({ w: { ...w, totals: { exposures: 1000 } } });
-  await checkLabel(other.child('StatusLabel'), '1000 combinations with no redundancy left', 'warning');
+  await checkLabel(other.child('StatusLabel'), '1000 combinations with no spare left', 'warning');
 });
 
 test('Collision labels keep large amounts and their planned outage attribution intact', async () => {
@@ -46,7 +46,7 @@ test('Plan purposes fit narrow cells and before/after values wrap as a unit', as
   for (const [m, label, tone] of [
     [{ kind: 'free' }, 'Frees a slot', 'information'],
     [{ partial: true }, 'Partial improvement', 'warning'],
-    [{ kind: 'exact', effect: 'redundancy' }, 'Restores redundancy', 'information'],
+    [{ kind: 'exact', effect: 'redundancy' }, 'Gives back a spare', 'information'],
     [{ kind: 'exact', effect: 'outage' }, 'Removes an outage', 'success'],
   ]) await checkLabel(purpose({ m }).child('StatusLabel'), label, tone);
   const from = '$123,456,789';
@@ -60,7 +60,7 @@ test('Plan purposes fit narrow cells and before/after values wrap as a unit', as
 
 test('Board table and sidebar use the same wrapping verdict beside a long date', async () => {
   // The shallow renderer passes the status string through verdictOf as the display text.
-  const status = 'No redundancy left';
+  const status = 'No spare left';
   const when = 'Saturday 00:00 to Saturday 06:00 (UTC+12:00)';
   const change = { id: '1', status, when, cis: ['a'], partners: [] };
   const data = { changes: [change], totals: { changes: 1, exposures: 1 }, windows: [] };
@@ -148,7 +148,7 @@ site('Demo shows the SSO outage once on Saturday and explains both exact-time st
   ]) {
     const cell = (key) => rows[i].cells.find((c) => c.key === key).content;
     assert.equal(cell('k').type, 'Checkbox');
-    assert.equal(text(cell('why')), 'Set an exact time');
+    assert.equal(text(cell('why')), 'Set an exact time: the booking becomes these 40 minutes');
     assert.ok(text(cell('f')).includes('00:00 – 05:30'));
     assert.ok(text(cell('t')).includes(slot));
     const purpose = await mount('board', 'Purpose', cell('why').props.children.find((n) => n.type === 'Purpose').props);

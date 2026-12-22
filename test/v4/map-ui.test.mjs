@@ -728,7 +728,7 @@ site('Map UI · same demo in Assets separates links and dependency edits and kee
   await pick(picker().id('lp-assets-schema'), selection.schemaId);
   pick(picker().id('lp-assets-type'), selection.typeId);
   await picker().button('Preview').onClick();
-  assert.match(card().text, /Outages 3 → 3 No redundancy left 1 → 1 Planned 1 → 1.*Same findings as now/);
+  assert.match(card().text, /The map predicts 3 joint outages now and 3 with .* No spare left 1 → 1 Planned 1 → 1.*Same findings as now/);
   assert.deepEqual(diff(card(), 'cis'), [0, 0, 0]);
   assert.match(card().text, /45 items now linked to their Assets objects/);
   assert.doesNotMatch(card().text, /Suggested redundancy groups|2 Configuration items san-b, dwh-1/);
@@ -748,7 +748,7 @@ site('Map UI · same demo in Assets separates links and dependency edits and kee
   const group = recorded.rows.find((r) => r.label === 'Domain controllers');
   group.attributes.find((a) => a.objectTypeAttributeId === '258').objectAttributeValues[0].value = '2';
   await picker().button('Preview').onClick();
-  assert.match(card().text, /Outages 3 → 5 No redundancy left 1 → 0 Planned 1 → 1/);
+  assert.match(card().text, /The map predicts 3 joint outages now and 5 with .* No spare left 1 → 0 Planned 1 → 1/);
   assert.match(showNames(card), /Groups changed: Domain controllers \(minimum 1 → 2\)/);
   assert.doesNotMatch(showNames(card), /RSM-/);
 

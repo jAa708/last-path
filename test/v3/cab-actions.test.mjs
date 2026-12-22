@@ -173,10 +173,10 @@ test('CAB 5 · the prompt preserves full change lists, four check-window points,
 
 test('CAB Prep separates a requested time from a re-slot and explains the confirmation card', () => {
   const prompt = manifest.split('prompt: |')[1].split('conversationStarters:')[0].replace(/\s+/g, ' ');
-  assert.match(prompt, /specific time.*what-if-move first.*safe.*set-change-window.*exact key and start/);
-  assert.match(prompt, /explain why.*suggest-safe-start.*Never use propose-reslot or apply-reslot for a user-chosen time/);
-  assert.match(prompt, /each move exactly as returned \(key, from, to\).*Never describe a move outside the plan/);
-  assert.match(prompt, /confirmedMoves.*each selected key and destination.*even for "all".*confirm again/);
+  assert.match(prompt, /specific time.*what-if-move first.*safe.*set-change-window.*exact key and both resolved ISO instants/);
+  assert.match(prompt, /warns of a same-item booking, offer a free start first/i);
+  assert.match(prompt, /each move exactly as returned \(key, title, from, to\).*Never describe a move outside the plan/);
+  assert.match(prompt, /confirmedMoves.*each selected confirmation line.*even for "all".*confirm again/);
   assert.match(prompt, /After apply-reslot or set-change-window.*refresh the Last Path board/);
   assert.match(prompt, /only in sentences, lists and tables\. Never write a code block, JSON or a download\./);
 });
@@ -191,7 +191,7 @@ const points = (answer) => {
 site('CAB 5 · the Saturday answer gives the actual Payroll pair separately from the hypothetical SAN collision', async () => {
   await svc.seed({ projectKey: 'OPS', tz: 'UTC', confirmReplace: true });
   const [fit, risk, existing, planned] = points(await check('san-b', 'Saturday 01:30'));
-  assert.match(fit, /fits inside the Saturday night window, rollback time included/);
+  assert.match(fit, /fits inside the Saturday window, rollback time included/);
   assert.match(risk, /Online store, Payments API, Warehouse scanning.*This work \+ OPS-2/);
   assert.match(existing, /Payroll · OPS-1 \+ OPS-2 ·/);
   assert.doesNotMatch(existing, /Payroll · OPS-2 ·|This work \+|OPS-5/);
@@ -202,6 +202,7 @@ site('CAB 5 · the Saturday answer gives the actual Payroll pair separately from
 });
 
 site('CAB 5 · a clear time outside windows still reports four points, including explicit empty results', async () => {
+  item('a'); await enable();
   const [fit, risk, existing, planned] = points(await check('a', time(start + day)));
   assert.match(fit, /not inside any maintenance window/);
   assert.match(risk, /does not combine/);
@@ -250,7 +251,7 @@ test('CAB 6 · setup explains the map work and the board labels the estimate', (
   const setup = read('src/frontend/setup/serviceMap.jsx');
   assert.match(setup, /Read it from Assets, import a CSV or JSON file, or build it here[\s\S]*team adds how many members of each group must stay up[\s\S]*about an hour.*five most critical services/);
   assert.doesNotMatch(setup, /Most teams already have this map/);
-  assert.match(read('src/frontend/board.jsx'), /at risk, at the illustrative rates in your map/);
+  assert.match(read('src/frontend/board.jsx'), /at risk, rollback time included, at the illustrative rates in your map/);
 });
 
 site('CAB 6 · the created CAB pack states the basis of the cost estimate', async () => {

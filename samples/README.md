@@ -8,16 +8,21 @@
   Two of the [six moves](../test/v4/demo.test.mjs) set exact 40-minute slots.
 - `tiny-map.csv`: a 15-line web shop. The import report lists `g-db` as a group whose k you still need to confirm,
   and suggests `app-1` + `app-2` as a redundant pair.
-- `tiny-map.json`: the same shop as JSON, to copy when your data comes from a script.
+
+- `tiny-map.json`: the same shop as JSON, to copy when your data comes from a script.
+- `terraform-ticket-shop/main.tf`: an invented stack to try map drafts. Ask your coding agent, connected with
+  [MCP](../docs/mcp.md): "Read this file and add the system to our Last Path map, so our admin can review it."
 
 To try one, open **Last Path setup → Service map → Import CSV or JSON** and choose the file. Read the preview before
 saving. You can also paste the whole file, comments included. Rows are `type,id,name,extra`; `#` lines are comments; `member,<group>,a+b` is one path of two
 things in series. In JSON, a service or a group lists its parts as `ci:<id>` and `grp:<id>`.
 
-- `real-world/`: three small maps, each a simplified pattern inspired by a public post-mortem (two storage networks,
-  two power feeds plus generators, a control plane in several locations). `test/realworld.test.mjs` imports each one,
-  runs the engine on an illustrative schedule and checks which changes Last Path calls an outage, no redundancy left or
+- `real-world/`: four small maps, each a simplified pattern inspired by a public post-mortem (two storage networks,
+  two power feeds plus generators, a control plane in several locations, two database nodes of one cluster). `test/realworld.test.mjs` imports each one,
+  runs the engine on an illustrative schedule and checks which changes Last Path calls an outage, no spare left or
   safe. They carry no users or costs, so imported on their own they show $0 at risk.
+  `wikimedia-ulsfo.csv` is different: it is a real map, the public pools of one Wikimedia site ([study](../bench/wikimedia/README.md)).
+  `gitlab-read-pool.csv` holds the two real read replicas behind a GitLab incident ([study](../docs/gitlab-look-back/REPORT.md)).
 
 In a service row, `costPerHour=12000;offHoursCostPerHour=8000` sets illustrative hourly rates for business hours
 and all other times. Use the same field names in JSON. Omit `offHoursCostPerHour` for one flat rate. Set business

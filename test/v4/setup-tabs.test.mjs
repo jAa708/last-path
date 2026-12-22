@@ -116,7 +116,7 @@ test('a rollback draft survives tab switches and a comment setting save on anoth
   const render = await mountTree('setup', 'App', components, receive);
   (await open(render, 3)).id('lp-buffer').onChange(event('75'));
   const changes = await open(render, 2);
-  changes.label('Comment on a change when it creates an outage or leaves a service with no redundancy').onChange();
+  changes.label('Comment on a change when it creates an outage or leaves a service with no spare').onChange();
   await render().button('Save comment setting').onClick();
   await settle();
   assert.match(render().text, /Comment setting saved\./);

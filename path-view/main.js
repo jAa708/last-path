@@ -36,7 +36,7 @@ const twoLines = (text, room, size, weight) => {
 
 // ---------------------------------------------------------------- state
 const root = document.getElementById('root');
-const state = { view: null, windowId: null, scenario: 'now', service: null, t: 0, all: false, playing: false, error: null };
+const state = { view: null, own: null, windowId: null, scenario: 'now', service: null, t: 0, all: false, playing: false, error: null };
 let clock = null;
 let frame = 0;
 const MINUTE = 60_000;
@@ -47,6 +47,7 @@ const scene = () => state.view.scenarios[state.scenario] || state.view.scenarios
 const span = () => state.view.windows.find((w) => w.id === state.windowId) || state.view.windows[0];
 const chosen = () => state.view.services.find((x) => x.id === state.service) || state.view.services[0];
 const at = (t) => clock.format(t);
+const dayOf = (t) => new Intl.DateTimeFormat('en-US', { timeZone: state.view.zone, month: 'short', day: 'numeric' }).format(t);
 const minutes = (a, b) => { const m = Math.round((b - a) / MINUTE); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
 const clampTime = (t) => { const w = span(); return Math.min(w.end - 1, Math.max(w.start, t)); };
 
@@ -201,7 +202,7 @@ function trackPlan(width) {
         line(full, lane.state === 'may' ? 'may' : 'closed');
         const text = signText(lane);
         const size = widthOf(text, 12) + 18;
-        const one = lane.by.length === 1 && lane.by[0].key;
+        const one = !state.view.replay && lane.by.length === 1 && lane.by[0].key;
         const words = s('text', { x: (x + x1) / 2, y: y + 4.5, 'text-anchor': 'middle' }, text);
         marks.append(s('g', { class: `sign ${lane.state === 'may' ? 'may' : told.status === 'planned' && g.state === 'cut' ? 'planned' : guilty || g.state === 'cut' ? 'hot' : ''}` },
           s('title', {}, lane.by.map((c) => `${c.key || 'Hidden change'}: ${c.summary}. ${at(c.start)} to ${at(c.until)}, rollback time included.`).join('\n')),
@@ -238,13 +239,14 @@ function trackPlan(width) {
 
 // ---------------------------------------------------------------- legend
 const sample = (...parts) => s('svg', { viewBox: '0 0 26 12', 'aria-hidden': true }, ...parts);
-const legend = () => h('div', { class: 'key' },
+// It explains only the marks that are in this window.
+const legend = () => { const w = span(); const shows = (kind) => scene().findings.some((f) => f.kind === kind && f.start < w.end && f.end > w.start); return h('div', { class: 'key' },
   h('span', {}, sample(s('path', { class: 'rail', d: 'M0 3.5H26M0 8.5H26' })), 'Has a spare'),
   h('span', {}, sample(s('path', { class: 'rail', d: 'M0 6H26' })), 'No spare for now'),
-  h('span', {}, sample(s('path', { class: 'rail spare', d: 'M0 6H26' })), 'Last path: changes combined'),
-  h('span', {}, sample(s('path', { class: 'rail maybe', d: 'M0 6H26' })), 'Can go down: exact times not set'),
-  h('span', {}, sample(s('rect', { class: 'gap', x: 2, y: 0, width: 22, height: 12 }), s('path', { class: 'stop', d: 'M2 1V11M24 1V11' })), 'Down'),
-  scene().findings.some((f) => f.kind === 'planned') ? h('span', {}, sample(s('rect', { class: 'gap planned', x: 2, y: 0, width: 22, height: 12 }), s('path', { class: 'stop planned', d: 'M2 1V11M24 1V11' })), 'Planned downtime') : null);
+  shows('spare') ? h('span', {}, sample(s('path', { class: 'rail spare', d: 'M0 6H26' })), 'No spare left') : null,
+  shows('maybe') ? h('span', {}, sample(s('path', { class: 'rail maybe', d: 'M0 6H26' })), 'Can go down: exact times not set') : null,
+  !shows('down') ? null : h('span', {}, sample(s('rect', { class: 'gap', x: 2, y: 0, width: 22, height: 12 }), s('path', { class: 'stop', d: 'M2 1V11M24 1V11' })), 'Down'),
+  shows('planned') ? h('span', {}, sample(s('rect', { class: 'gap planned', x: 2, y: 0, width: 22, height: 12 }), s('path', { class: 'stop planned', d: 'M2 1V11M24 1V11' })), 'Planned downtime') : null); };
 
 // ---------------------------------------------------------------- play
 let timer = null;
@@ -294,6 +296,7 @@ function draw() {
   const list = moments(view, scene(), w);
   const worst = (win) => { const m = firstMoment(view, scene(), win); return m ? m.kind : null; };
   const { svg, told } = trackPlan(width);
+  const said = view.replay && state.scenario === 'now' ? told.title.replace('would be down', 'was down') : told.title;
   const hidden = view.services.length - servicesToShow(view, w, chosen().id).length;
   const icon = (d) => s('svg', { viewBox: '0 0 12 12', 'aria-hidden': true }, s('path', { d }));
 
@@ -301,39 +304,76 @@ function draw() {
     'aria-label': 'Time', 'aria-valuetext': `${at(state.t)}. ${told.title}. ${told.text}`,
     oninput: (e) => { pause(); state.t = w.start + Number(e.target.value) * STEP; soon(); } });
 
+  const { replay } = view;
+  const names = replay?.scenarios || { now: 'As scheduled', plan: 'With the new times' };
   root.replaceChildren(h('div', { class: 'view' },
+    replay ? h('div', { class: 'story' },
+      h('div', { class: 'told' }, h('h3', {}, replay.title), h('p', {}, replay.text)),
+      state.own ? h('button', { class: 'act', 'data-id': 'back', onclick: leaveReplay }, 'Back to your changes') : null) : null,
     h('div', { class: 'bar' },
       h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Maintenance window' }, view.windows.map((win) => h('button', {
         class: 'tab', role: 'tab', 'data-id': `w-${win.id}`, 'aria-selected': String(win.id === w.id), title: win.label,
         onclick: () => { pause(); open(win.id); draw(); },
-      }, win.name.replace(/ window$/i, ''), worst(win) ? h('i', { class: worst(win), title: 'Has something to look at' }) : null))),
+      }, win.name.replace(/ window$/i, ''), h('span', { class: 'day' }, dayOf(win.start)), worst(win) ? h('i', { class: worst(win), title: 'Has something to look at' }) : null))),
       h('div', { class: 'tools' },
         view.scenarios.plan ? h('div', { class: 'choice', role: 'tablist', 'aria-label': 'Schedule' },
-          [['now', 'As scheduled'], ['plan', 'With the new times']].map(([id, name]) => h('button', {
+          [['now', names.now], ['plan', names.plan]].map(([id, name]) => h('button', {
             class: 'tab', role: 'tab', 'data-id': `s-${id}`, 'aria-selected': String(state.scenario === id), onclick: () => { pause(); state.scenario = id; draw(); },
           }, name))) : null,
-        list.length ? h('button', { class: 'act', 'data-id': 'next', onclick: nextProblem }, 'Next problem', icon('M4 1l5 5-5 5z'))
+        list.length && replay ? null : list.length ? h('button', { class: 'act', 'data-id': 'next', onclick: nextProblem }, 'Next problem', icon('M4 1l5 5-5 5z'))
           : h('span', { class: 'calm' }, icon('M1.5 6.5l3 3 6-7'), 'Nothing goes down'),
-        h('button', { class: 'act', 'data-id': 'play', onclick: play }, state.playing ? icon('M2 1h3v10H2zM7 1h3v10H7z') : icon('M2 1l9 5-9 5z'), state.playing ? 'Pause' : 'Play the night'))),
+        h('button', { class: 'act', 'data-id': 'play', onclick: play }, state.playing ? icon('M2 1h3v10H2zM7 1h3v10H7z') : icon('M2 1l9 5-9 5z'), state.playing ? 'Pause' : replay ? 'Play the hours' : 'Play the night'))),
     h('div', { class: 'night' }, slider, nightChart(width)),
     h('div', { class: 'foot' }, legend(), hidden > 0 || state.all ? h('button', { class: 'more', 'data-id': 'all', onclick: () => { state.all = !state.all; draw(); } },
       state.all ? 'Show only services at risk' : `Show ${hidden} calm ${hidden === 1 ? 'service' : 'services'}`) : null),
     h('div', { class: 'plan' },
-      h('div', { class: `say ${told.status}` }, h('h3', {}, told.title), h('span', { class: 'when' }, `at ${at(state.t)}`)),
-      h('p', { class: 'why' }, told.text),
-      h('div', { class: 'track' }, svg))));
+      h('div', { class: `say ${told.status}` }, h('h3', {}, said), h('span', { class: 'when' }, `at ${at(state.t)}`)),
+      h('p', { class: 'why' }, replay && state.scenario === 'plan' ? `${told.text} ${replay.offer}` : told.text),
+      h('div', { class: 'track' }, svg)),
+    replay ? h('p', { class: 'facts' }, `${replay.facts} `, h('a', { href: replay.source.url, onclick: (e) => { e.preventDefault(); router.open(replay.source.url); } }, replay.source.label))
+      : h('p', { class: 'facts own' }, h('button', { class: 'more', 'data-id': 'replay', onclick: showRealOutage }, 'Replay a real outage: two maintenances, 72 minutes down'))));
   if (focus) root.querySelector(`[data-id="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 
-async function load(planId) {
+// A published outage, drawn with the same engine and the same picture. The reader's own view waits behind it.
+async function showRealOutage() {
+  pause();
   try {
-    const res = await invoke('pathView', planId ? { planId } : {});
+    const res = await invoke('realOutage', {});
+    if (!res?.ok) throw new Error(res?.error || 'It could not load.');
+    if (!state.view?.replay) state.own = state.view?.windows.length ? { view: state.view, windowId: state.windowId, scenario: state.scenario, service: state.service, t: state.t } : null;
+    use(res.data);
+    Object.assign(state, { scenario: 'now', error: null });
+    open(res.data.windows[0].id);
+  } catch (e) { if (!state.view) state.error = `The real outage could not load. ${e.message}`; }
+  draw();
+  root.querySelector('[data-id="back"]')?.focus({ preventScroll: true });
+}
+function leaveReplay() {
+  pause();
+  const { view, ...rest } = state.own;
+  use(view);
+  Object.assign(state, rest, { own: null });
+  draw();
+  root.querySelector('[data-id="replay"]')?.focus({ preventScroll: true });
+}
+function use(view) {
+  state.view = view;
+  clock = new Intl.DateTimeFormat('en-GB', { timeZone: view.zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
+
+async function load(planId, moveIds) {
+  try {
+    const res = await invoke('pathView', planId ? { planId, moveIds } : {});
     if (!res?.ok) throw new Error(res?.error || 'The path view could not load.');
     const fresh = res.data;
-    const before = state.view;
-    state.view = fresh;
+    // An empty board opens on the real outage. Keep it when there is still nothing of the reader's own to draw.
+    if (state.view?.replay && !state.own && !fresh.windows.length) return;
+    // Otherwise a reload shows the reader's own changes again.
+    if (state.own) Object.assign(state, state.own, { own: null });
+    const before = state.view?.replay ? null : state.view;
+    use(fresh);
     state.error = null;
-    clock = new Intl.DateTimeFormat('en-GB', { timeZone: fresh.zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     if (state.scenario === 'plan' && !fresh.scenarios.plan) state.scenario = 'now';
     if (planId && fresh.scenarios.plan) state.scenario = 'plan';
     if (!before || !fresh.windows.some((x) => x.id === state.windowId) || !fresh.services.some((x) => x.id === state.service)) {
@@ -361,7 +401,8 @@ function focusOn({ service, start, quiet } = {}) {
   if (!quiet) root.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
 }
 events.on('last-path:focus', focusOn);
-events.on('last-path:reload', ({ planId } = {}) => load(planId));
+events.on('last-path:reload', ({ planId, moveIds } = {}) => load(planId, moveIds));
+events.on('last-path:replay', () => { if (!state.view?.replay) showRealOutage(); });
 
 page.theme?.enable?.().catch(() => {});
 new ResizeObserver(() => { if (Math.abs((draw.width || 0) - root.clientWidth) > 1) { draw.width = root.clientWidth; draw(); } }).observe(root);

@@ -4,9 +4,9 @@ import test from 'node:test';
 import { mount } from '../review-ui.cjs';
 import { site, item, enable, svc, subject, handlers, features, jira, context, now, store } from './site.mjs';
 
-const heading = 'On its last path (information only)';
+const heading = 'No spare while it runs (information only)';
 
-site('Demo · the Payroll last-path note reaches the Jira sidebar, Rovo, MCP and the CAB pack', async (_, advance) => {
+site('Demo · the Payroll no-spare note reaches the Jira sidebar, Rovo, MCP and the CAB pack', async (_, advance) => {
   advance(Date.parse('2026-12-21T20:00:00Z') - now);
   await svc.seed({ projectKey: 'OPS', tz: 'America/Bogota', confirmReplace: true });
   const { demoRefs } = await store.getSettings();
@@ -26,9 +26,11 @@ site('Demo · the Payroll last-path note reaches the Jira sidebar, Rovo, MCP and
   assert.deepEqual(explanation.lastPaths[0], { services: ['Payroll'], items: ['pay-db-1', 'san-a'],
     start: '2026-12-26T06:00:00.000Z', end: '2026-12-26T08:30:00.000Z' });
 
-  const [listed] = split(await handlers.actListCollisions({ scope: 'Saturday' }, { principal: context }));
-  assert.ok(listed.split('\n').includes(`${heading}:`));
-  assert.ok(listed.split('\n').includes(`- ${issue.key} · ${note}`));
+  const [listed, listJson] = split(await handlers.actListCollisions({ scope: 'Saturday', includeNotes: true }, { principal: context }));
+  assert.ok(listed.split('\n').some((line) => line.startsWith(`${heading}. Times include rollback. If any item listed below fails, the services that need it go down.`)));
+  assert.ok(listed.split('\n').includes(`- ${issue.key} · Sat, Dec 26, 01:00 – 03:30 UTC-05:00. Payroll needs pay-db-1 and san-a to stay up.`));
+  const { lastPaths } = JSON.parse(listJson.slice(0, -4));
+  assert.deepEqual(lastPaths.find(({ key }) => key === issue.key), { key: issue.key, ...explanation.lastPaths[0] });
 
   const cab = await features.cabPack(context, 'Saturday');
   const { description } = [...jira.issues.values()].find((row) => row.key === cab.key);
@@ -86,7 +88,10 @@ site('one green change is omitted from board counts and explained in every read 
   assert.ok(!('lastPathChanges' in b.totals));
   assert.ok(b.windows.every((w) => !('lastPathChanges' in w.totals)));
   assert.equal(b.totals.safe, 1);
-  for (const text of [await handlers.actListCollisions({}), await handlers.actExplainChange({ issueKey: a.key }),
+  const listed = await handlers.actListCollisions({});
+  assert.ok(listed.includes(`${heading}. Times include rollback.`));
+  assert.ok(listed.split('\n').includes(`- ${a.key} · Tue, Jan 5, 02:00 – 03:30. Shop needs b to stay up.`));
+  for (const text of [await handlers.actExplainChange({ issueKey: a.key }),
     await handlers.actCheckWindow({ configurationItems: 'a', start: '2027-01-05 04:00' }),
     await handlers.actWhatIfMove({ issueKey: a.key, newStart: '2027-01-05 04:00' })]) {
     assert.match(text, /While this change runs alone.*Shop needs b to stay up/);
@@ -97,6 +102,6 @@ site('one green change is omitted from board counts and explained in every read 
   assert.ok(cabText.includes(heading));
   assert.match(cabText, /Items that must stay up.*rollback included.*Shop.*safe as scheduled/);
   assert.match(cabText, /failure of any listed item takes the services in that row down/);
-  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+  const readme = readFileSync(new URL('../../docs/setup.md', import.meta.url), 'utf8');
   assert.ok(readme.includes(`| ${heading} |`));
 });

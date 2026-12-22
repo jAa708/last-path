@@ -205,7 +205,7 @@ function demoChecks({ tool, args, expectedError }, data) {
     const down = new Set(data.collisions?.filter((e) => !e.already &&
       e.cuts?.some((set) => set.includes('san-a') && set.includes('san-b')) && reported(e.alternatives)).flatMap((e) => e.services));
     return {
-      windowFit: data.windowFit === true && data.window === 'Saturday night window',
+      windowFit: data.windowFit === true && data.window === 'Saturday window',
       sanACollision: ['Online store', 'Payments API', 'Warehouse scanning'].every((s) => down.has(s)),
       payrollAlreadyDown: data.collisions?.some((e) => e.already && e.services.includes('Payroll')) &&
         data.existingOutages?.some((e) => e.service === 'Payroll' && e.alternatives.some((a) => a.length === 2)),
@@ -234,7 +234,7 @@ function demoChecks({ tool, args, expectedError }, data) {
     const next = data.nextStart;
     return {
       blocked: data.gate === 'fail' && data.reasons?.some((r) => r.code === 'outage' && r.services?.includes('Online store')),
-      alternative: next?.window === 'Sunday night window' && Date.parse(next.start) > Date.parse(data.start) &&
+      alternative: next?.window === 'Sunday window' && Date.parse(next.start) > Date.parse(data.start) &&
         Date.parse(next.end) - Date.parse(next.start) === args.durationMinutes * 60000 &&
         Date.parse(next.rollbackEnd) - Date.parse(next.end) === data.bufferMinutes * 60000,
     };

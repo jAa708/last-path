@@ -85,7 +85,16 @@ test('explainService: single CI, single group, nested series and nested groups i
 
 // ---------------------------------------------------------------- sensitivity
 
-test('sensitivity on the flat-rate demo: plain facts, sorted by cost, k kept within 1..n, topology untouched', () => {
+function sensitivityTest(name, run) {
+  test(name, (t) => {
+    // Keep only the work cap active in tests that expect a complete comparison.
+    t.mock.method(Date, 'now', () => 0);
+    t.mock.method(performance, 'now', () => 0);
+    run(t);
+  });
+}
+
+sensitivityTest('sensitivity on the flat-rate demo: plain facts, sorted by cost, k kept within 1..n, topology untouched', () => {
   const topo = demo.topology();
   for (const service of topo.services) delete service.offHoursCostPerHour;
   const before = JSON.stringify(topo);
@@ -111,10 +120,10 @@ test('sensitivity on the flat-rate demo: plain facts, sorted by cost, k kept wit
   // is already down 04:45–05:30, so 45 minutes must be counted only once.
   assert.equal(facts.find((f) => f.groupId === 'g-core').effect.extraCost, (214500 * 75 - 65000 * 45) / 60);
   assert.equal(facts[0].sentence, 'If the group "Store database (primary / replica)" must have 2 of 2 up (not 1): 2 more outages on Online store and Payments API, with about $345,000 more downtime cost.');
-  // The web farm going 1-of-4 turns the triple collision into a period with no redundancy left.
+  // The web farm going 1-of-4 turns the triple collision into a period with no spare left.
   const web = facts.find((f) => f.groupId === 'g-web' && f.direction === 'looser');
   assert.deepEqual(web.delta, { outages: -1, exposures: 1, costAtRisk: -86667 });
-  assert.equal(web.sentence, 'If the group "Store web farm" can work with 1 of 4 (not 2): 1 fewer outage and 1 more period with no redundancy left on Online store, with about $86,667 less downtime cost.');
+  assert.equal(web.sentence, 'If the group "Store web farm" can work with 1 of 4 (not 2): 1 fewer outage and 1 more period with no spare left on Online store, with about $86,667 less downtime cost.');
   // The amber pair now cuts Payroll and Email and gives login a second cause, separating it from HR.
   const ad = facts.find((f) => f.groupId === 'g-ad' && f.direction === 'stricter');
   assert.equal(ad.delta.outages, 2);
@@ -130,7 +139,7 @@ test('sensitivity on the flat-rate demo: plain facts, sorted by cost, k kept wit
   assert.match(isp.sentence, /the times with no spare left on Email shift/);
 });
 
-test('sensitivity only looks at upcoming changes', () => {
+sensitivityTest('sensitivity only looks at upcoming changes', () => {
   const topo = demo.topology();
   assert.deepEqual(X.sensitivity({ topology: topo, changes: demoChanges(), bufferMin: 30, now: SAT + 30 * 24 * H }), { facts: [], truncated: false });
   // After Saturday's window only D23 (dwh-1), D24 (web-4) and D25 (store-db-2) are upcoming.
@@ -141,7 +150,7 @@ test('sensitivity only looks at upcoming changes', () => {
   assert.deepEqual(X.sensitivity({ topology: topo, changes: [], bufferMin: 30 }), { facts: [], truncated: false });
 });
 
-test('sensitivity never proposes k below 1 or above n', () => {
+sensitivityTest('sensitivity never proposes k below 1 or above n', () => {
   const topo = {
     cis: [{ id: 'a' }, { id: 'b' }],
     groups: [{ id: 'g', name: 'Both', k: 2, of: ['ci:a', 'ci:b'] }],
@@ -153,7 +162,7 @@ test('sensitivity never proposes k below 1 or above n', () => {
   assert.deepEqual(facts[0].delta, { outages: -1, exposures: 0, costAtRisk: -600 });
 });
 
-test('sensitivity charges the union of overlapping planned downtime, including the reverse comparison', () => {
+sensitivityTest('sensitivity charges the union of overlapping planned downtime, including the reverse comparison', () => {
   const topology = {
     cis: [{ id: 'a' }, { id: 'b' }],
     groups: [{ id: 'g', name: 'Internet uplinks', k: 1, of: ['ci:a', 'ci:b'] }],
@@ -175,7 +184,7 @@ function sensitivityWorkload(n) {
   return { topology: { groups, services }, changes: [{ key: 'A', cis: ['a'], start: 0, end: H }], bufferMin: 0 };
 }
 
-test('sensitivity budgets the baseline and variants together and only truncates if work remains', (t) => {
+sensitivityTest('sensitivity budgets the baseline and variants together and only truncates if work remains', (t) => {
   const analyze = t.mock.method(E, 'analyze');
   const untouched = sensitivityWorkload(60);
   untouched.changes[0].cis = ['unrelated'];
@@ -196,6 +205,7 @@ test('sensitivity interrupts a long analysis after three seconds and keeps compl
   let time = 0;
   let completed = 0;
   t.mock.method(Date, 'now', () => time);
+  t.mock.method(performance, 'now', () => time);
   const analyze = E.analyze;
   t.mock.method(E, 'analyze', (args) => {
     if (completed === 2) time = 3000;

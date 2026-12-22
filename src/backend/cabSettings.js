@@ -89,6 +89,10 @@ export async function configuredCab(deadline) {
 export const recentPack = (period) => kvs.get('cab:recent:' + period);
 export const rememberPack = (period, data) => kvs.set('cab:recent:' + period, data, { ttl: { value: 1, unit: 'DAYS' } });
 
+// A pack may be open after its recent-write record and link jobs expire.
+export const generatedCabBlocks = (id) => kvs.get('cab:blocks:' + id);
+export const rememberCabBlocks = (id, blocks) => kvs.set('cab:blocks:' + id, blocks);
+
 // Earlier releases wrote the dates into the title, followed by a preparation
 // timestamp. Search all open packs in this project, newest first. Use the app
 // for discovery only. A hidden or uneditable match must not cause another
@@ -102,7 +106,7 @@ export async function openCabPack(projectKey, projectId, heading, recent, deadli
   const reconcileIssues = recent?.id ? [Number(recent.id)] : undefined;
   const readOpen = async (id) => {
     const issue = await jira.issueFields(id,
-      ['project', 'summary', 'labels', 'status', 'issuetype', 'issuelinks', 'description'], deadline).catch(() => {
+      ['project', 'summary', 'labels', 'status', 'issuetype', 'issuelinks'], deadline).catch(() => {
       throw new Error('Could not open the CAB pack for this period. Check your Jira access and try again.');
     });
     const f = issue.fields;

@@ -13,23 +13,23 @@ A CAB approves changes one by one. This skill brings the board what no single ti
 Call `list-collisions`. Pass `scope` only when the person names a window, such as "Saturday".
 
 If the answer starts with a warning (search still running, map not refreshed, changes without dates), put that warning
-first. The board must know what was not checked.
+first. The board must know what was not checked. Compare the calendar overlap warnings with predicted outages. Set `includeNotes: true` only when the person asks for every no-spare note.
 
 ## 2. Put it in the order the board decides
 
 Follow the agenda in `references/agenda.md`:
 
-1. Outages: two or more changes that together stop a service.
+1. Outages with keys, services, times, minutes, cost at risk and items down together.
 2. No spare left: the service stays up on a single path.
 3. Planned outages: one change stops a service by itself. Confirm that the business agreed.
 4. Facts to verify: the questions the tool returns, word for word.
-5. Everything else: one line with the number of safe changes.
+5. End with the safe count. State the unchecked count when present.
 
 Keep each combination whole ("ITC-1 + ITC-2"). Two alternatives stay two alternatives, joined with "or".
 
 ## 3. Bring a way out, not only a problem
 
-If there are outages, call `propose-reslot` and add its moves under the outage they clear: work item, old time, new time,
+If there are outages, call `propose-reslot` with the same named `scope`, if any, and add its moves under the outage they clear: key, short title, old time, new time,
 reason. Say plainly that nothing has moved. Applying a plan is a separate request with its own confirmation.
 
 Use `explain-change` when somebody asks about one work item, and `map-health` when they ask what hurts most.

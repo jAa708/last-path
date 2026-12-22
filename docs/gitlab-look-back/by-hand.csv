@@ -1,0 +1,15 @@
+change,comment_date,kind,other_work,what_a_person_did
+20129,2025-07-08,another change,20084,Asked to move this change to the next day: the other one paused the configuration client on every server at the same time
+23458,2026-11-14,another change,23486,Set an order: finish before the reboot of the hosts the team needs to get in
+23575,2026-11-25,another change,not named,Waited until another change had gone through
+23583,2026-11-25,another change,23456,Moved from 04:00 to 07:00: both worked on the same four database members
+23651,2026-12-10,another change,23627,Booked after a disk change on the same database members ends
+23717,2026-12-10,another change,23699,Moved from 03:30 to 10:30: both change the same rate limits
+19471,2025-03-14,release or deployment,,Postponed because of a backlog of deployments
+19606,2025-04-10,release or deployment,,Start moved because a production deployment was running
+20084,2025-07-08,release or deployment,,Held for the day because of a delayed patch release
+20074,2025-08-05,release or deployment,,Start moved by 15 minutes until deployments in progress finished
+20437,2025-09-19,release or deployment,,Postponed to keep the environment free for releases
+21700,2026-04-07,release or deployment,,Moved to the next day because deployments could not be blocked
+22323,2026-06-18,release or deployment,,Moved to the next day because it was release day
+23449,2026-11-10,release or deployment,,Moved a week so that it runs after the patch release

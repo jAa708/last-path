@@ -2,6 +2,7 @@
 
 const { isDeepStrictEqual } = require('node:util');
 const { importMap, LIMITS } = require('./extras.js');
+const { csvRecords, headerError, serviceColumns, csvRates, joinSettings } = require('./csv.js');
 
 const kinds = ['cis', 'groups', 'services'];
 const kindOf = new Map([['ci', 'cis'], ['group', 'groups'], ['service', 'services']]);
@@ -15,51 +16,6 @@ const perKind = (build = () => []) => Object.fromEntries(kinds.map((kind) => [ki
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const validId = (id) => /^[A-Za-z0-9._-]+$/.test(id);
 
-// CSV can contain line breaks inside a quoted name. Record the physical
-// start line and resume at the next record after a malformed field.
-function* csvRecords(text, errors) {
-  const parts = text.split(/(\r\n|\n|\r)/);
-  for (let i = 0; i < parts.length; i += 2) {
-    if (!parts[i].trim() || parts[i].trimStart().startsWith('#')) continue;
-    const line = i / 2 + 1;
-    const fields = [];
-    let field = '';
-    let inQuotes = false;
-    let closed = false;
-    let quoted = false;
-    let error;
-    for (;;) {
-      const part = parts[i];
-      for (let j = 0; j < part.length; j += 1) {
-        const character = part[j];
-        if (inQuotes) {
-          if (character !== '"') field += character;
-          else if (part[j + 1] === '"') { field += '"'; j += 1; }
-          else { inQuotes = false; closed = true; }
-        } else if (character === ',') {
-          fields.push(closed ? field : field.trim());
-          field = '';
-          closed = false;
-        } else if (closed) {
-          if (character.trim()) error = 'Unexpected text after a closing quote.';
-        } else if (character === '"') {
-          if (field.trim()) error = 'Unexpected quote in an unquoted field.';
-          field = '';
-          quoted = true;
-          inQuotes = true;
-        } else field += character;
-        if (error) break;
-      }
-      if (error || !inQuotes) break;
-      if (i + 1 >= parts.length) { error = 'Unclosed double quote.'; break; }
-      field += parts[i + 1];
-      i += 2;
-    }
-    if (error) errors.push({ line: error === 'Unclosed double quote.' ? line : i / 2 + 1, message: error });
-    else yield { line, fields: [...fields, closed ? field : field.trim()], quoted };
-  }
-}
-
 function csvSettings(type, value, line, warnings) {
   const names = settingNames[type];
   const settings = {};
@@ -72,7 +28,9 @@ function csvSettings(type, value, line, warnings) {
     const key = (eq < 0 ? pair : pair.slice(0, eq)).trim();
     const name = names.find((candidate) => candidate.toLowerCase() === key.toLowerCase());
     if (name) settings[name] = eq < 0 ? '' : pair.slice(eq + 1).trim();
-    else warnings.push('Line ' + line + ': ' + JSON.stringify(key) + ' was ignored. Use ' + names.join(', ') + '.');
+    // A lone number on a group row can only be its minimum, as in the map importer.
+    else if (type === 'group' && eq < 0 && /^\d+$/.test(key) && settings.k === undefined) settings.k = key;
+    else warnings.push('Line ' + line + ': ' + '“' + key + '” was ignored. Write ' + names.map((name) => name + '=…').join(', ') + '.');
   }
   return settings;
 }
@@ -106,29 +64,32 @@ function readCsv(text, current, errors, warnings) {
   const relations = [];
   let columns;
   let root = { line: 1 };
-  for (const { line, fields, quoted } of csvRecords(text, errors)) {
+  const recordError = (line, message) => errors.push({ line, message });
+  for (const { line, fields, quoted, separator, header } of csvRecords(text, recordError)) {
     if (!columns) {
       root = { line };
       const lower = fields.map((field) => field.toLowerCase());
       const extended = lower.join(',') === 'type,id,name,extra-json';
       if (lower.includes('type') && lower.includes('id')) {
-        columns = { type: lower.indexOf('type'), id: lower.indexOf('id'), name: lower.indexOf('name'),
+        columns = { ...serviceColumns(lower), type: lower.indexOf('type'), id: lower.indexOf('id'), name: lower.indexOf('name'),
           extra: extended ? 3 : lower.indexOf('extra'), extended };
         continue;
       }
-      errors.push({ line, message: 'The first row must be the header type,id,name,extra.' });
+      recordError(line, headerError(header));
       columns = { type: 0, id: 1, name: 2, extra: 3 };
     }
     if (columns.extended && fields.length !== 4) {
       errors.push({ line, message: 'Expected four columns including extra-json.' });
       continue;
     }
-    if (!quoted && fields.length > 4 && columns.type === 0 && columns.id === 1 && columns.name === 2) {
+    if (!columns.extended) joinSettings(columns, fields, separator);
+    if (!quoted && fields.length > 4 && separator === ',' && columns.width <= 4 &&
+        columns.type === 0 && columns.id === 1 && columns.name === 2) {
       const last = fields.at(-1);
       const hasSettings = last.includes('=') || last === '';
       fields.splice(2, fields.length - 2, fields.slice(2, hasSettings ? -1 : undefined).join(', '), hasSettings ? last : '');
       warnings.push('Line ' + line + ': Extra columns were read as part of the name. Put names with commas in double quotes.');
-    } else if (fields.length > 4) warnings.push('Line ' + line + ': Columns after the fourth were ignored.');
+    } else if (fields.length > Math.max(4, columns.width)) warnings.push('Line ' + line + ': Extra columns were ignored.');
     const type = (fields[columns.type] || '').toLowerCase();
     const kind = kindOf.get(type);
     const relation = type === 'member' || type === 'depends';
@@ -145,12 +106,16 @@ function readCsv(text, current, errors, warnings) {
       try { settings = structuredSettings(extra); } catch { /* Report each invalid row below. */ }
       if (relation || !object(settings) || Object.hasOwn(settings, 'id')) {
         errors.push({ line, message: 'Use extra-json for settings and dependencies. Keep the id in its own column.' });
-      } else addEntry(entries, seen, kind, { ...settings, id, name: name ? unescapeCell(name) : settings.name }, { line }, errors);
+      } else {
+        if (type === 'service') csvRates(settings, columns, fields, separator);
+        addEntry(entries, seen, kind, { ...settings, id, name: name ? unescapeCell(name) : settings.name }, { line }, errors);
+      }
     } else if (relation) {
       if (!name) errors.push({ line, message: 'The third column must name the member or dependency.' });
       else relations.push({ type, id, names: name.split('+').map((value) => value.trim()), line });
     } else {
       const settings = csvSettings(type, extra, line, warnings);
+      if (type === 'service') csvRates(settings, columns, fields, separator);
       addEntry(entries, seen, kind, { id, name, ...settings }, { line }, errors);
     }
   }

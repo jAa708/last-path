@@ -6,6 +6,7 @@ export const store = await import('../../src/backend/store.js');
 export const svc = await import('../../src/backend/service.js');
 export const handlers = await import('../../src/index.js');
 export const features = await import('../../src/backend/features.js');
+const { membersOf } = await import('../../src/backend/confirmedFacts.js');
 export const { default: api } = await import('@forge/api');
 export const { __jira: jira, __kvs: memory } = globalThis;
 export const minute = 60000;
@@ -64,6 +65,11 @@ export async function enable(options = config) {
   const r = await svc.sourceSave(options);
   assert.ok(r.ok, r.error);
   return r.sync;
+}
+export async function confirmGroup(groupId, k, n) {
+  const group = (await store.getTopology()).groups.find((g) => g.id === groupId);
+  assert.ok(group);
+  return svc.confirmFact({ groupId, k, n, members: membersOf(group), confirmed: true });
 }
 export function site(name, fn) {
   test(name, async (t) => {

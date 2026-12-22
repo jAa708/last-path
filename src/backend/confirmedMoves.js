@@ -37,8 +37,43 @@ function matchesTarget(target, { to, toLabel }, zone) {
     (target.startsWith(start + '-') && ends.includes(target.slice(start.length + 1))));
 }
 
+export const shortMoveTitle = (title) => {
+  const clean = String(title || 'Change').replace(/[\p{Cc}\p{Cf}\u2028\u2029·→]+/gu, ' ').replace(/\x60{3,}/g, 'ˋˋˋ').replace(/\s+/g, ' ').trim();
+  const chars = Array.from(clean);
+  return chars.length > 58 ? chars.slice(0, 57).join('') + '…' : clean || 'Change';
+};
+
+export const confirmationLine = (move) => {
+  const times = move.title && move.fromLabel
+    ? `${move.key} · ${move.title} · ${move.fromLabel} → ${move.toLabel}`
+    : `${move.key} → ${move.toLabel}`;
+  return move.sameItem?.length ? `${times} | ${move.sameItem.join(' ')}` : times;
+};
+
+function matchesList(raw, moves, zone) {
+  const lines = raw.trim().split(/\r?\n/).filter((line) => line.trim());
+  if (lines.length !== moves.length) return false;
+  const remaining = new Map(moves.map((move) => [move.key.toUpperCase(), move]));
+  for (const line of lines) {
+    const parts = line.trim().replace(/^[-*]\s+/, '').split(/\s+·\s+/);
+    if (parts.length !== 3) return false;
+    const [key, title, times] = parts;
+    const move = remaining.get(key.toUpperCase());
+    const [from, destination, extra] = times.split(/\s+→\s+/);
+    const [to, warning] = destination?.split(' | ', 2) || [];
+    if (!move?.title || title !== move.title || !to || extra ||
+        warning !== move.sameItem?.join(' ') ||
+        !matchesTarget(normalize(plain(from)), { to: move.from, toLabel: move.fromLabel }, zone) ||
+        !matchesTarget(normalize(plain(to)), move, zone)) return false;
+    remaining.delete(key.toUpperCase());
+  }
+  return !remaining.size;
+}
+
 export function matchesConfirmedMoves(raw, moves, zone) {
   if (typeof raw !== 'string' || !moves.length) return false;
+  if (/^\s*(?:[-*] )?[a-z][a-z\d_]*-\d+[ \t]+·[^\n]+→/im.test(raw) && raw.split(/\r?\n/).some((line) => line.split(/ +· +/).length === 3)) return matchesList(raw, moves, zone);
+  if (moves.some((move) => move.sameItem?.length)) return false;
   // A comma can be part of a date. Split at whole Jira keys instead, keeping
   // UTC-05:00 inside the time. "All" still needs one destination per move.
   const parts = plain(raw).replace(/^[ \t]*[-*][ \t]+(?=[a-z][a-z\d_]*-\d+)/gm, '')

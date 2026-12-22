@@ -83,8 +83,8 @@ site('Events O: reopening, moving and closing a hidden overdue change affect onl
   const a = item('a', now - 91 * minute);
   a.fields.status = status(false);
   a.security = true;
-  const b = item('b', now + day);
-  const later = item('b', now + day + minute);
+  const b = item('b', now + 3 * day);
+  const later = item('b', now + 3 * day + minute);
   const d = item('d');
   await setup();
   a.fields.status = status(true);

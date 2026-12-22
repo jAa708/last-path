@@ -3,14 +3,20 @@
 import * as engine from '../engine/index.js';
 import { jobTime } from './time.js';
 import { iso, span } from './toolReport.js';
-import { undatedItems } from './undated.js';
-import { unlinkedNote } from './work.js';
+import { undatedItems, unscopedDateWarning } from './undated.js';
+import { minimumWarnings } from './minimum.js';
+import { OVERDUE_LOOKBACK_MS, OVERDUE_AHEAD_MS, overdueEntries } from './overdue.js';
+import { noSafeTimeText } from './windows.js';
+import { handOverNote, unlinkedNote } from './work.js';
+import { titleItemReader, titleRow } from './titleItems.js';
 
+export { OVERDUE_LOOKBACK_MS, OVERDUE_AHEAD_MS };
 const MIN = 60_000;
-const DAY = 1440 * MIN;
 export const omittedDates = 'Changes with incomplete or invalid planned dates in Jira are not in this schedule.';
-export const dateGap = 'At least one change on the same services has incomplete or invalid planned dates in Jira, so it was not compared.';
+export const dateGap = 'A change on the same services has incomplete or invalid planned dates in Jira. It could not be compared. Check whether it has started.';
 export const overdue = 'A change on the same services was due to end and is still open in Jira. Confirm it has finished.';
+export const titleGap = 'A change on the same services names items only in its title, so it was not compared.';
+export const workLabelGap = 'Jira could not confirm current work labels for every change in this check.';
 
 // Expand only through a common service, never transitively via another
 // service that uses the same infrastructure. A display name is not an ID.
@@ -25,27 +31,83 @@ export function itemsOnSameServices(items, services) {
   return result;
 }
 
-// Build the two sets once per snapshot, including work hidden from the viewer.
+// Build the sets once per snapshot, including work hidden from the viewer.
 // Only the fixed sentences below may leave this check.
-export function coverageWarnings({ topology, settings, changes }, now, services) {
+export function coverageWarnings({ topology, settings, changes }, now, services, { includeTitles = false } = {}) {
   const withoutDates = new Set(undatedItems(settings, topology));
   const open = new Set();
-  for (const c of changes) {
-    if (!c.jiraOpen || c.demo) continue;
-    const due = engine.changeEnd(c, settings.bufferMin);
-    if (due <= now && due >= now - 7 * DAY) for (const id of c.cis) open.add(id);
+  const fromTitles = new Set();
+  let readTitle;
+  for (const [i, until] of overdueEntries(settings)) {
+    if (until >= now && topology.cis[i]) open.add(topology.cis[i].id);
   }
-  if (!withoutDates.size && !open.size) return () => [];
+  for (const c of changes) {
+    if (c.demo) continue;
+    if (!c.jiraOpen && !(includeTitles && titleRow(c))) continue;
+    const due = engine.changeEnd(c, settings.bufferMin);
+    if (c.jiraOpen && due <= now && due >= now - OVERDUE_LOOKBACK_MS) for (const id of c.cis) open.add(id);
+    if (includeTitles && due > now && !settings.seeded && !settings.demoSource && titleRow(c) && c.summary !== c.key) {
+      readTitle ??= titleItemReader(topology);
+      for (const id of readTitle(c.summary).items) fromTitles.add(id);
+    }
+  }
+  if (!withoutDates.size && !open.size && !fromTitles.size) return () => [];
   services ??= engine.compileServices(topology);
   const skipped = itemsOnSameServices(withoutDates, services);
   const overdueItems = itemsOnSameServices(open, services);
+  const titleItems = itemsOnSameServices(fromTitles, services);
   return (cis, start) => {
     const messages = [];
     if (cis.some((id) => skipped.has(id))) messages.push(dateGap);
-    if (start >= now && start <= now + DAY && cis.some((id) => overdueItems.has(id))) messages.push(overdue);
+    if (start >= now && start <= now + OVERDUE_AHEAD_MS && cis.some((id) => overdueItems.has(id))) messages.push(overdue);
+    if (cis.some((id) => titleItems.has(id))) messages.push(titleGap);
     return messages;
   };
 }
+
+export function workLabelWarnings({ topology, settings, changes, unreadWork }, services) {
+  if (!unreadWork?.size) return () => false;
+  services ??= engine.compileServices(topology);
+  const unread = changes.filter((row) => unreadWork.has(row.id));
+  return (candidate) => {
+    if (unreadWork.has(candidate.id ?? candidate.key)) return true;
+    const nearby = itemsOnSameServices(new Set(candidate.cis), services);
+    const end = engine.changeEnd(candidate, settings.bufferMin);
+    return unread.some((row) => row.start < end && engine.changeEnd(row, settings.bufferMin) > candidate.start &&
+      row.cis.some((id) => nearby.has(id)));
+  };
+}
+// A blank or unmapped booking can overlap any service. Use the same
+// half-open intervals and per-change rollback as the rest of the check.
+export function missingNeighbours(changes, known, now, bufferMin) {
+  const incomplete = changes.filter((row) => row.jiraOpen !== false && engine.changeEnd(row, bufferMin) > now &&
+    (!row.cis.length || row.cis.some((id) => !known.has(id))));
+  return (work) => {
+    const own = work.id ?? work.key;
+    const end = engine.changeEnd(work, bufferMin);
+    return incomplete.filter((row) => {
+      const id = row.id ?? row.key;
+      return id !== own && row.start < end && engine.changeEnd(row, bufferMin) > Math.max(now, work.start);
+    }).map((row) => row.id ?? row.key);
+  };
+}
+
+export const hiddenChanges = (count) => count === 1 ? 'a change you cannot see' : `${count} changes you cannot see`;
+export function namedChanges(ids, keyFor) {
+  const names = ids.map(keyFor).filter(Boolean);
+  if (ids.length > names.length) names.push(hiddenChanges(ids.length - names.length));
+  return names;
+}
+
+export function neighbourWarning(ids, keyFor) {
+  if (!ids.length) return '';
+  const names = namedChanges(ids, keyFor);
+  const subject = names.join(' and ');
+  return `${subject[0].toUpperCase()}${subject.slice(1)} ${ids.length === 1
+    ? 'runs at the same time and does not say what it takes down. Add its items'
+    : 'run at the same time and do not say what they take down. Add their items'} to finish this check.`;
+}
+
 const timeout = new Error('Planning budget exhausted');
 function budget(deadline = Date.now() + 8000) {
   return () => { if (Date.now() >= deadline) throw timeout; };
@@ -55,18 +117,43 @@ export function unlinkedItems(topology, list, services = engine.compileServices(
   return list.filter((id) => !services.some((s) => s.cis.has(id)));
 }
 
+// Use the booked interval, including rollback. Separate teams can interfere
+// even when their rolling phases would leave every service up.
+export function sameItemWork(candidate, changes, vis, bufferMin, hint = false) {
+  const items = new Set(candidate.cis);
+  const warnings = new Set();
+  const hints = new Set();
+  let hidden = 0;
+  for (const { row, shared } of engine.sameItemBookings(candidate, changes, bufferMin)) {
+    const key = vis?.map[row.id ?? row.key]?.key;
+    if (!key) {
+      hidden++;
+      continue;
+    }
+    const named = shared.slice(0, 5);
+    const rest = shared.length - named.length;
+    const last = rest ? `${rest} more` : named.length > 1 && named.pop();
+    warnings.add(`${key} already works on ${named.join(', ')}${last ? ` and ${last}` : ''} at that time.`);
+    if (hint && shared.length === row.cis.length && shared.length === items.size) hints.add(`If ${key} is this same job, ask again with its key.`);
+  }
+  if (hidden) warnings.add(hidden === 1 ? 'A change you cannot see already works on the same item at that time.'
+    : `${hiddenChanges(hidden)} already work on the same item at that time.`);
+  return { warnings: [...warnings], hints: [...hints] };
+}
+
 export function durationText(dur, mode) {
   const batch = mode.rolling && (!mode.batchSize || mode.batchSize === 1) && !/%|Using/.test(mode.batchText) ? ', one item at a time'
     : mode.batchText ? ', ' + mode.batchText : '';
   return `${dur} minutes in total${batch}`;
 }
 
-export function findStarts({ state, list, mode, t, tz, dur, known, issueKey, bufferMin, acceptPlannedOutage, deadline },
+export function findStarts({ state, list, mode, t, tz, dur, known, issueKey, issueId, bufferMin, acceptPlannedOutage, deadline, includeTitles },
   windows, report, limit = 3) {
-  const { topology, changes, settings } = state;
+  const { topology, settings } = state;
+  const changes = issueId ? state.changes.filter((c) => c.id !== issueId) : state.changes;
   if (!list?.length) return 'Not checked. I need the configuration items this change takes down. No start suggested.';
   const unknown = list.filter((id) => !known.has(id));
-  if (unknown.length) return `Not checked · ${unknown.join(', ')} outside the service map. No start suggested.`;
+  if (unknown.length) return `Not checked · ${unknown.join(', ')} outside the service map. ${includeTitles ? 'Call find-items to look them up. ' : ''}No start suggested.`;
   const now = Date.now();
   const first = Math.max(t, Math.ceil((now + 1) / MIN) * MIN);
   const siteBuffer = settings.bufferMin ?? 30;
@@ -87,14 +174,18 @@ export function findStarts({ state, list, mode, t, tz, dur, known, issueKey, buf
     const services = engine.compileServices(topology, checkBudget);
     base.services = services.filter((s) => list.some((id) => s.cis.has(id))).map((s) => s.name);
     const unused = unlinkedItems(topology, list, services);
-    const coverage = coverageWarnings(state, now, services);
+    const coverage = coverageWarnings({ ...state, changes }, now, services, { includeTitles });
+    const missingLabels = workLabelWarnings({ ...state, changes }, services);
     const unchecked = (warnings) => {
-      report?.({ ...base, ...(unused.length && { ok: false }), verdict: 'unchecked', warnings });
+      report?.({ ...base, starts: [], ...(unused.length && { ok: false }), verdict: 'unchecked', warnings });
       return ['Not checked.', ...warnings, 'No start suggested.'].join(' ');
     };
     // Undated work affects every start. A recently overdue job matters
     // only at an actual opening, which can be days after the lower bound.
     const missing = coverage(list);
+    const unscoped = unscopedDateWarning(settings);
+    if (unscoped) missing.push(unscoped);
+    if (issueId && state.unreadWork?.has(issueId)) missing.push(workLabelGap);
     if (unused.length) missing.unshift(unlinkedNote(unused));
     if (missing.length) return unchecked(missing);
     const candidate = at(first);
@@ -125,9 +216,11 @@ export function findStarts({ state, list, mode, t, tz, dur, known, issueKey, buf
     // boundaries, including per-change rollback, freezes and overnight
     // openings. No minute grid, so a 02:07:30 release is not rounded away.
     const jobs = changes.map((c) => ({ ...c, key: c.id }));
+    const missingAt = missingNeighbours(jobs, known, now, siteBuffer);
     const ends = jobs.map((c) => engine.changeEnd(c, siteBuffer));
     const candidates = new Set([...openings.map((w) => Math.max(w.start, first)), ...freezes.map((w) => w.end), ...ends]);
     const used = new Set();
+    const fallback = new Map();
     let blocked = false;
     for (const start of [...candidates].filter((n) => n >= first).sort((a, b) => a - b)) {
       checkBudget();
@@ -136,27 +229,48 @@ export function findStarts({ state, list, mode, t, tz, dur, known, issueKey, buf
       if (!available.length || freezes.some((w) => start < w.end && through > w.start)) continue;
       // Jobs outside these half-open bounds cannot contribute to this check.
       const overlaps = jobs.filter((c, i) => start < ends[i] && c.start < through);
-      if (overlaps.some((c) => !c.cis.length || c.cis.some((id) => !known.has(id)))) { blocked = true; continue; }
       const work = at(start);
+      if (missingAt(work).length) { blocked = true; continue; }
+      if (missingLabels(work)) return unchecked([workLabelGap]);
       const test = analyze([...overlaps, work]);
       if (test.rollingFallback) return 'Not checked · The rolling search reached its limit. No start suggested.';
       // 'planned' outranks 'amber'. The aggregate status alone would
-      // allow a simultaneous loss of redundancy on another service.
+      // allow a simultaneous lost spare on another service.
       const result = test.perChange[work.key];
       if (result.status !== 'green' && !(planned.length && result.status === 'planned')) continue;
       if (result.collisions.length || result.exposures.length || test.runUps.some((e) => e.changes.includes(work.key))) continue;
       const gaps = coverage(list, start);
+      gaps.push(...minimumWarnings({ ...state, changes: overlaps }, work, now, services, checkBudget));
       if (gaps.length) return unchecked(gaps);
-      starts.push({ ...span(work), rollbackEnd: iso(through), window: available[0].name });
+      const slot = { ...span(work), rollbackEnd: iso(through), window: available[0].name,
+        ...engine.startContext(work, jobs, services, siteBuffer, (id) => (state.vis?.failed ? undefined : state.vis?.map[id]?.key), iso) };
+      const { warnings: sameItem } = sameItemWork(work, overlaps, state.vis, siteBuffer);
+      if (sameItem.length) {
+        for (const w of available) if (!fallback.has(w)) fallback.set(w, { ...slot, window: w.name, sameItem });
+        continue;
+      }
+      starts.push(slot);
       for (const w of available) used.add(w);
       if (starts.length === limit) break;
     }
+    for (const [window, slot] of fallback) {
+      if (starts.length === limit) break;
+      if (used.has(window)) continue;
+      starts.push({ ...slot, sameItem: true });
+      // Overlapping openings may share the very same alternative.
+      for (const w of openings) if (Date.parse(slot.start) >= w.start && Date.parse(slot.rollbackEnd) <= w.end) used.add(w);
+    }
     checkBudget();
     const warnings = blocked ? ['Skipped starts that overlap work with missing or unmapped items.'] : [];
-    report?.({ ...base, verdict: !starts.length ? 'no-start' : planned.length ? 'planned-outage' : 'safe', warnings, lastPaths });
-    const lines = starts.length ? ['First start per window with no joint risk, including rollback and excluding freezes.',
-      ...starts.map((s) => `- ${s.window} · ${jobTime(s, tz)}.`)]
-      : ['No clear start found in the available maintenance windows.'];
+    const sameItem = [...new Set([...fallback.values()].flatMap((slot) => slot.sameItem))];
+    const verdict = !starts.length ? 'no-start' : planned.length ? 'planned-outage' : starts.every((slot) => slot.sameItem) ? 'same-item' : 'safe';
+    const noStartText = starts.length ? undefined : noSafeTimeText({ settings }, Math.max(t, now), windows);
+    report?.({ ...base, verdict, warnings, lastPaths, ...(noStartText && { noStartText }), ...(sameItem.length && { sameItem }) });
+    const lines = starts.length ? [sameItem.length ? 'Starts without another booking on the same item come first. Review any start flagged below.'
+      : 'First start per window with no joint risk, including rollback and excluding freezes.',
+      ...starts.map((s) => `- ${s.window} · ${jobTime(s, tz)}.${s.sameItem ? ' Same item already booked.' : ''}${s.startsAsEnds ? ` ${handOverNote(s.startsAsEnds, s.start)}` : ''}`),
+      ...(sameItem.length ? ['Same-item bookings found during the search', ...sameItem] : [])]
+      : [noStartText || 'No clear start found in the available maintenance windows.'];
     if (planned.length) lines.unshift('Accepted planned outage. ' + outage);
     return [head, `Services affected · ${base.services.join(', ')}.`, ...warnings, ...lines, ...solitary, 'Nothing was saved.'].join('\n');
   } catch (error) {

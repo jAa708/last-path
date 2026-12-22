@@ -35,11 +35,11 @@ export function AiAgents() {
       </Card>
       <Card>
         <Heading size="small">Connect other AI agents (MCP)</Heading>
-        <Text>Coding agents, chat clients and pipelines can ask Last Path before they touch a server. Ten tools read and check. One drafts a service map for you to review here. None of them edits Jira.</Text>
+        <Text>A coding agent or your MCP client can ask Last Path before you deploy. Ten tools read and check. One drafts a service map for you to review here. None of them edits Jira.</Text>
         <List type="ordered">
           <ListItem>An organization admin opens Atlassian Administration → Apps → Sites → your site → Connected apps → Last Path → Tools.</ListItem>
           <ListItem>Under Expose tools to MCP-compatible apps, choose Enable tools.</ListItem>
-          <ListItem>Add this server to any MCP client that signs in with OAuth 2.1.</ListItem>
+          <ListItem>Add this server to an MCP client that supports OAuth 2.1 and sign in interactively.</ListItem>
         </List>
         <Stack space="space.050">
           <Label labelFor="lp-mcp-address">MCP server address</Label>
@@ -49,7 +49,7 @@ export function AiAgents() {
           <Small>In Claude Code, run this once:</Small>
           <CodeBlock language="shell" shouldWrapLongLines text={`claude mcp add --transport http last-path ${server}`} />
         </Stack>
-        <Text>In a pipeline, the deployment-gate tool answers pass, fail or review. <Link href={`${docs}/mcp.md`} openNewTab>See the eleven tools and real answers</Link></Text>
+        <Text>The deployment check answers pass, fail or review. <Link href={`${docs}/mcp.md`} openNewTab>See the eleven tools and real answers</Link></Text>
       </Card>
       <Card>
         <Heading size="small">Check every change before CAB approval</Heading>

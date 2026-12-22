@@ -53,7 +53,7 @@ site('Workflow · an administrator opts in from the actual checkbox, with stale-
       assert.equal(result.ok, true);
       return result.data;
     });
-  const label = 'Comment on a change when it creates an outage or leaves a service with no redundancy';
+  const label = 'Comment on a change when it creates an outage or leaves a service with no spare';
   assert.equal(render().button('Save comment setting').isDisabled, true);
   render().label(label).onChange();
   assert.equal(render().label(label).isChecked, true);
@@ -349,7 +349,7 @@ site('Workflow · amber is a joint risk, one change using standby capacity gets 
   const b = item('b');
   await edit(b);
   assert.equal(property(b).verdict, 'no-redundancy');
-  assert.match(comment(b), /leaves Shop with no redundancy/);
+  assert.match(comment(b), /leaves Shop with no spare/);
   assert.doesNotMatch(comment(b), /takes Shop down/);
 });
 

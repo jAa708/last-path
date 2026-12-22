@@ -108,17 +108,16 @@ site('F8 exhausted rolling budget is visible on findings, in text, CAB and Jira 
   assert.doesNotMatch(plan, /15-second/);
 });
 
-site('F17 F29 pantallas-3 rollback spill and a last-path note never create a window or counts', async () => {
+site('F17 F29 pantallas-3 rollback spill and a no-spare note never create a window or counts', async () => {
   const i = item('a', start + 240 * minute, 45);
   await enable();
   const b = await svc.board();
   assert.deepEqual(b.windows.map((w) => w.name), ['Night']);
   assert.doesNotMatch(JSON.stringify(b), /lastPathChanges|While this change runs alone/);
   const list = await handlers.actListCollisions({});
-  assert.equal(list.match(/While this change runs alone/g)?.length, 1);
-  assert.match(list, /Safe · 1 change\.\nOn its last path \(information only\):\n- OPS-1 · While this change runs alone/);
+  assert.equal(JSON.parse(list.split('```')[1].slice(5)).lastPaths.length, 1);
+  assert.match(list, /Safe · 1 change\. OPS-1\nNo spare while it runs \(information only\)\. Times include rollback\.[^\n]+\n- OPS-1 · [^\n]+07:15[^\n]+Shop needs b/);
   assert.doesNotMatch(list, /Outside maintenance|run[s]? a service/);
-  assert.match(list, /07:15, rollback included/);
   item('b', start + 240 * minute, 45);
   await svc.syncNow();
   const view = await svc.issueView(subject(i));
@@ -128,6 +127,7 @@ site('F17 F29 pantallas-3 rollback spill and a last-path note never create a win
 });
 
 site('F37 pantallas-7/13 new rolling work uses point four for notes, never point two', async () => {
+  item('a', start + 240 * minute); await enable();
   const fixed = await check('a,b', false);
   assert.match(fixed, /Planned outage\. This work takes Shop down/);
   for (const flag of [true, 'true']) {
@@ -139,7 +139,7 @@ site('F37 pantallas-7/13 new rolling work uses point four for notes, never point
   }
   assert.match(await check('a,b', 'yes?'), /Set rolling/);
   const manifest = readFileSync(new URL('../../manifest.yml', import.meta.url), 'utf8');
-  assert.match(manifest, /Last-path notes are information only\. The change alone keeps the service up but creates a new\s+single point of failure\. Never treat this note as an amber verdict or propose moving work because of it\./);
+  assert.match(manifest, /No-spare notes are information only\. The change alone keeps the service up but creates a new\s+single point of failure\. Never treat this note as an amber verdict or propose moving work because of it\./);
   assert.match(manifest, /Explain either rule when asked\. Repeat warnings about stale pins\./);
   assert.match(manifest, /rolling:\s+title: Rolling work\s+type: boolean\s+required: false/);
 });

@@ -9,20 +9,20 @@ import { runLiveTest } from '../scripts/mcp-live-test.mjs';
 const demo = {
   'list-collisions': { totals: { collisions: 3 }, findings: ['Payroll', 'Online store', 'HR portal'].map((name) =>
     ({ verdict: 'outage', services: [{ name, alternatives: [['OPS-7', 'OPS-8']] }] })), changes: [{ key: 'OPS-7', items: ['pay-db-2'] }] },
-  'check-window': { windowFit: true, window: 'Saturday night window', plannedOutages: ['Reporting'],
+  'check-window': { windowFit: true, window: 'Saturday window', plannedOutages: ['Reporting'],
     collisions: [{ services: ['Online store', 'Payments API', 'Warehouse scanning'], alternatives: [['OPS-8']], cuts: [['san-a', 'san-b']], already: false },
       { services: ['Payroll'], already: true }], existingOutages: [{ service: 'Payroll', alternatives: [['OPS-7', 'OPS-8']] }] },
   'explain-change': { issueKey: 'OPS-7', services: ['Payroll'] },
   'what-if-move': { issueKey: 'OPS-7', from: { start: '2027-01-09T01:00Z' }, start: '2027-01-09T03:00Z', windowFit: true },
   'suggest-safe-start': { verdict: 'safe', items: ['web-4'], bufferMinutes: 30, earliestStart: '2027-01-09T03:00Z',
-    starts: [{ start: '2027-01-10T00:00Z', end: '2027-01-10T01:00Z', rollbackEnd: '2027-01-10T01:30Z', window: 'Sunday night window' }] },
+    starts: [{ start: '2027-01-10T00:00Z', end: '2027-01-10T01:00Z', rollbackEnd: '2027-01-10T01:30Z', window: 'Sunday window' }] },
   'map-health': { singlePoints: [{ serviceName: 'Reporting', cis: ['san-b'], items: ['san-b'] }],
     blastRadius: [{ ci: 'san-b', item: 'san-b', down: ['Reporting'] }] },
   'propose-reslot': { applied: false, moves: [{ key: 'OPS-7' }], before: { collisions: 3 }, after: { collisions: 0 } },
   'find-items': { verdict: 'found', items: [{ id: 'san-b', services: ['Reporting'] }] },
   'deployment-gate': { gate: 'fail', reasons: [{ code: 'outage', services: ['Online store'] }],
     start: '2027-01-09T04:00Z', bufferMinutes: 30,
-    nextStart: { start: '2027-01-10T00:00Z', end: '2027-01-10T01:00Z', rollbackEnd: '2027-01-10T01:30Z', window: 'Sunday night window' } },
+    nextStart: { start: '2027-01-10T00:00Z', end: '2027-01-10T01:00Z', rollbackEnd: '2027-01-10T01:30Z', window: 'Sunday window' } },
   'look-back': { sample: true, read: 232, checked: 232, outages: 4,
     findings: Array.from({ length: 4 }, () => ({ services: ['Payroll'], changes: [{ key: 'SAMPLE-1' }, { key: 'SAMPLE-2' }] })) },
   'draft-service-map': { draftId: 'draft', addedServices: [{ id: 'invoicing', name: 'Invoicing' }],
@@ -259,6 +259,7 @@ test('W25 — all eleven real actions and a refusal on the seeded demo pass the 
   jira.counters = { OPS: 41 };
   jira.asUserFails = jira.bulkFails = false;
   t.mock.method(Date, 'now', () => Date.UTC(2027, 0, 6));
+  t.mock.method(performance, 'now', () => 0);
   const delays = t.mock.method(globalThis, 'setTimeout', (fn) => queueMicrotask(fn));
   const seed = await actions.adminHandler.seed({ payload: { projectKey: 'OPS', tz: 'America/Bogota' } });
   delays.mock.restore();

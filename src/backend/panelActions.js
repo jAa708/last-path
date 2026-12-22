@@ -3,9 +3,10 @@ import * as engine from '../engine/index.js';
 import * as extras from '../engine/extras.js';
 import { changedMessage, isPinned, rowFrom } from './fields.js';
 import * as jira from './jira.js';
-import { coverageWarnings, findStarts } from './planningTools.js';
+import { coverageWarnings, findStarts, missingNeighbours, neighbourWarning, workLabelGap, workLabelWarnings } from './planningTools.js';
+import { assumedMinimums } from './minimum.js';
 import { applyRequestedWindow, asEngineChanges, effective, editedTimes, editorBuffer, editorItems,
-  issueView, keepDemoFresh, loadAll, pricing, refreshPins, requireBrowse, requireEdit, scheduleWarning,
+  issueView, keepDemoFresh, loadAll, pricing, readScheduleWork, requireBrowse, requireEdit, scheduleWarning,
   visibility } from './service.js';
 import { lookup } from './source.js';
 import { getBuffer } from './store.js';
@@ -32,14 +33,15 @@ async function readPanel(context, deadline, forMove = false) {
   const id = String(issueId);
   const state = await keepDemoFresh(await loadAll(), { persist: false });
   if (forMove) await requireEdit(id, deadline, state.settings.projectAdminsOnly === true);
-  const [basics, hit, vis] = await Promise.all([
+  const [basics, hit, vis, fresh] = await Promise.all([
     jira.getIssueBasics(id, { asUserIdentity: true, deadline }),
     lookup(id, state, deadline),
     visibility(state.changes, { deadline }),
+    readScheduleWork(state, { deadline }),
   ]);
-  const existing = state.changes.find((change) => change.id === id);
+  const existing = fresh.changes.find((change) => change.id === id);
   if (basics.id !== id) throw new Error('Jira could not confirm this work item.');
-  return { id, basics, hit, vis, existing, state: effective(await refreshPins(state, vis.map, false)) };
+  return { id, basics, hit, vis, existing, state: effective(fresh) };
 }
 
 function planStarts(state, row, earliest, windows) {
@@ -59,7 +61,7 @@ function planStarts(state, row, earliest, windows) {
   let warning = report?.warnings?.join(' ');
   if (!report) warning = startUnchecked;
   else if (report.verdict === 'planned-outage') warning = 'This work can take a service down on its own. Check the work before changing its time.';
-  else if (!starts.length && report.verdict !== 'unchecked') warning = [noStart, warning].filter(Boolean).join(' ');
+  else if (!starts.length && report.verdict !== 'unchecked') warning = [report.noStartText || noStart, warning].filter(Boolean).join(' ');
   return { starts, tz, ...(warning ? { warning } : {}) };
 }
 
@@ -79,7 +81,7 @@ export async function safeStarts(context) {
   const now = Date.now();
   const row = local ? { ...existing, ...readWork(existing, basics.labels) } : rowFrom(id, live, existing);
   if (row.start <= now) throw new Error('This change has already started.');
-  return planStarts(state, { ...row, bufferMin: row.bufferMin ?? settings.bufferMin }, now, schedulingWindows(state, now));
+  return planStarts({ ...state, vis }, { ...row, bufferMin: row.bufferMin ?? settings.bufferMin }, now, schedulingWindows(state, now));
 }
 
 export async function moveToSafeStart(context, input) {
@@ -146,24 +148,27 @@ export async function whatIf(context, payload) {
   const warnings = scheduleWarnings(state, result);
   if (result.error) return { verdict: 'not-checked', findings: [], warnings: [...warnings, result.error] };
   warnings.push(...coverageWarnings({ ...state, changes: others }, Date.now())(cis, times.start));
-  if (result.unknownCis?.length) warnings.push('Items outside the service map or without a mapped dependency were not checked.');
+  if (workLabelWarnings({ ...state, changes: others })(candidate)) warnings.push(workLabelGap);
+  warnings.push(...assumedMinimums({ ...state, changes: others }, Date.now())(candidate).map((minimum) => minimum.text));
+  if (result.unknownCis?.length) warnings.push('Some items are outside the service map. Search again in “Configuration items this change takes down.”');
   if (result.unlinkedCis?.length) warnings.push(unlinkedNote(result.unlinkedCis));
   if (!labels) warnings.push('Jira could not confirm how this work is done.');
   if (candidate.labelWarning) warnings.push('Check the work method and interruption length in Jira.');
-  if (others.some((c) => c.start < engine.changeEnd(candidate) && times.start < engine.changeEnd(c) &&
-      c.cis.some((item) => !known.has(item)))) warnings.push('Overlapping work has items outside the service map. Those items were not checked.');
+  const neighbours = missingNeighbours(others, known, Date.now(), settings.bufferMin)(candidate);
+  if (neighbours.length) warnings.push(neighbourWarning(neighbours, (id) => vis.failed ? undefined : vis.map[id]?.key));
   if (vis.failed) warnings.push('Jira could not confirm the details of every work item.');
   const placement = bookingWindow(state, candidate);
   const verdict = warnings.length ? 'not-checked' : placement.freeze ? 'freeze' : 'safe';
   if (placement.windowWarning) warnings.push(placement.windowWarning);
+  const outsideWindow = placement.window === undefined;
 
   const finding = (event) => ({ services: event.services,
     partners: event.with.map((partner) => vis.map[partner]?.key || 'a work item you cannot see'),
     ...(event.unfixed ? { unfixed: true } : {}) });
   if (result.collisions.length || result.aloneServices.length) return {
     verdict: 'outage', findings: [...result.collisions.slice(0, 3).map(finding),
-      ...(result.aloneServices.length ? [{ services: result.aloneServices, partners: [], alone: true }] : [])], warnings,
+      ...(result.aloneServices.length ? [{ services: result.aloneServices, partners: [], alone: true }] : [])], warnings, outsideWindow,
   };
-  if (result.exposures.length) return { verdict: 'no-spare', findings: result.exposures.slice(0, 3).map(finding), warnings };
-  return { verdict, findings: [], warnings };
+  if (result.exposures.length) return { verdict: 'no-spare', findings: result.exposures.slice(0, 3).map(finding), warnings, outsideWindow };
+  return { verdict, findings: [], warnings, outsideWindow };
 }

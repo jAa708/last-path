@@ -15,9 +15,14 @@ export function Steps({ hasMap, demo, mapSource, source, rules = [], defaultWind
   const jiraText = demo ? 'Connect your search after removing the demo.'
     : connected ? syncLine(source.lastSync) : 'Connect a Jira search or track work from each item’s Outage check.';
   const windowsStatus = demo ? 'Demo' : defaultWindows ? 'Check' : rules.length ? 'Done' : 'To do';
+  const monthly = rules.filter((rule) => rule.repeat && rule.repeat !== 'weekly').length;
+  const recurrence = [
+    rules.length > monthly && plural(rules.length - monthly, 'weekly window'),
+    monthly > 0 && plural(monthly, 'monthly window'),
+  ].filter(Boolean).join(' and ');
   const windowsText = demo ? 'The demo has its own windows and freeze.'
     : defaultWindows ? 'Using the default windows: Saturday and Sunday, 00:00 to 06:00. Change them if your team works at other times.'
-      : rules.length ? `${plural(rules.length, 'weekly window')} in ${tz}.` : 'Set the hours when changes can run.';
+      : rules.length ? `${recurrence} in ${tz}.` : 'Set the hours when changes can run.';
   const steps = [
     { title: 'Service map', tab: 'Service map', button: 'Open service map', status: mapStatus,
       text: own ? mapText : hasMap ? 'The demo map is loaded.' : 'Bring a map from Assets or a file, or build one in the editor.' },
@@ -37,7 +42,7 @@ export function Steps({ hasMap, demo, mapSource, source, rules = [], defaultWind
               <ListItem>Bring your service map now (Assets, CSV or the editor). The demo keeps running.</ListItem>
               <ListItem>Remove the demo.</ListItem>
               <ListItem>Connect your Jira change search.</ListItem>
-              <ListItem>Set your weekly windows.</ListItem>
+              <ListItem>Set your maintenance windows.</ListItem>
             </List>
             <Text size="small">Steps 2 and 3 switch to your team's setup when you remove the demo.</Text>
           </Stack>

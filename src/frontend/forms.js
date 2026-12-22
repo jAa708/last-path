@@ -1,6 +1,7 @@
 // Plain UI helpers shared by the board, setup and offline screen tests.
 import { reservedPrefix } from '../backend/work.js';
 import { fmt, parseTime, safeZone, zoneLabel } from '../backend/time.js';
+export { titleFindingNote, titleReadLine, unclearTitleRange } from '../backend/titleItems.js';
 
 // The storage default is UTC even before an administrator has chosen a
 // site zone. Browser time is for the initial seed/import only. In particular
@@ -39,7 +40,7 @@ export function sourceProblem(form, fields) {
   return null;
 }
 
-export { batchName, basis as rateNote, bookingNote, impactMinutes, noSpareNote, overlapHelp, planRisk, riskAmount, riskEstimate, serviceImpacts, unlinkedNote } from '../backend/work.js';
+export { batchName, basis as rateNote, bookingNote, handOverNote, impactMinutes, noSpareNote, overlapHelp, planRisk, riskAmount, riskEstimate, serviceImpacts, unlinkedNote } from '../backend/work.js';
 export const rollingWarning = 'Rolling work checked as all items down: too many rolling combinations.';
 export const rollingMessage = (event) => event.rollingTimedOut
   ? 'Rolling work checked as all items down because the time limit was reached.' : rollingWarning;

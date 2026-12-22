@@ -9,6 +9,7 @@ import { completedAt, mirrorEvent, refreshPins, requireAdmin, scheduleWarning } 
 import { range, safeZone } from './time.js';
 import * as engine from '../engine/index.js';
 import { brokenDates } from './undated.js';
+import { titleRow } from './titleItems.js';
 
 // A demo has its own switch. Loading it must never opt a real change into
 // automatic comments, even when existing rows are retained on the board.
@@ -36,6 +37,7 @@ const RETRY = store.WORKFLOW_RETRY;
 const RECEIPT = store.WORKFLOW_COMMENT;
 const AUDIENCE = 'workflow:audience';
 const audienceFields = new Set(['security', 'security level', 'issue security level', 'project', 'key']);
+const titleFields = new Set(['summary']);
 const changedField = (event, watched) => event.changelog.items.some((part) =>
   [part.fieldId, part.field].some((f) => typeof f === 'string' && watched.has(f.toLowerCase())));
 const latest = (id) => 'workflow:latest:' + id;
@@ -44,12 +46,13 @@ const editing = (s) => s.pendingDemo || s.removal || s.resetting;
 const paused = (s, id) => editing(s) || s.teamIds?.includes(id);
 const eligible = (s, id) => enabled(s) && !paused(s, id) && (!s.seeded || s.demoIds?.includes(id));
 
-function relevant(event, s) {
+function relevant(event, s, titlesOnly = false) {
   const log = event.changelog;
   if (event.selfGenerated || event.isSelfGenerated || event.comment ||
       (log?.historyMetadata || event.historyMetadata)?.type === jira.historyMetadata.type) return false;
-  if (event.eventType === 'avi:jira:created:issue') return true;
+  if (event.eventType === 'avi:jira:created:issue') return !titlesOnly;
   if (event.eventType !== 'avi:jira:updated:issue' || !Array.isArray(log?.items)) return false;
+  if (titlesOnly) return changedField(event, titleFields);
   // Jira's standard field names can differ from their changelog ids.
   // Custom fields can arrive by id, display name or both.
   const watched = new Set(['labels', 'status', 'resolution', ...audienceFields]);
@@ -77,8 +80,8 @@ async function refresh(id, deadline, admitted) {
   // that another worker has since tracked. Those may require removal.
   const matched = candidate && ((!before && admitted && admitted.sourceVersion === settings.sourceVersion &&
     admitted.demoSource === settings.demoSource) || (await jira.pinMatches(jira.sourceJql(s), [id], deadline)).has(id));
-  const draft = candidate && source.isUndatedIssue(s.lastSync, id);
-  if (!matched && !before && !draft) return;
+  const indexed = candidate && source.isCoverageIssue(s.lastSync, id);
+  if (!matched && !before && !indexed) return;
   timeLeft(deadline);
   async function snapshot() {
     const state = await store.readState();
@@ -94,8 +97,8 @@ async function refresh(id, deadline, admitted) {
   let state = previous;
   let pending = false;
   let draftItems;
-  if (draft && (!prior || prior.origin === 'jira')) {
-    // Another draft may name the same item. Only a complete search can
+  if (indexed && (!prior || prior.origin === 'jira')) {
+    // Other open or undated work may name the same item. Only a complete search can
     // subtract it from the union. Keep the old warning on failed or partial
     // scans and give the direct read below the last word on this edit.
     await source.requestRecheck();
@@ -195,7 +198,7 @@ async function paragraphsFor(row, risks, { state, res }, deadline) {
     };
     for (const { service, outage, part } of risks.slice(0, 20)) {
       const when = range(part.start, part.end, tz) + (tz === 'UTC' ? ' UTC' : '');
-      const effect = outage ? `takes ${service} down` : `leaves ${service} with no redundancy`;
+      const effect = outage ? `takes ${service} down` : `leaves ${service} with no spare`;
       const sets = part.alternatives.map((a) => a.filter((k) => k !== id).map(name).join(' + '));
       const withWhom = [...new Set(sets)].join(' or ');
       const line = withWhom
@@ -211,7 +214,7 @@ async function paragraphsFor(row, risks, { state, res }, deadline) {
     if (review) {
       note.push('Last Path cannot confirm whether the previous risk has cleared. Check the board.');
     } else {
-      note.push('The previous risk has cleared. No other scheduled change now combines with this one to cause an outage or leave a service with no redundancy.');
+      note.push('The previous risk has cleared. No other scheduled change now combines with this one to cause an outage or leave a service with no spare.');
     }
     if (verdict.alone.length) note.push('This change still causes a planned outage on its own.');
   }
@@ -357,9 +360,12 @@ export async function handleIssue(event) {
   const id = String(event?.issue?.id || '');
   if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return;
   const settings = await store.getSettings();
-  if (!relevant(event, settings.source) || paused(settings, id)) return;
+  if (paused(settings, id)) return;
+  const usual = relevant(event, settings.source);
+  if (!usual && (settings.source.mode !== 'jira' || settings.seeded || !relevant(event, settings.source, true))) return;
   const tracked = await store.getChange(id);
-  const known = tracked || source.isUndatedIssue(settings.source.lastSync, id);
+  if (!usual && (!tracked || !titleRow(tracked))) return;
+  const known = tracked || source.isCoverageIssue(settings.source.lastSync, id);
   if (!known) {
     if (settings.source.mode !== 'jira' || settings.demoSource && !settings.demoIds?.includes(id)) return;
     // Most site events are unrelated. Let Jira evaluate the full predicate

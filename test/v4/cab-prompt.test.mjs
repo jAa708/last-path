@@ -31,18 +31,18 @@ test('One-line manifest values that contain a colon and a space are quoted', () 
 test('CAB Prep keeps distinct tasks on separate lines and addresses the Rovo rehearsal errors', () => {
   assert.match(agent, /\n      prompt: \|\n/);
   const literal = agent.split('prompt: |\n')[1].split('\n      conversationStarters:')[0];
-  const tasks = literal.split(/^        - /m).slice(1).map((task) => task.replace(/\s+/g, ' '));
   const prompt = literal.replace(/\s+/g, ' ');
   assert.match(prompt, /State only what the tool output says.*Never add your own risk remarks/);
   assert.match(prompt, /Outages are predicted from the service map, never confirmed/);
   assert.match(prompt, /Never name tool ids to people/);
-  assert.match(prompt, /Quote "facts to verify" as written/);
-  assert.ok(tasks.some((task) => /find-items.*durationMinutes.*30 minutes each, one at a time = 120/.test(task)));
-  // Same words as the board button. One start per change, each checked alone, can collide with the next.
-  assert.ok(tasks.some((task) => /one existing change.*suggest-safe-start.*Never use it for several changes or for "the outages".*Use propose-reslot/.test(task)));
-  assert.ok(tasks.some((task) => /^To fix collisions, or find safe times for the outages or for several changes, call propose-reslot/.test(task)));
-  assert.ok(tasks.some((task) => /deployment-gate.*Stop on fail or review.*pass is not approval/.test(task)));
-  assert.ok(tasks.some((task) => /existing change.*suggest-safe-start.*issueKey.*acceptPlannedOutage.*explicitly accepts/.test(task)));
+  assert.ok(literal.trim().split(/\s+/).length <= 700);
+  const skill = (name) => readFileSync(new URL(`../../rovo-skills/${name}/SKILL.md`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.match(skill('prepare-the-cab'), /Facts to verify: the questions the tool returns, word for word/);
+  assert.match(skill('vet-a-deployment'), /find-items.*30 minutes each, one at a time, take 120 minutes/);
+  assert.match(prompt, /suggest-safe-start for one change/);
+  assert.match(prompt, /several changes or the outages, call propose-reslot once/);
+  assert.match(prompt, /deployment-gate.*Stop on fail or review.*pass is not approval/);
+  assert.match(skill('vet-a-deployment'), /visible Jira key.*suggest-safe-start.*acceptPlannedOutage.*explicit agreement/);
 });
 
 test('New-work inputs explain item lookup and total job duration, including rolling batches', () => {

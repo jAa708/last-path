@@ -31,7 +31,7 @@ test('the engine decides, the lanes explain: outage, last path, unfixed booking 
   const cut = { changes: [job('A-10', ['w1'], 0, 50), job('A-9', ['w2', 'w3'], 0, 50), job('A-3', ['d1'], 0, 50)],
     findings: [{ service: 'shop', kind: 'down', start: 0, end: 50, changes: [['A-10', 'A-9']] }] };
   assert.deepEqual([explain(shop, cut, 5).title, explain(shop, cut, 5).text],
-    ['Shop is down', 'Web farm needs 2 of 4 and only w4 is left. Closed by A-9 and A-10.']);
+    ['Shop would be down', 'Web farm needs 2 of 4 and only w4 is left. Taken down by A-9 and A-10.']);
   const [web, db] = gatesAt(shop, cut, 5);
   const finding = findingAt(cut, 'shop', 5);
   assert.deepEqual([web.state, db.state, blames(web, finding), blames(db, finding)], ['cut', 'last', true, false]);

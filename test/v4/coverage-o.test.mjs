@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { site, item, enable, start, minute, day, now, time, store, map, svc, handlers, features,
-  subject, from, to, context, evaluationDemo, jira } from '../v3/site.mjs';
+  subject, from, to, context, evaluationDemo, jira, confirmGroup } from '../v3/site.mjs';
 const { whatIf, safeStarts } = await import('../../src/backend/panelActions.js');
 
 // Two services with the same display name. Sharing a name must never join
@@ -15,7 +15,7 @@ const gate = (configurationItems, at = start, durationMinutes = 60) =>
   handlers.actDeploymentGate({ configurationItems, start: time(at), durationMinutes });
 const data = (text) => JSON.parse(text.split('```json\n')[1].split('\n```')[0]);
 const explain = (row) => handlers.actExplainChange({ issueKey: row.key });
-const dates = 'At least one change on the same services has incomplete or invalid planned dates in Jira, so it was not compared.';
+const dates = 'A change on the same services has incomplete or invalid planned dates in Jira. It could not be compared. Check whether it has started.';
 const late = 'A change on the same services was due to end and is still open in Jira. Confirm it has finished.';
 const orphan = 'No service depends on c in this map. Add the dependency or confirm there is none.';
 const excluded = 'Changes with incomplete or invalid planned dates in Jira are not in this schedule.';
@@ -56,6 +56,7 @@ for (const problem of ['missing', 'backwards', 'unreadable']) {
     const work = item('b', start + 150 * minute);
     const independent = item('d', start + 150 * minute);
     await enable();
+    await confirmGroup('pair', 1, 2);
     const answer = await gate('b');
     assert.equal(data(answer).gate, 'review');
     assert.deepEqual(data(answer).warnings, [dates]);
@@ -216,7 +217,7 @@ site('O2 · stronger risks still win and keep the freeze explanation', async () 
   const third = { ...topology, cis: [...topology.cis, { id: 'f' }],
     groups: [{ ...map.groups[0], of: ['ci:a', 'ci:b', 'ci:f'] }] };
   await store.commitMap(third, await store.getSettings());
-  await published(work, 'no-redundancy', 'No redundancy left');
+  await published(work, 'no-redundancy', 'No spare left');
   assert.match(await explain(work), /In a freeze/);
 });
 
@@ -274,6 +275,7 @@ site('O5 · the same services need confirmation after rollback until Jira closes
   const work = item('b', start + 150 * minute);
   const independent = item('d', start + 150 * minute);
   await enable();
+  await confirmGroup('pair', 1, 2);
   const answer = await gate('b');
   assert.equal(data(answer).gate, 'review');
   assert.deepEqual(data(answer).warnings, [late]);
@@ -288,8 +290,8 @@ site('O5 · the same services need confirmation after rollback until Jira closes
   await published(work, 'safe', 'Safe');
 });
 
-site('O5 · only actual openings in the next day need the overdue check', async () => {
-  const future = { ...night, start: now + 2 * day, end: now + 2 * day + 120 * minute };
+site('O5 · only actual openings in the next 72 hours need the overdue check', async () => {
+  const future = { ...night, start: now + 4 * day, end: now + 4 * day + 120 * minute };
   await setMap([future]);
   const prior = hide(item('a', now - 91 * minute));
   prior.fields.status = implementing;
@@ -309,6 +311,7 @@ site('O5 · a gate keeps an observed reopening for the next reader without Brows
   const prior = item('a', now - 91 * minute);
   prior.fields.status = { statusCategory: { key: 'done' } };
   await enable();
+  await confirmGroup('pair', 1, 2);
   assert.equal(data(await gate('b')).gate, 'pass');
   prior.fields.status = implementing;
   assert.equal(data(await gate('b')).gate, 'review');
@@ -331,14 +334,19 @@ site('O5 · a label cached at the exact start expires when the review horizon ch
   assert.equal(await svc.currentVerdict(work.id), 'safe');
 });
 
-site('O5 · seven days and the next 24 hours are inclusive. Demo rows are exempt', async () => {
-  await setMap([{ ...night, end: now + 2 * day }]);
+site('O5 · thirty days and the next 72 hours are inclusive. Demo rows are exempt', async () => {
+  await setMap([{ ...night, end: now + 4 * day }]);
   const prior = item('a', now - 7 * day - 90 * minute);
   prior.fields.status = implementing;
   await enable();
+  await confirmGroup('pair', 1, 2);
   assert.equal(data(await gate('b', now + day)).gate, 'review');
-  assert.equal(data(await gate('b', now + day + minute)).gate, 'pass');
-  const row = await store.getChange(prior.id);
+  assert.equal(data(await gate('b', now + 3 * day)).gate, 'review');
+  assert.equal(data(await gate('b', now + 3 * day + minute)).gate, 'pass');
+  const stored = await store.getChange(prior.id);
+  const row = { ...stored, start: stored.start - 23 * day, end: stored.end - 23 * day };
+  await store.putChange(row);
+  assert.equal(data(await gate('b')).gate, 'review');
   await store.putChange({ ...row, demo: true });
   assert.equal(data(await gate('b')).gate, 'pass');
   await store.putChange({ ...row, start: row.start - 1, end: row.end - 1 });
@@ -378,7 +386,9 @@ site('A change with no dates at all is not scheduled yet and leaves its neighbou
   draft.fields[to] = null;
   const partner = item('b');
   await enable();
-  assert.equal(data(await gate('b')).gate, 'pass');
+  await confirmGroup('pair', 1, 2);
+  assert.equal(data(await handlers.actDeploymentGate({ configurationItems: 'b', start: time(start), durationMinutes: 60,
+    issueKey: partner.key })).gate, 'pass');
   let board = await svc.board();
   assert.equal(board.changes.find((c) => c.key === partner.key).status, 'green');
   assert.doesNotMatch(String(board.warning), /planned dates/);

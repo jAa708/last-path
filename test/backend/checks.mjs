@@ -254,7 +254,7 @@ J.user = 'alice';
 r = await idx.actCheckWindow({ configurationItems: 'san-b', start: 'Monday 10:00', durationMinutes: 60 }, { principal: { accountId: 'alice' } });
 check('check-window says when a start is in a freeze', /freeze/i.test(r), r);
 r = await idx.actCheckWindow({ configurationItems: 'san-b', start: 'Saturday 04:00', durationMinutes: 60 }, { principal: { accountId: 'alice' } });
-check('check-window says when work fits a window', /fits inside the Saturday night window/.test(r), r);
+check('check-window says when work fits a window', /fits inside the Saturday window/.test(r), r);
 
 // ---------------------------------------------------------------- 10. failures and limits (round 2, failures lens)
 // A failed transaction leaves nothing half-applied, and the plan can be applied once storage works again.

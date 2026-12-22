@@ -279,9 +279,10 @@ export function openStatus(status) {
 // The subset of issue ids the current user can see, with key, summary, project and whether an issue security level
 // restricts it. Bulk fetch returns the visible ones and lists the others as errors, so one deleted or hidden work
 // item never makes the whole check fail (a JQL `id in (...)` query would).
-export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsOnly = false, owners = false } = {}) {
+export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsOnly = false, owners = false, itemField, workOnly = false } = {}) {
   const map = {};
-  const fields = idsOnly ? ['id'] : ['summary', 'project', 'security', 'labels', 'updated', 'status'];
+  const fields = idsOnly ? ['id'] : workOnly ? ['labels', 'status'] : ['summary', 'project', 'security', 'labels', 'updated', 'status'];
+  if (itemField) fields.push(...['summary', itemField].filter((field) => !fields.includes(field)));
   // Only the caller's read of the moved issues needs these two fields.
   if (owners && asUserIdentity) fields.push('assignee', 'reporter');
   const clean = [...new Set(ids.map(String).filter((x) => /^(?:[A-Z][A-Z0-9_]*-)?\d+$/i.test(x)))];
@@ -299,10 +300,25 @@ export async function visibleIssues(ids, { asUserIdentity = true, deadline, idsO
       map[String(it.id)] = { id: String(it.id), key: it.key, summary: f.summary, projectKey: f.project && f.project.key,
         ...(!idsOnly && { jiraOpen: openStatus(f.status) }),
         ...(owners && asUserIdentity ? { ownerIds: [f.assignee?.accountId, f.reporter?.accountId] } : {}),
+        ...(itemField && { itemFieldValue: f[itemField] }),
         restricted: f.security !== null, labels: f.labels || [], labelsKnown: Array.isArray(f.labels), updated: f.updated };
     }
   }
   return map;
+}
+
+export function issueKeyFrom(raw) {
+  if (typeof raw !== 'string') return null;
+  const input = raw.trim();
+  const key = /^[A-Z][A-Z0-9_]*-\d+$/i;
+  if (key.test(input)) return input.toUpperCase();
+  try {
+    const url = new URL(input);
+    const linked = url.pathname.match(/^\/browse\/([^/]+)\/?$/i)?.[1];
+    return /^https?:$/.test(url.protocol) && linked && key.test(linked) ? linked.toUpperCase() : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getIssueBasics(idOrKey, { asUserIdentity = false, deadline } = {}) {

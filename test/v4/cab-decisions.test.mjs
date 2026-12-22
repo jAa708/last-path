@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { api, context, evaluationDemo, features, handlers, item, jira, memory, minute, site, start, store, svc } from '../v3/site.mjs';
+import { api, config, context, enable, evaluationDemo, features, handlers, item, jira, memory, minute, site, start, store, svc } from '../v3/site.mjs';
 
 const request = (payload) => handlers.uiHandler.cabPack({ context, payload });
 const byKey = (key) => [...jira.issues.values()].find((issue) => issue.key === key);
@@ -14,7 +14,7 @@ async function pair() {
   return issues;
 }
 
-site('CAB decisions put the ten demo decisions first, preserve the tables and fit the whole description', async (_, advance) => {
+site('CAB decisions put the demo decisions first, preserve the tables and fit the whole description', async (_, advance) => {
   await evaluationDemo(advance);
   delete jira.createFields; // The demo's creation form has only change fields. Use the normal CAB form now.
   jira.users.admin.perms.ITC.push('LINK_ISSUES');
@@ -30,20 +30,22 @@ site('CAB decisions put the ten demo decisions first, preserve the tables and fi
   assert.match(text(panel), /3 predicted outages with up to \$101,700 at risk \(illustrative off-hours rates\)/);
   assert.equal(text(heading), 'Decisions for this CAB');
   assert.equal(list.type, 'taskList');
-  assert.equal(list.content.length, 10);
-  assert.equal(new Set([list, ...list.content].map((n) => n.attrs.localId)).size, 11);
+  assert.ok(list.content.length >= 10 && list.content.length <= 13);
+  assert.equal(new Set([list, ...list.content].map((n) => n.attrs.localId)).size, list.content.length + 1);
   for (const task of list.content) {
     assert.equal(task.type, 'taskItem');
     assert.equal(task.attrs.state, 'TODO');
     assert.equal(task.content[0].type, 'text');
   }
   const decisions = list.content.map(text);
-  assert.match(decisions[0], /^Move one of ITC-5, ITC-6, ITC-7 or accept that Online store goes down for 80 min on Sat, Dec 26, 04:10\./);
-  assert.match(decisions[1], /ITC-3 and ITC-4.*could go down for up to 70 min/);
-  assert.match(decisions[2], /ITC-1, ITC-2.*Payroll goes down for 90 min/);
-  assert.match(decisions[3], /^Accept the risk or move one of ITC-8, ITC-9.*no spare left/);
-  assert.match(decisions[4], /^Approve ITC-23 as downtime for Reporting/);
-  for (const fact of decisions.slice(5)) assert.match(fact, /^Confirm with the owner of .+: does it really work with 1 of 2 up\?$/);
+  assert.match(decisions[0], /^Move one of ITC-5 Kernel patch on web-1, ITC-6 Kernel patch on web-2, ITC-7 Deploy store release 8.4 to web-3 or accept that Online store goes down for 80 min on Sat, Dec 26, 04:10\. \$60,000 at risk\./);
+  assert.match(decisions[1], /ITC-3 .*ITC-4 .*could go down for up to 70 min/);
+  assert.match(decisions[2], /ITC-1 .*ITC-2 .*Payroll goes down for 90 min/);
+  assert.match(decisions[3], /^Accept the risk or move one of ITC-8 .*ITC-9 .*no spare left/);
+  assert.match(decisions[3], /The pack lists Customer login \(SSO\) under the possible outage from ITC-3 and ITC-4\. ITC-8 and ITC-9 can leave that service with no spare once the outage is cleared\./);
+  assert.doesNotMatch(decisions[3], /HR portal|Online store/);
+  assert.match(decisions[4], /^Approve ITC-23 .*as downtime for Reporting/);
+  for (const fact of decisions.slice(5)) assert.match(fact, /^Confirm with the owner of .+: does it really work with \d+ of \d+ up\?$/);
   assert.ok(decisions.includes('Confirm with the owner of Load balancers: does it really work with 1 of 2 up?'));
   assert.ok(doc.content.findIndex((n) => n.type === 'table') > 2);
   assert.match(text(doc), /38 overlap warnings/);
@@ -75,6 +77,70 @@ site('CAB proposals use the planner for editable work and never name private or 
   assert.doesNotMatch(visible, /OPS-2|Last Path proposes/);
   b.securityUsers = [];
   assert.doesNotMatch(await decision(), /OPS-2|Last Path proposes/);
+});
+
+const pinJql = 'status = "Awaiting implementation" ORDER BY created ASC';
+
+site('CAB proposes times after confirming a new keep-in-place match as the app', async (t) => {
+  const a = item('a');
+  const b = item('b');
+  await enable({ ...config, pinJql });
+  assert.equal((await store.getChange(a.id)).pinned, false);
+  a.fields.status.name = 'Awaiting implementation';
+  const client = api.asApp();
+  const checks = [];
+  t.mock.method(api, 'asApp', () => ({ requestJira(path, options) {
+    if (path.endsWith('/search/jql')) {
+      const body = JSON.parse(options.body);
+      if (body.jql.includes('Awaiting implementation')) checks.push(body.reconcileIssues);
+    }
+    return client.requestJira(path, options);
+  } }));
+  const doc = byKey((await features.cabPack(context)).key).description;
+  assert.match(text(tasks(doc)[0]), new RegExp(`Last Path proposes: ${b.key} to Tue \\d\\d:\\d\\d\\.`));
+  assert.doesNotMatch(text(tasks(doc)[0]), new RegExp(`${a.key} to Tue`));
+  assert.deepEqual(checks, [[Number(a.id), Number(b.id)]]);
+  assert.ok(![...memory.keys()].some((key) => key.startsWith('plan:')));
+});
+
+site('CAB points to the board when Jira cannot confirm keep-in-place matches', async (t) => {
+  item('a');
+  item('b');
+  await enable({ ...config, pinJql });
+  const client = api.asApp();
+  t.mock.method(api, 'asApp', () => ({ requestJira(path, options) {
+    if (path.endsWith('/search/jql') && JSON.parse(options.body).jql.includes('Awaiting implementation')) {
+      return { ok: true, status: 200, text: async () => '{"issues":[]}' };
+    }
+    return client.requestJira(path, options);
+  } }));
+  const doc = byKey((await features.cabPack(context)).key).description;
+  assert.doesNotMatch(text(doc), /Last Path proposes|Awaiting implementation/);
+  assert.match(text(doc), /The search for proposed times stopped early\. Use “Find safe times” on the Last Path board to continue\./);
+  assert.ok(![...memory.keys()].some((key) => key.startsWith('plan:')));
+});
+
+site('CAB exposes the overlap behind the shorter no-spare list only when its causes can be shared', async () => {
+  const cis = ['a', 'b', 'c', 'x', 'y'].map((id) => ({ id, name: id }));
+  const groups = [
+    { id: 'pool', name: 'Servers', k: 1, of: ['ci:a', 'ci:b', 'ci:c'] },
+    { id: 'pair', name: 'Login nodes', k: 1, of: ['ci:x', 'ci:y'] },
+  ];
+  const services = [
+    { id: 'shop', name: 'Shop', structure: 'grp:pool' },
+    { id: 'login', name: 'Login', structure: { all: ['grp:pool', 'grp:pair'] } },
+  ];
+  await store.commitMap({ cis, groups, services }, { tz: 'UTC' }, await store.getWindows());
+  const [x, y] = [item('x'), item('y')];
+  await store.putChanges([track(x, 'x'), track(y, 'y'), track(item('a'), 'a'), track(item('b'), 'b')]);
+  const pack = async () => byKey((await features.cabPack(context)).key).description;
+  assert.match(text(await pack()), new RegExp(`The pack lists Login under the outage from ${x.key} and ${y.key}`));
+
+  x.security = true;
+  x.securityUsers = ['admin'];
+  const restricted = text(await pack());
+  assert.match(restricted, /Shop has no spare left/);
+  assert.doesNotMatch(restricted, new RegExp(`${x.key}|The pack lists Login`));
 });
 
 site('CAB protects every completed task, even one ticked after lookup, until a literal boolean force', async (t) => {

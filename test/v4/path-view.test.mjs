@@ -13,7 +13,7 @@ site('path view draws the demo with the engine findings of the board', async (_,
   const board = await svc.board();
   const view = await pathView(context);
   assert.deepEqual([view.scenarios.now.totals.outages, view.scenarios.now.totals.noSpare], [board.totals.collisions, board.totals.exposures]);
-  assert.deepEqual([view.zone, view.windows.length, view.windows[0].name, view.services.length], ['America/Bogota', 4, 'Saturday night window', 8]);
+  assert.deepEqual([view.zone, view.windows.length, view.windows[0].name, view.services.length], ['America/Bogota', 4, 'Saturday window', 8]);
 
   const store = view.services.find((s) => s.name === 'Online store');
   assert.deepEqual(store.gates.map((g) => [g.k, g.lanes.length]), [[1, 2], [1, 2], [1, 2], [1, 2], [1, 2], [2, 4], [1, 2], [1, 2]]);
@@ -58,6 +58,7 @@ site('path view never names a change the reader cannot see', async (_, advance) 
   jira.user = 'admin';
   const text = JSON.stringify(view);
   assert.doesNotMatch(text, /ITC-\d|Kernel patch/);
-  assert.match(text, /a change you cannot see/);
+  assert.match(text, /changes? you cannot see/);
+  assert.ok(view.scenarios.now.changes.every((row) => !row.key && row.items.length === 0));
   assert.equal(view.scenarios.now.totals.outages, 3);
 });

@@ -97,7 +97,7 @@ site('The sidebar shows the outside rollback times and distinguishes an item wit
   assert.doesNotMatch(schedule().text, /outside the service map|safe as scheduled/);
 });
 
-site('The demo opens the cards on Payroll, in time order across kinds, with uncertain bookings last', async (_, advance) => {
+site('The demo opens the cards on Payroll, outages first in the order of the night, then what has no spare left', async (_, advance) => {
   await evaluationDemo(advance);
   const app = await board(await svc.board({ facts: false }));
   app().button('How this was checked').onClick();
@@ -109,7 +109,7 @@ site('The demo opens the cards on Payroll, in time order across kinds, with unce
   assert.deepEqual(cards[0].changes.map((c) => c.key).sort(), ['ITC-1', 'ITC-2']);
   assert.match(cards[0].when, /01:30/);
   assert.deepEqual(cards.map((c) => [c.type, !!c.unfixed]), [
-    ['collision', false], ['exposure', false], ['collision', false], ['collision', true],
+    ['collision', false], ['collision', false], ['collision', true], ['exposure', false],
   ]);
   const missed = await mount('board', 'Collision', { ev: { ...cards[0], plannedOverlap: false } });
   assert.equal(missed().child('CardTitle').tag.text, 'Missed by overlap checks');

@@ -87,7 +87,6 @@ site('F17 · the board, issue panel, list and explanation use only compatible ro
   await store.commitMap(topology('abe', 'cdf'), { tz: 'UTC' });
   const a = rolling('a,c');
   const b = rolling('b,d');
-  b.security = true;
   await enable();
   const view = await svc.issueView(subject(a));
   const board = await svc.board();
@@ -98,8 +97,12 @@ site('F17 · the board, issue panel, list and explanation use only compatible ro
     assert.match(text, /with a and b down, a failure of e/);
     assert.match(text, /with c and d down, a failure of f/);
     assert.doesNotMatch(text, /depends on (e, f|f, e)/);
-    assert.ok(!text.includes(b.key));
   }
+  b.security = true;
+  const limited = await svc.changeText(a.key);
+  assert.doesNotMatch(limited, /with a and b down|with c and d down/);
+  assert.ok(!limited.includes(b.key));
+  assert.match(limited, /Item details are restricted by Jira/);
 });
 
 site('F28 · budget the full list of 240 long rows, including multibyte characters and JSON escapes', async () => {

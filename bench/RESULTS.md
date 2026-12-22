@@ -1,17 +1,17 @@
 # Last Path benchmark · full run
 
-Ran `node bench\run_bench.js` on 2026-12-21T22:37:25.819Z with Node v26.15.1 (win32 x64).
-Source commit `c708055102a30639019653579377d5aefbaf2d71`. Match the measured files by the SHA-256
+Ran `node bench\run_bench.js` on 2026-12-22T09:20:49.054Z with Node v26.15.1 (win32 x64).
+Source commit `2ea7945858d7c66568512aeb4816cb2cb8786e24`. Match the measured files by the SHA-256
 hashes in `results.json` (computed with LF line endings, as the repository serves them).
-Measurement time was 79.87 s. The rollback buffer was 30 min.
+Measurement time was 54.22 s. The rollback buffer was 30 min.
 
 | Question | Result | Criterion | Verdict |
 |:--|:--|:--|:--|
 | A. Exactness across 1,000 companies | 0 of 10,196,700 service-minutes disagree, 0 invalid explanations | 0 disagreements and 0 invalid explanations | Pass |
 | B. Planned calendar warnings per joint outage | 4.50 (2.20–9.00) median (p10–p90) | Descriptive | — |
 | B. Calendar warnings per joint outage with 30 min rollback | 5.75 (3.00–11.25) median (p10–p90) | Descriptive | — |
-| C. Planner clearance where bounded search succeeds | 99.14% (231/233) | Descriptive | — |
-| D. analyze p95 with 250 changes | 0.04755 s | < 2 s | Pass |
+| C. Planner clearance where bounded search succeeds | 100.00% (233/233) | Descriptive | — |
+| D. analyze p95 with 250 changes | 0.03406 s | < 2 s | Pass |
 | E. Demo as registered (SSO reboots at 02:00 and 02:20) | 28 warnings, 3 joint outages | 28 and 3 respectively | Pass |
 | Shipped demo (both SSO reboots booked 00:00–05:30, 40 minutes declared each) | 38 warnings, 3 joint outages | Descriptive | — |
 
@@ -38,7 +38,7 @@ The collision checks also tested 12,113 individual members alone. The benchmark 
 
 This extra run keeps the same maps, first items and times as A. Mulberry32 with seed 30000 + company seed draws a uniform size from 1 to 3, then extra distinct items uniformly without replacement. Each multi-item job rolls with probability 1/3. At most one of its items is down at once through rollback. The separate interpreter enumerates choices for each service and fault probe.
 Of 29,978 jobs, 10,028 have one item, 9,986 two and 9,964 three. 6,703 are rolling.
-The same comparison covers 37,041 active spans and **296,439 distinct span × service checks**. Agreement was **10,196,700/10,196,700 service-minutes** (0 disagreements). Of 20,763 listed service causes, 0 were invalid. Pass under the A thresholds.
+The same comparison covers 37,041 active spans and **296,439 distinct span × service checks**. Agreement was **10,196,700/10,196,700 service-minutes** (0 disagreements). Of 20,771 listed service causes, 0 were invalid. Pass under the A thresholds.
 All addendum rows, class counts, mismatches and invalid causes are separate under `addendum` in results.json.
 
 ## Second post-registration addendum · overlapping rolling phases
@@ -49,9 +49,9 @@ A covered cause is checked during planned downtime without adding minutes. Each 
 
 | Shape | Cases | Span × service checks | analyze p50 (ms) | analyze p95 (ms) |
 |:--|--:|--:|--:|--:|
-| repeat | 100 | 1,800 | 4.339 | 6.343 |
-| nested | 100 | 1,800 | 3.890 | 5.368 |
-| pool | 20 | 100 | 0.727 | 1.278 |
+| repeat | 100 | 1,800 | 4.492 | 7.480 |
+| nested | 100 | 1,800 | 3.877 | 4.888 |
+| pool | 20 | 100 | 0.697 | 1.700 |
 
 ## B. What the calendar flags
 
@@ -87,20 +87,20 @@ Percentiles give companies equal weight. The last column divides pooled counts, 
 ## C. Moving work within allowed windows
 
 The shipped planner first looks for one move, then two that clear both joint outages and no-redundancy findings. It tries a deterministic number of candidates before the greedy fallback and checks intermediate safety. Historical JSON fields beginning with “greedy” measure the shipped planner.
-The registered simultaneous reference found 233 feasible cases. The planner cleared 231 and tied both objectives in 124. The following post-registration comparison requires a safe write order for the reference too. It rejects 27 otherwise clear pairs that would add downtime in either order. This changes feasibility or the optimum in 0 instances.
-The independent interpreter replayed all 529 proposed steps in order, checking each prefix for new service downtime and both final risk classes. This measures schedule safety. It cannot establish live Jira permissions, write success or network timing.
+The registered simultaneous reference found 233 feasible cases. The planner cleared 233 and tied both objectives in 126. The following post-registration comparison requires a safe write order for the reference too. It rejects 27 otherwise clear pairs that would add downtime in either order. This changes feasibility or the optimum in 0 instances.
+The independent interpreter replayed all 533 proposed steps in order, checking each prefix for new service downtime and both final risk classes. This measures schedule safety. It cannot establish live Jira permissions, write success or network timing.
 The exhaustive search evaluated 244,466 schedules in 300 instances.
-It could clear 233 instances with at most two moves. The shipped plan cleared 231 of them (99.14%).
-It also cleared 12 outside that set with a larger move budget. Overall, it cleared outages in **243/300** cases and both types of risk in 198.
+It could clear 233 instances with at most two moves. The shipped plan cleared 233 of them (100.00%).
+It also cleared 12 outside that set with a larger move budget. Overall, it cleared outages in **245/300** cases and both types of risk in 198.
 
-The planner used more moves than the outage-only optimum in 103 of 231 common successes.
-On the 231 common successes, both move count and displacement matched the optimum in 124 cases (53.68%).
+The planner used more moves than the outage-only optimum in 103 of 233 common successes.
+On the 233 common successes, both move count and displacement matched the optimum in 126 cases (54.08%).
 This measures ties against an outage-only search of up to two moves. It does not establish general planner optimality. Differences include optional redundancy work. Negative minutes mean less displacement, which can come at the price of more moves.
 
 | Planner minus bounded optimum | Mean | p10 | Median | p90 |
 |:--|--:|--:|--:|--:|
 | Changed jobs | 0.45 | 0.00 | 0.00 | 1.00 |
-| Total absolute displacement (min) | 432.47 | 0.00 | 0.00 | 1,440.00 |
+| Total absolute displacement (min) | 422.70 | 0.00 | 0.00 | 1,440.00 |
 
 ## D. Local wall time
 
@@ -109,9 +109,9 @@ Times include compilation. Machine load and the available slots affect these num
 
 | Changes | Median CIs | analyze p50 (ms) | analyze p95 (ms) | proposeReslot p50 (ms) | proposeReslot p95 (ms) |
 |--:|--:|--:|--:|--:|--:|
-| 25 | 208.0 | 1.992 | 3.149 | 22.949 | 207.822 |
-| 100 | 208.0 | 6.731 | 10.511 | 159.011 | 290.580 |
-| 250 | 208.0 | 32.452 | 47.553 | 1,207.983 | 2,050.581 |
+| 25 | 208.0 | 1.780 | 2.535 | 11.978 | 157.016 |
+| 100 | 208.0 | 6.194 | 9.528 | 82.704 | 190.599 |
+| 250 | 208.0 | 27.850 | 34.056 | 488.257 | 976.791 |
 
 ## E. Demo service impact
 

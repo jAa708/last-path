@@ -9,7 +9,9 @@ const demo = require('../../src/engine/demo');
 
 const root = path.join(__dirname, '../..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\s+/g, ' ');
-const guide = read('README.md');
+// The guide is three pages. Links are read as if all of them were at the root.
+const page = (name) => read(name).replace(/\]\((?!https?:|#|\.\.\/)/g, '](docs/').replace(/\]\(\.\.\//g, '](');
+const guide = [read('README.md'), page('docs/setup.md'), page('docs/evidence.md')].join('\n');
 
 test('the judge tour uses the shipped schedule, off-hours rate and exact times', async () => {
   const { parseWork } = await import('../../src/backend/work.js');
@@ -77,7 +79,7 @@ test('the CAB approval guide limits the agent to explanation and posts its reply
 });
 
 test('the two evidence lines compare both cohorts at the same setting and distinguish simulation from observation', () => {
-  const section = guide.split('## Evidence from real calendars')[1].split('## Limits')[0];
+  const section = guide.split('## Evidence from real maintenance')[1].split('## Limits')[0];
   const [observed, simulated] = section.split('[simulation]');
   assert.match(observed, /Published maintenance windows.*docs\/statuspage-study\/REPORT.md.*supply the dates/);
   assert.doesNotMatch(observed, /skippable|saved/);

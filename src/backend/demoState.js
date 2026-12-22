@@ -8,6 +8,7 @@ import * as store from './store.js';
 import { MAX_CHANGES } from './store.js';
 import { projectWindows } from './windows.js';
 import { replaceWork } from './work.js';
+import { overdueIndex } from './overdue.js';
 import { ciMatcher, demoDowntimeLabel, demoFields, demoJql, discover, fieldIds, isPinned, mapping, matchesRow, parseIssue, retentionCutoff, writeIssue } from './fields.js';
 import { requireAdmin, requireEdit, visibleSetup, syncQuietly } from './service.js';
 import { localAtFor, localDayDiff, nextSaturday, plural, safeZone, satOf, shiftLocal } from './time.js';
@@ -269,7 +270,26 @@ export async function housekeeping(state) {
   const cutoff = retentionCutoff();
   const deadline = Date.now() + 1400;
   const active = state.changes.filter((c) => c.end >= cutoff);
-  const old = state.changes.filter((c) => c.end < cutoff).map((c) => c.id);
+  const expired = state.changes.filter((c) => c.end < cutoff);
+  const old = expired.map((c) => c.id);
+  // A row can turn 14 days old between searches. Keep its warning even
+  // when the next read is delayed. Manual rows have no search to do this.
+  function preserveCoverage(settings) {
+    const sync = settings.source?.lastSync;
+    const manual = overdueIndex(state.topology, settings.manualOverdue);
+    const jira = overdueIndex(state.topology, sync?.overdueThrough);
+    for (const c of expired) {
+      if (!c.jiraOpen || c.demo) continue;
+      const index = c.origin === 'jira' && sync ? jira : manual;
+      index.add(c.cis, c.end, c.bufferMin ?? settings.bufferMin);
+    }
+    const entries = manual.entries();
+    if (entries.length) settings.manualOverdue = entries;
+    else delete settings.manualOverdue;
+    if (sync) sync.overdueThrough = jira.entries();
+  }
+  const keepWarnings = state.settings.manualOverdue?.length || expired.some((c) => c.jiraOpen && !c.demo);
+  if (keepWarnings) preserveCoverage(state.settings);
   const filtered = old.length ? { ...state, changes: active } : state;
   let reserved = false;
   let complete = false;
@@ -284,6 +304,11 @@ export async function housekeeping(state) {
     const revision = await store.withWriter(async () => {
       if (state.revision !== await store.getRevision()) return undefined;
       if (missing) await store.setMissing(missing);
+      if (keepWarnings) {
+        const settings = await store.getSettings();
+        preserveCoverage(settings);
+        await store.setSettings(settings);
+      }
       for (let i = 0; i < old.length; i += 24) {
         if (Date.now() >= deadline) return undefined;
         const ids = old.slice(i, i + 24);
@@ -478,6 +503,7 @@ export async function seed({ projectKey, tz, confirmReplace, recoverMissing, can
     };
     next.demoTypeId = pending.typeId || null;
     delete next.assets; // saveTeam retains the site's own source while the demo is active.
+    delete next.manualOverdue;
     demoSettings(next, pending.source);
     if (pending.source) await writeDemoRows(next, rows, deadline - 1500, { verifyOnly: true });
     if (pending.localOnly) localWeek(next, rows, pending.retrySource);
@@ -561,6 +587,7 @@ export async function resetDemo({ confirmDrops } = {}) {
     const { rows, unreadable, saturday, refs, ids, windows, untracked, missingDemo } = op;
     const map = demo.topology();
     const next = { ...prior, mapSource: 'demo', saturday, demoRefs: refs, demoIds: ids, topologyVersion: (prior.topologyVersion || 0) + 1 };
+    delete next.manualOverdue;
     delete next.assets;
     const typeId = prior.demoTypeId || (await jira.issueTypeCandidates(prior.projectKey, { deadline })
       .catch(() => [])).find((t) => (t.untranslatedName || t.name) === prior.issueType)?.id;

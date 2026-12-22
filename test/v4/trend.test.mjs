@@ -90,9 +90,9 @@ site('Hourly checks and Apply update one site point per day without inventing re
 site('A requested Rovo move records the checked result only after a successful write', async (_, advance) => {
   const job = await evaluationDemo(advance);
   const ask = (start) => handlers.actSetChangeWindow({ key: job.key, start }, { principal: context });
-  assert.match(await ask('Saturday 03:40'), /outage/i);
+  assert.match(await ask('2026-12-26 03:40'), /outage/i);
   assert.deepEqual(history(), []);
-  assert.match(await ask('Sunday 02:00'), /3 outages → 2/);
+  assert.match(await ask('2026-12-27 02:00'), /3 outages → 2/);
   const { totals } = await board();
   assert.deepEqual(history(), [{ day: '2026-12-21', outages: 2, noSpare: 2, costAtRisk: totals.costAtRisk }]);
 });

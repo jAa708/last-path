@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { site, start, minute, time, jira, store, map, svc, handlers, context } from '../v3/site.mjs';
+import { site, start, minute, day, time, jira, store, map, svc, handlers, context, item, enable, confirmGroup } from '../v3/site.mjs';
 import { parseTime } from '../../src/backend/time.js';
 import { looseWords } from '../../src/backend/planningTools.js';
 
@@ -41,10 +41,47 @@ test('Dates · the real clock decides "tonight" even with the demo week loaded',
   assert.equal(local(at('Saturday 01:30', '2027-01-04T15:00:00Z', demo)), '2027-01-09T01:30');
 });
 
+test('Dates · next plus today’s weekday means seven local days later', () => {
+  const monday = '2027-01-05T02:00:00Z'; // Monday 21:00 in Bogota, already Tuesday in UTC.
+  assert.equal(local(at('next Monday 22:00', monday)), '2027-01-11T22:00');
+  assert.equal(local(at('Monday 22:00', monday)), '2027-01-04T22:00');
+  assert.equal(local(at('next Monday 20:00', monday)), '2027-01-11T20:00');
+  assert.equal(local(at('Monday 20:00', monday)), '2027-01-11T20:00');
+  assert.equal(local(at('next Tuesday 22:00', monday)), '2027-01-05T22:00');
+  const demo = { tz: 'America/Bogota', saturday: Date.parse('2027-01-16T05:00:00Z') };
+  assert.equal(local(at('next Monday 22:00', monday, demo)), '2027-01-11T22:00');
+  assert.equal(local(at('Monday 22:00', monday, demo)), '2027-01-18T22:00');
+  const dst = { tz: 'America/New_York' };
+  assert.equal(at('next Sunday 22:00', '2027-03-07T17:00:00Z', dst), Date.parse('2027-03-15T02:00:00Z'));
+});
+
 test('Dates · now is the next whole minute, and two days in one phrase are never guessed', () => {
   assert.equal(at('now', '2027-01-04T15:00:20Z'), Date.parse('2027-01-04T15:01:00Z'));
   for (const text of ['tomorrow or Sunday 02:00', 'tonight', 'tomorrow Saturday 01:30', 'the day after tomorrow 02:00', 'sometime tonight 22:00', 'soon']) {
     assert.ok(Number.isNaN(at(text, '2027-01-04T15:00:00Z')), text);
+  }
+});
+
+site('Dates · the time tools ask for a clock time when the day is clear', async () => {
+  const work = { configurationItems: 'web-4', durationMinutes: 60 };
+  await svc.seed({ projectKey: 'OPS', tz: 'America/Bogota', confirmReplace: true });
+  const hint = /Give a clock time too, for example tomorrow 09:00\./;
+  const cases = [
+    ['actCheckWindow', { ...work, start: 'tomorrow morning' }, 'start'],
+    ['actDeploymentGate', { ...work, start: 'tonight' }, 'start'],
+    ['actSuggestSafeStart', { ...work, earliestStart: 'Saturday' }, 'earliestStart'],
+    ['actSuggestSafeStart', { ...work, earliestStart: '2027-01-05' }, 'earliestStart'],
+    ['actWhatIfMove', { issueKey: 'OPS-1', newStart: 'this Saturday morning' }, 'newStart'],
+  ];
+  for (const [action, args, field] of cases) {
+    const reply = await run(action, args);
+    assert.match(reply.prose, hint);
+    assert.deepEqual(reply.data.error, { code: 'invalid-start', field, retryable: false });
+  }
+  for (const start of ['', 'Saturday 25:00', 'tomorrow or Saturday', '2027-02-30']) {
+    const reply = await run('actCheckWindow', { ...work, start });
+    assert.match(reply.prose, /I could not read that time/);
+    assert.doesNotMatch(reply.prose, hint);
   }
 });
 
@@ -74,6 +111,7 @@ site('Items · everyday phrases find the same items as the exact words', async (
 site('Gate · an accepted planned outage asks for a person, never a pass, and any other risk still fails', async () => {
   const single = { ...map, groups: [{ ...map.groups[0], k: 2 }] };
   await store.commitMap(single, { tz: 'UTC' }, [night]);
+  item('a', start + day); await enable();
   const args = { configurationItems: 'a', start: time(start), durationMinutes: 60 };
   const plain = await run('actDeploymentGate', args);
   assert.equal(plain.data.gate, 'fail');
@@ -91,6 +129,8 @@ site('Gate · an accepted planned outage asks for a person, never a pass, and an
 });
 
 site('Gate · a pass says which services lose their spare, and an unknown item is named', async () => {
+  item('a', start + day); await enable();
+  await confirmGroup('pair', 1, 2);
   const pass = await run('actDeploymentGate', { configurationItems: 'a', start: time(start), durationMinutes: 60 });
   assert.equal(pass.data.gate, 'pass');
   assert.match(pass.prose, /While it runs, .+ has no spare \(everything depends on b\)\. Have the way back ready\./);
@@ -104,12 +144,75 @@ site('Gate · rolling work is checked one item at a time, as in the window check
   const three = { ...map, cis: [...map.cis, { id: 'spare', name: 'Third server' }],
     groups: [{ ...map.groups[0], k: 2, of: [...map.groups[0].of, 'ci:spare'] }] };
   await store.commitMap(three, { tz: 'UTC' }, [night]);
+  item('a', start + day); await enable();
   const args = { configurationItems: 'a,b,spare', start: time(start), durationMinutes: 60 };
   assert.equal((await run('actDeploymentGate', args)).data.gate, 'fail');
+  await confirmGroup('pair', 2, 3);
   const rolling = await run('actDeploymentGate', { ...args, rolling: true });
   assert.equal(rolling.data.gate, 'pass');
   assert.equal(rolling.data.rolling, true);
   assert.equal((await run('actCheckWindow', { ...args, rolling: true })).data.verdict, 'safe');
+});
+
+site('Optional blank tool inputs act like omissions while required blanks still stop the check', async () => {
+  const work = { configurationItems: 'a', durationMinutes: 60 };
+  const timed = { ...work, start: time(start) };
+  const defaults = [
+    ['actSuggestSafeStart', work, ['issueKey', 'earliestStart', 'batchSize', 'rolling', 'acceptPlannedOutage']],
+    ['actCheckWindow', timed, ['batchSize', 'rolling']],
+    ['actDeploymentGate', timed, ['batchSize', 'rolling', 'acceptPlannedOutage']],
+    ['actFindItems', {}, ['query']],
+    ['actMapHealth', {}, ['service']],
+    ['actLookBack', {}, ['days']],
+  ];
+  for (const [action, input, fields] of defaults) {
+    const omitted = await run(action, input);
+    for (const blank of ['', '   ', null]) {
+      const supplied = Object.fromEntries(fields.map((field) => [field, blank]));
+      assert.deepEqual(await run(action, { ...input, ...supplied }), omitted, `${action}: ${JSON.stringify(blank)}`);
+    }
+  }
+  for (const blank of ['', '   ', null]) {
+    for (const action of ['actCheckWindow', 'actDeploymentGate']) {
+      const refusal = (await run(action, { ...timed, start: blank })).data;
+      assert.deepEqual(refusal.error, { code: 'invalid-start', field: 'start', retryable: false });
+      assert.equal((await run(action, { ...timed, durationMinutes: blank })).data.error.code, 'invalid-duration');
+      assert.equal((await run(action, { ...timed, configurationItems: blank })).data.error.code, 'unknown-item');
+    }
+    const draft = { map: 'type,id,name,extra\nservice,pay,Pay,\ndepends,pay,ci:a' };
+    assert.equal((await run('actDraftServiceMap', { map: blank })).data.error.code, 'invalid-map');
+    assert.equal((await run('actDraftServiceMap', { ...draft, source: blank })).data.ok, true);
+  }
+  assert.equal((await run('actSuggestSafeStart', { ...work, issueKey: 'unknown' })).data.error.field, 'issueKey');
+});
+
+site('Yes and no are case-insensitive and accept booleans while planned outage still needs agreement', async () => {
+  const single = { ...map, groups: [{ ...map.groups[0], k: 2 }] };
+  await store.commitMap(single, { tz: 'UTC' }, [night]);
+  item('a', start + day); await enable();
+  const work = { configurationItems: 'a', durationMinutes: 60 };
+  const timed = { ...work, start: time(start) };
+  for (const acceptPlannedOutage of ['YeS', ' TRUE ', true]) {
+    const gate = (await run('actDeploymentGate', { ...timed, acceptPlannedOutage })).data;
+    assert.equal(gate.gate, 'review');
+    assert.deepEqual(gate.reasons.map((r) => r.code), ['planned-outage']);
+    const search = (await run('actSuggestSafeStart', { ...work, acceptPlannedOutage })).data;
+    assert.deepEqual(search.acceptedPlannedOutages, ['Shop']);
+    assert.ok(search.starts.length);
+  }
+  for (const acceptPlannedOutage of ['No', ' FALSE ', false]) {
+    assert.equal((await run('actDeploymentGate', { ...timed, acceptPlannedOutage })).data.gate, 'fail');
+    const search = (await run('actSuggestSafeStart', { ...work, acceptPlannedOutage })).data;
+    assert.deepEqual(search.starts, []);
+  }
+  for (const rolling of ['YeS', ' TrUe ', true]) {
+    const work = { ...timed, configurationItems: 'a,b', rolling };
+    assert.equal((await run('actCheckWindow', work)).data.rolling, true);
+  }
+  for (const rolling of ['nO', ' FaLsE ', false]) {
+    const work = { ...timed, configurationItems: 'a,b', rolling };
+    assert.equal((await run('actCheckWindow', work)).data.rolling, false);
+  }
 });
 
 site('Preview · a move says what it does to the whole schedule before anything is written', async () => {
@@ -121,13 +224,13 @@ site('Preview · a move says what it does to the whole schedule before anything 
   const move = await run('actWhatIfMove', { issueKey: key, newStart: 'Saturday 03:00' });
   assert.equal(move.data.schedule.before.outages, 3);
   assert.equal(move.data.schedule.after.outages, 2);
-  assert.match(move.prose, /Whole schedule with this move · joint outages 3 → 2, combinations with no redundancy left \d → \d\./);
+  assert.match(move.prose, /Whole schedule with this move · joint outages 3 → 2, combinations with no spare left \d → \d\./);
   assert.deepEqual([...jira.issues], before);
 });
 
-test('Manifest · the gate offers the same inputs, and the plan no longer asks for an unused scope', () => {
+test('Manifest · the gate offers the same inputs, and the plan accepts a named window', () => {
   const spec = (id) => manifest.split(`    - key: ${id}\n      name:`)[1].split('\n    - key: ')[0];
   assert.match(spec('deployment-gate'), /rolling:[\s\S]*acceptPlannedOutage:/);
-  assert.doesNotMatch(spec('propose-reslot'), /inputs:/);
+  assert.match(spec('propose-reslot'), /scope:\s+title: Maintenance window\s+type: string\s+required: false/);
   for (const id of ['check-window', 'suggest-safe-start', 'deployment-gate']) assert.match(spec(id), /tonight 22:00 or tomorrow 02:00/);
 });

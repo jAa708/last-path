@@ -4,7 +4,31 @@ Last Path was built for Codegeist 2026. The public repository uses squashed snap
 [Forge production versions](https://developer.atlassian.com/platform/forge/versions/) count deployments to
 production, with the major number increasing for changes such as adding or removing permission scopes.
 
-## Version 4.3 · 21-Dec-2026
+## Version 4.3 · 22-Dec-2026
+- **Replay a real outage.** The board draws Bandwidth’s published outage of 19 November 2026 with the same engine and the same view
+  as your own changes, and the time Last Path would have offered. A board with no changes yet opens on it.
+- **A look back at GitLab’s public changes.** [docs/gitlab-look-back](docs/gitlab-look-back/REPORT.md) counts 514 change requests on
+  the published service map, reads the cases where work met, and [times a first map](docs/gitlab-look-back/MAP_TRIAL.md).
+- **The number nobody stated.** When work leaves a group at a minimum that the map never gave, the gate asks for a person. When
+  the number is there but its owner never confirmed it, every check says so.
+- **One verdict everywhere.** The board, the sidebar, Jira search, the CAB pack, Rovo and the gate now agree. A change is *not checked*, never *safe*, when a neighbour at
+  the same hour does not say what it takes down, or when it leaves a group at a minimum nobody stated. The gate goes further: it also asks for a person until
+  the owner of that number has confirmed it once, on the board, for 90 days.
+- **The plan answers as you tick.** Leave a move out and the totals, the big number and the drawing follow, with the services that would still go down. Nothing is
+  written until you apply.
+- **The gate from a ticket.** Give it the key of a booked change and it reads the servers, the start and the length from Jira. Beside an open work item, CAB Prep knows
+  that "this change" is that one.
+- **An independent review.** Another model read the code without knowing what to expect, found sixteen problems and reproduced fourteen of them. All are fixed, each with a test: updating a CAB pack keeps what your
+  team wrote in it, the plan avoids booking the same server twice, a relative day such as "tomorrow" can never write a date, and two readers with different access get the same verdict.
+- **One booking per machine.** The gate, the window check and the sidebar name any other change that holds the same item at that
+  time, and the gate offers the next free start. A job that is already in Jira can be checked by its key.
+- **The CAB pack** gives a time for each outage the planner can clear.
+- **Plans for patch waves.** With two overlapping waves of 20 servers, the planner used to run out of time on 41 of 60 test schedules.
+  Now all 60 get a plan that clears the outages, in 0.3 seconds in the median case. A new time says when it leans on another change’s rollback.
+- **Blame needs proof.** With more than seven changes on a service at once, a change that plays no part in an outage is no longer
+  called one. If the search cannot tell, the change is *not checked*.
+- **Monthly windows.** A maintenance window can repeat every week or on the first, second, third, fourth or last weekday of the month.
+- **Maps and item lists** accept semicolons, tabs, decimal commas and joining words (“web-1 and web-2”).
 - **Look back.** Replay the changes you closed in the last 30, 90 or 180 days against today's map and list the joint outages
   the calendar allowed. Read-only, in setup, in Rovo and over MCP. The demo includes an invented quarter.
 - **Map drafts.** A coding agent or CAB Prep writes a service map from infrastructure code, a wiki page or a description. Last
@@ -14,6 +38,16 @@ production, with the major number increasing for changes such as adding or remov
   more detail, stays as it is. If a new map predicts fewer outages, the preview says that only the map changed.
   The item search also lists the redundancy groups each item belongs to, so an agent can reuse them. The preview names the
   services that a new map adds to an outage, and when.
+- **Items from the title.** When a change does not list what it takes down but its title says it (“Patch web-4”), the sidebar offers
+  those items with one click, Map health adds them to up to 20 changes at once, and look back uses them for closed changes. Nothing
+  is written until somebody clicks.
+- **The gate never passes without the facts.** It asks for a person when no change is tracked, when Jira was last read in full more than two
+  hours ago, when a change on the same services is overdue, undated or names its items only in the title, and when the
+  answer depends on a minimum that nobody confirmed. The replies say when Jira was last read.
+- **A year of real maintenance.** [bench/wikimedia](bench/wikimedia/README.md) replays Wikimedia’s public maintenance log on its public server
+  map: 280 overlapping pairs on servers that cover for each other (12,537 with the two largest groups), of which 104 used up the last spare.
+- **Confirmed facts.** When an owner confirms a redundancy number, an administrator marks it on the board. The board and the CAB packs
+  stop asking for 90 days, or until the group changes.
 - **Rovo skills.** *Vet a deployment*, *prepare the CAB*, *move changes safely* and *map a service* are packaged steps that
   declare the actions they may use.
 - **Fewer false "Safe" answers.** The panel, the board, the agent and the gate now say *Not checked* or name the problem when:
@@ -32,8 +66,13 @@ production, with the major number increasing for changes such as adding or remov
 - The deployment gate accepts work whose own downtime is agreed and then asks for a person's review, takes rolling jobs, names
   the items it could not find and says when a service has no spare while the work runs. When no start can avoid the downtime,
   it says so and how to check again once that downtime is agreed.
-- The tools understand "tonight 22:00", "tomorrow morning" and "next Saturday", and find items from everyday words.
+- The tools understand "tonight 22:00", "tomorrow 02:00" and "next Saturday 04:00", and find items from everyday words.
 - `what-if-move` compares the whole schedule before and after the move.
+- The reply to a map draft repeats what each service needs, lists the ids it read and names every value it ignored. A number
+  alone on a group row is its minimum. A check on an item that only exists in a waiting draft says so.
+- A new map draft names the one it replaced. `list-collisions` is marked as shortened only when a finding was left out.
+- Blank optional inputs count as absent, yes and no fields accept any letter case, and a day without a clock time asks for one.
+- The CAB pack keeps its proposed times when some changes must stay in place.
 - CAB Prep applies your latest plan from its confirmed times. The confirmation card no longer shows a plan id.
 - A fourth public incident pattern: two database nodes under maintenance at once (November 2026).
 

@@ -53,12 +53,21 @@ export async function appLinks() {
   }
 }
 
-// Opens another page of the app by its module key (works even when the page context gives no environment id).
-export const goTo = (moduleKey) => router.navigate({ target: 'module', moduleKey }).catch(() => {});
 export const MODULES = { board: 'last-path-board', setup: 'last-path-setup' };
 
 export const money = (n) => `$${Math.round(n || 0).toLocaleString('en-US')}`;
 export const SETUP_PATH = 'Jira settings (gear icon) > Marketplace apps > Last Path setup, in the left menu';
+
+// The module key works without an environment ID. Keep the button usable if Jira refuses the route.
+export async function goTo(moduleKey, showError) {
+  showError(null);
+  try {
+    await router.navigate({ target: 'module', moduleKey });
+  } catch {
+    const path = moduleKey === MODULES.setup ? SETUP_PATH : 'Apps > Last Path in Jira';
+    showError(`Could not open the page. Go to ${path}.`);
+  }
+}
 
 // “1 change”, “3 changes”; `many` for irregular plurals.
 export { plural, ago } from './forms';
@@ -66,7 +75,7 @@ export { plural, ago } from './forms';
 // Every screen uses the same names and colours for the verdicts (the README uses these names too).
 export const VERDICT = {
   red: { text: 'Outage', appearance: 'removed' },
-  amber: { text: 'No redundancy left', appearance: 'moved' },
+  amber: { text: 'No spare left', appearance: 'moved' },
   planned: { text: 'Planned outage', appearance: 'new' },
   freeze: { text: 'In a freeze', appearance: 'moved' },
   green: { text: 'Safe', appearance: 'success' },

@@ -97,7 +97,7 @@ describe('Pattern 1: two networks, one storage service (inspired by AWS, April 2
     assert.equal(outage.calendarFlags, true);
   });
 
-  test('no redundancy left: moving traffic off router 1 while the secondary is degraded', () => {
+  test('no spare left: moving traffic off router 1 while the secondary is degraded', () => {
     assert.deepEqual(ids(res.exposures), ['NET-104+NET-105']);
     assert.deepEqual(svc(res.exposures[0], 'volumes').singlePoints, ['pri-rtr-2']);
     assert.equal(svc(res.exposures[0], 'volumes').minutes, 60);
@@ -133,7 +133,7 @@ describe('Pattern 2: one data centre, two power feeds plus generators (inspired 
     assertCleanImport(imported, { cis: 9, groups: 4, services: 2 });
   });
 
-  test('no redundancy left: feed A maintenance plus a generator test leave feed B as the only source', () => {
+  test('no spare left: feed A maintenance plus a generator test leave feed B as the only source', () => {
     assert.deepEqual(ids(res.exposures), ['PWR-1+PWR-2']);
     for (const id of ['control-plane', 'analytics']) {
       assert.deepEqual(svc(res.exposures[0], id).singlePoints, ['feed-b'], id);
@@ -209,7 +209,7 @@ describe('Pattern 3: a network control plane in several locations (inspired by G
     assert.equal(outage.calendarFlags, true);
   });
 
-  test('no redundancy left: maintenance in A plus an upgrade in D leave exactly 2 clusters', () => {
+  test('no spare left: maintenance in A plus an upgrade in D leave exactly 2 clusters', () => {
     assert.deepEqual(ids(res.exposures), ['CTL-1+CTL-3']);
     assert.deepEqual(svc(res.exposures[0], 'routing').singlePoints.sort(), ['ctl-b', 'ctl-c']);
     assert.equal(svc(res.exposures[0], 'routing').minutes, 90);

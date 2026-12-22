@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Box, Button, Checkbox, DatePicker, Inline, Label, LinkButton, List, ListItem, LoadingButton, SectionMessage, SectionMessageAction, Select, Stack, Text,
   Textfield, TimePicker, xcss,
 } from '@forge/react';
-import { batchName, rateNote, riskAmount, riskEstimate, serviceImpacts, acceptSave, replacementEnd, rollingMessage } from './forms';
+import { batchName, handOverNote, rateNote, riskAmount, riskEstimate, serviceImpacts, acceptSave, replacementEnd, rollingMessage, unclearTitleRange } from './forms';
 import { money, call, appLinks, goTo, verdictOf, MODULES, SETUP_PATH } from './api';
 import { Changes, Diagrams, Failure, Loading, Rich, Small, useRovo, AskCabPrep } from './parts';
 import { StatusLabel } from './statusLabel';
@@ -62,7 +62,7 @@ function affectedDetails(view) {
         return <Text key={i}>{name === s.mapName ? `${name} (${s.mapId}) is in the map.` : `${name} (${match}).`}</Text>;
       })}
       {view.affectedServicesOmitted ? <Text size="small">{`See Jira for the remaining affected services (${view.affectedServicesOmitted}).`}</Text> : null}
-      {view.servicesOnly ? <SectionMessage appearance="warning">
+      {view.servicesOnly && !view.titleHint?.items.length ? <SectionMessage appearance="warning">
         <Text>{view.servicesOnlyWarning}</Text>
         <Text>{view.servicesOnlyFix}</Text>
       </SectionMessage> : null}
@@ -71,7 +71,7 @@ function affectedDetails(view) {
 }
 
 const PREVIEW_LABELS = {
-  safe: 'Safe', outage: 'Outage', 'no-spare': 'No redundancy left', freeze: 'In a freeze',
+  safe: 'Safe', outage: 'Outage', 'no-spare': 'No spare left', freeze: 'In a freeze',
   'planned-outage': 'Planned outage', 'not-checked': 'Not checked', done: 'Done',
 };
 
@@ -80,10 +80,29 @@ function previewLine(result) {
   const services = finding?.services?.join(', ');
   const partners = finding?.partners?.join(' + ');
   const verdict = result.verdict === 'outage' && finding?.unfixed ? 'Possible outage' : PREVIEW_LABELS[result.verdict] || 'Not checked';
-  return `At this time: ${verdict}${partners ? ` with ${partners}` : ''}${services ? ` (${services})` : ''}`;
+  const label = result.verdict === 'freeze' ? 'At this time' : 'Service verdict';
+  return `${label}: ${verdict}${partners ? ` with ${partners}` : ''}${services ? ` (${services})` : ''}`;
 }
 
-function Editor({ view: opened, onSaved, onCancel }) {
+function titlePrompt(view, disabled, onUse) {
+  const hint = view.titleHint;
+  if (!hint) return null;
+  const { items, unclear } = hint;
+  const canUse = view.canEdit && !view.assets && (!view.sourceHint || (view.sourceHint === 'missing-dates' && !view.pinned));
+  const names = items.length < 2 ? items[0] : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+  return (
+    <SectionMessage appearance="warning">
+      <Stack space="space.075">
+        {items.length ? <Text>{`The title names ${names}, but the change does not list any item, so Last Path has not checked it.`}</Text> : null}
+        {unclear ? <Text>{unclearTitleRange}</Text> : null}
+        {items.length && canUse ? <Inline><Button isDisabled={disabled} onClick={onUse}>{items.length === 1 ? `Use ${items[0]}` : `Use these ${items.length} items`}</Button></Inline> : null}
+        {items.length && view.assets ? <Text>Add the items in Jira.</Text> : null}
+      </Stack>
+    </SectionMessage>
+  );
+}
+
+function Editor({ view: opened, useTitle, onSaved, onCancel }) {
   // A late refresh must not attach a newer Jira or schedule revision (or
   // another time zone) to values typed into the original draft.
   const view = useRef(opened).current;
@@ -102,7 +121,7 @@ function Editor({ view: opened, onSaved, onCancel }) {
   const fixedWindow = view.pinned && view.tracked;
   const known = new Set(view.cis.map((c) => c.id));
   const initial = view.servicesOnly ? [] : (view.change && view.change.cis) || view.initialCis || [];
-  const [cis, setCis] = useState(jira ? initial.filter((id) => known.has(id)) : initial);
+  const [cis, setCis] = useState(useTitle ? view.titleHint.items : jira ? initial.filter((id) => known.has(id)) : initial);
   const [rolling, setRolling] = useState(view.manualRolling ?? !!view.rolling);
   const labels = jira && view.workLabels;
   const [mode, setMode] = useState(labels?.mode || 'all');
@@ -324,6 +343,7 @@ function Editor({ view: opened, onSaved, onCancel }) {
           <SectionMessage appearance={preview.verdict === 'safe' && !preview.warnings?.length ? 'success' : 'warning'}>
             <Stack space="space.050">
               <Rich weight="bold">{previewLine(preview)}</Rich>
+              {preview.outsideWindow ? <Rich weight="bold">Outside your maintenance windows</Rich> : null}
               {(preview.warnings || []).map((message) => <Rich key={message}>{message}</Rich>)}
             </Stack>
           </SectionMessage>
@@ -339,7 +359,7 @@ function Editor({ view: opened, onSaved, onCancel }) {
 }
 
 const others = (ev, key) => ev.changes.filter((x) => x.key !== key);
-const names = (list) => list.map((x) => x.key || 'a work item you cannot see').join(' + ');
+const names = (list) => list.map((x) => x.key || x.summary || 'a work item you cannot see').join(' + ');
 // “with B1, or with B2” when either partner alone is enough; “with B1 + B2” when both are needed.
 const alternativeCount = (c) => Math.max(0, ...c.services.map((s) => (Array.isArray(s.alternatives) ? s.alternatives.length : 0)));
 const withCause = (c) => c.services.filter((s) => Array.isArray(s.alternatives) && s.alternatives.length);
@@ -363,9 +383,16 @@ const AltLines = ({ c }) => withCause(c).filter((s) => s.alternatives.length > 1
     : `For ${s.name}: ${s.alternatives[0].join(' + ')}.`}</Text>
 ));
 
-const BoardLink = ({ links, children }) => (links?.board
-  ? <LinkButton appearance="subtle" href={links.board}>{children}</LinkButton>
-  : <Button appearance="subtle" onClick={() => goTo(MODULES.board)}>{children}</Button>);
+function BoardLink({ links, children }) {
+  const [error, setError] = useState(null);
+  if (links?.board) return <LinkButton appearance="subtle" href={links.board}>{children}</LinkButton>;
+  return (
+    <Stack space="space.050">
+      <Button appearance="subtle" onClick={() => goTo(MODULES.board, setError)}>{children}</Button>
+      {error ? <Small>{error}</Small> : null}
+    </Stack>
+  );
+}
 
 const eventTime = (event) => (event.when || '').replace(/^Possible overlap\s*·\s*/i, '');
 const batchSummary = (change) => batchName(change).split(' · Using ')[0];
@@ -443,6 +470,8 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
       </Inline>
       {contextNotes}
       {warningFor(view)}
+      {collisions.some((c) => !c.coveredByPlanned && c.costAtRisk > 0)
+        ? <Small>Cost estimates include any overlapping rollback time.</Small> : null}
       {collisions.map((c) => (
         <SectionMessage key={c.id} appearance={c.coveredByPlanned ? 'warning' : 'error'} title={`${c.coveredByPlanned ? 'During planned downtime, together' : 'Together'} ${partnersTitle(c, view.key)}: ${goesDown(c)}`}>
           <Stack space="space.100">
@@ -456,7 +485,7 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
             {c.downtimeText ? <Box><Text>{c.downtimeText}</Text></Box> : null}
             {c.rollingFallback ? <Box><Text color="color.text.warning">{rollingMessage(c)}</Text></Box> : null}
             {!c.unfixed ? <Text>{c.rollingCuts || (c.lastPath?.length
-              ? `Every working path is cut while ${c.lastPath.join(' and ')} ${c.lastPath.length === 1 ? 'is' : 'are'} down.`
+              ? `Too little is left running while ${new Intl.ListFormat('en').format(c.lastPath)} ${c.lastPath.length === 1 ? 'is' : 'are'} down.`
               : 'This change may contribute to the outage. Last Path could not confirm which combination is enough.')}</Text> : null}
             {c.diagrams?.length ? <Box xcss={findingInset}><Diagrams list={diagramsForFinding(c)} compact /></Box> : null}
           </Stack>
@@ -494,7 +523,11 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
           {report.starts.slice(0, 3).map((slot) => (
             <Box key={slot.start} xcss={findingInset}>
               <Inline alignBlock="center" space="space.100" spread="space-between" shouldWrap>
-                <Text>{`${slotLabel(slot, report.tz)} · ${slot.window}`}</Text>
+                <Stack space="space.025">
+                  <Text>{`${slotLabel(slot, report.tz)} · ${slot.window}`}</Text>
+                  {slot.startsAsEnds ? <Small>{handOverNote(slot.startsAsEnds, slot.start)}</Small> : null}
+                  {slot.sameItem ? <Small>Another change already works on the same item then. Agree it with its owner.</Small> : null}
+                </Stack>
                 <Button isDisabled={busy} onClick={() => setSelected(slot)}>Use this time</Button>
               </Inline>
             </Box>
@@ -529,10 +562,12 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
       {!alone.completed && alone.services?.length ? <Rich>On its own: <Text as="strong">{view.rolling && alone.services.length > 1
         ? `can take down ${alone.services.join(', ')} depending on the batch`
         : `takes ${alone.services.join(', ')} down`}</Text> (a planned outage).</Rich> : null}
-      {!view.servicesOnly && !ch.unlinkedCis?.length && !alone.completed && !alone.safe && alone.unchecked && !alone.services?.length ? <Rich>On its own: <Text as="strong">not checked</Text>, because part of it is outside the service map.</Rich> : null}
+      {!view.servicesOnly && !view.titleHint?.items.length && !ch.unlinkedCis?.length && !alone.completed && !alone.safe && alone.unchecked && !alone.services?.length ? <Rich>On its own: <Text as="strong">not checked</Text>, because part of it is outside the service map. Search again in “Configuration items this change takes down.”</Rich> : null}
+      {(view.sameItem || []).map((line) => <Rich key={line}>{line}</Rich>)}
       {spareNotes(view.lastPaths || [])}
-      {view.lastPathsOmitted ? <Text size="small">{`See the change board for ${view.lastPathsOmitted} more last-path ${view.lastPathsOmitted === 1 ? 'note' : 'notes'}.`}</Text> : null}
-      {!view.servicesOnly ? (
+      {(view.toConfirm || []).map((line) => <Rich key={line}>{line}</Rich>)}
+      {view.lastPathsOmitted ? <Text size="small">{`See the change board for ${view.lastPathsOmitted} more no-spare ${view.lastPathsOmitted === 1 ? 'note' : 'notes'}.`}</Text> : null}
+      {!view.servicesOnly && !view.titleHint?.items.length ? (
         <Stack space="space.050">
           <Rich>{ch.cis.length ? 'Takes down ' : ''}<Text as="strong">{ch.cis.join(', ') || 'No items listed'}</Text>{ch.cis.length ? '.' : ''}</Rich>
           {view.servicesTouched?.length ? <Rich>{`Services that depend on these items: ${view.servicesTouched.join(', ')}.`}</Rich> : null}
@@ -541,7 +576,7 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
       ) : null}
       {view.downtimeMin ? <Rich>{`The interruption lasts ${view.downtimeMin} minutes. It can happen at any point in the planned time.`}</Rich> : null}
       {view.bufferMin != null ? <Rich>{`Rollback time: ${view.bufferMin ? durLabel(view.bufferMin) : 'none'}.`}</Rich> : null}
-      {!view.servicesOnly && ch.unknownCis?.length ? (
+      {!view.servicesOnly && !view.titleHint?.items.length && ch.unknownCis?.length ? (
         <SectionMessage appearance="warning" title="Not checked">
           <Text>{`Not in the current service map, so Last Path cannot check ${ch.unknownCis.length === 1 ? 'it' : 'them'}: ${ch.unknownCis.join(', ')}.`}</Text>
         </SectionMessage>
@@ -549,7 +584,7 @@ function Verdict({ view, rovo, links, canMove = view.canMove, disabled = false, 
       {view.labelWarning ? <Text color="color.text.warning">Check how this change is done and how long it interrupts the service.</Text> : null}
       {view.visibilityFailed ? <Small>Jira could not confirm which other work items you can see, so they are not named.</Small> : null}
       {affectedDetails(view)}
-      {view.assets ? <Text>Items come from the Assets field. Edit them in Jira.</Text> : null}
+      {view.assets && !view.titleHint?.items.length ? <Text>Items come from the Assets field. Edit them in Jira.</Text> : null}
       {fromJira(view) ? <Small>{`From Jira: ${[view.fromFields.start, view.fromFields.end, view.fromFields.ci].filter(Boolean).join(', ')}.`}</Small> : null}
     </Stack>
   );
@@ -616,6 +651,7 @@ const App = () => {
   if (!view) return <Loading text="Checking this change…" />;
   const pin = view.pinned ? <Box><Text weight="bold">{view.searchPinned ? 'This change matches the keep-in-place search.' : 'This change is kept in place.'}</Text></Box> : null;
   const sourceWarning = view.sourceWarning ? <SectionMessage appearance="warning"><Text>{view.sourceWarning}</Text></SectionMessage> : null;
+  const titleHelp = editing ? null : titlePrompt(view, !!busy || stale, () => setEditing('title'));
 
   if (view.isCabPack) {
     return (
@@ -634,6 +670,7 @@ const App = () => {
         {warningFor(view)}
         {affectedDetails(view)}
         {sourceWarning}
+        {titleHelp}
         {view.sourceHint === 'missing-dates' ? <SectionMessage appearance="information"><Text>{view.pinned
           ? 'Complete the missing planned dates in Jira to include this change.'
           : view.fixedEnd
@@ -648,7 +685,7 @@ const App = () => {
         {error ? <Failure error={error} /> : null}
         {notice ? <SectionMessage appearance="information" actions={[<SectionMessageAction key="recheck" onClick={() => load(true)}>Re-check</SectionMessageAction>]}><Text>{notice}</Text></SectionMessage> : null}
         {view.canEdit === false ? <Small>You cannot edit this work item, so you cannot add it to the schedule.</Small> : null}
-        {editing ? <Editor view={view} onSaved={saved} onCancel={cancelEdit} />
+        {editing ? <Editor view={view} useTitle={editing === 'title'} onSaved={saved} onCancel={cancelEdit} />
           : view.canEdit === false || stale || (view.pinned && view.sourceHint === 'missing-dates') || (view.sourceHint && !['not-in-jql', 'missing-dates'].includes(view.sourceHint)) ? null : <Inline><Button appearance="primary" isDisabled={!!busy} onClick={() => setEditing(true)}>Add to change schedule</Button></Inline>}
         {!editing ? <Inline><LoadingButton isLoading={busy === 'check'} onClick={() => load(true)}>Re-check</LoadingButton></Inline> : null}
       </Stack>
@@ -657,10 +694,11 @@ const App = () => {
 
   const mayEdit = view.canEdit !== false;
   const canEdit = mayEdit && !stale;
-  const contextNotes = pin || sourceWarning || !mayEdit ? (
+  const contextNotes = pin || sourceWarning || titleHelp || !mayEdit ? (
     <Stack space="space.075">
       {pin}
       {sourceWarning}
+      {titleHelp}
       {!mayEdit ? <Text size="small" color="color.text.subtle">{view.teamPaused
         ? 'Editing your team’s changes resumes when the demo is removed.'
         : 'You can see this change but not edit it.'}</Text> : null}
@@ -697,7 +735,7 @@ const App = () => {
     <Stack space="space.150">
       {contextNotes}
       {warningFor(view)}
-      <Editor view={view} onSaved={saved} onCancel={cancelEdit} />
+      <Editor view={view} useTitle={editing === 'title'} onSaved={saved} onCancel={cancelEdit} />
     </Stack>
   );
 };

@@ -13,7 +13,16 @@ const change = (key, ids, batchSize) => ({ key, start: 90 * M, end: 150 * M, cis
   ...(batchSize ? { rolling: true, batchSize } : {}) });
 const input = (services, changes) => ({ topology: { services }, changes, bufferMin: 0, includeSlices: true });
 
-test('batch 1 matches legacy rolling on the original 300 seeded schedules including cuts, phases and notes', () => {
+function batchTest(name, run) {
+  test(name, (t) => {
+    // The engine still applies its step limits and treats a zero budget as exhausted.
+    t.mock.method(Date, 'now', () => 0);
+    t.mock.method(performance, 'now', () => 0);
+    run();
+  });
+}
+
+batchTest('batch 1 matches legacy rolling on the original 300 seeded schedules including cuts, phases and notes', () => {
   const random = mulberry32(117);
   const farm = pool(2, 'abc');
   const services = [service('s', farm), service('t', { k: 1, of: [farm, { all: ['ci:a', 'ci:d'] }] }),
@@ -29,7 +38,7 @@ test('batch 1 matches legacy rolling on the original 300 seeded schedules includ
   }
 });
 
-test('batch capacity counts distinct items, and a full batch is simultaneous even with no rolling budget', () => {
+batchTest('batch capacity counts distinct items, and a full batch is simultaneous even with no rolling budget', () => {
   const services = [service('farm', pool(2, 'abcd'))];
   const a = change('A', 'abbc', 2);
   const alone = analyze(input(services, [a]));
@@ -46,7 +55,7 @@ test('batch capacity counts distinct items, and a full batch is simultaneous eve
   assert.deepEqual(serviceCut(compileServices(together.topology)[0], together.changes), ['a', 'b', 'c']);
 });
 
-test('a mixed batch can fail alone or in a joint phase, while a batch always over capacity has no partner', () => {
+batchTest('a mixed batch can fail alone or in a joint phase, while a batch always over capacity has no partner', () => {
   const a = change('A', 'abx', 2);
   const b = change('B', 'c');
   const opts = input([service('s', pool(2, 'abc'))], [a, b]);
@@ -60,7 +69,7 @@ test('a mixed batch can fail alone or in a joint phase, while a batch always ove
   assert.deepEqual(allFatal.coveredCollisions, []);
 });
 
-test('overlapping batches can prove both a pair and an indispensable triple in another phase of a flat farm', () => {
+batchTest('overlapping batches can prove both a pair and an indispensable triple in another phase of a flat farm', () => {
   const jobs = [change('A', 'abc', 2), change('B', 'acd', 2), change('C', 'ade', 2)];
   const result = analyze(input([service('farm', pool(2, 'abcde'))], jobs));
   const [ev] = result.collisions;
@@ -75,7 +84,7 @@ test('overlapping batches can prove both a pair and an indispensable triple in a
   }
 });
 
-test('a blocked slot can displace a previous assignment without taking a shared item down twice', () => {
+batchTest('a blocked slot can displace a previous assignment without taking a shared item down twice', () => {
   const jobs = [change('A', 'abc', 2), change('B', 'abd', 2)];
   const result = analyze(input([service('farm', pool(1, 'abcd'))], jobs));
   const { choices } = result.collisions[0].services[0].slices[0];
@@ -85,7 +94,7 @@ test('a blocked slot can displace a previous assignment without taking a shared 
   assert.ok(choices.A.includes('c') && choices.B.includes('d'));
 });
 
-test('what-if and re-slot retain the capacity, the rollback time and a feasible batch witness', () => {
+batchTest('what-if and re-slot retain the capacity, the rollback time and a feasible batch witness', () => {
   const a = { ...change('A', 'abc', 2), bufferMin: 15 };
   const b = { ...change('B', 'd'), start: 155 * M, end: 215 * M, pinned: true };
   const opts = input([service('farm', pool(2, 'abcd'))], [a, b]);
@@ -100,7 +109,7 @@ test('what-if and re-slot retain the capacity, the rollback time and a feasible 
   assert.deepEqual(analyze({ ...opts, changes: [replacement, b] }), analyze(opts));
 });
 
-test('two slots can cut two of three services at once, priced with the users in that same scenario', () => {
+batchTest('two slots can cut two of three services at once, priced with the users in that same scenario', () => {
   const services = [...'abc'].map((ci, i) => ({ ...service(ci, pool(1, ci + 'd'), 600 * (i + 1)), users: 10 ** i }));
   const result = analyze(input(services, [change('A', 'abc', 2), change('B', 'd')]));
   const [outage] = result.collisions;
@@ -110,7 +119,7 @@ test('two slots can cut two of three services at once, priced with the users in 
   assert.equal(clipEvent(outage, [[100 * M, 130 * M]]).costAtRisk, 1500);
 });
 
-test('a 25% wave of 1,000 machines stays exact on a flat farm without enumerating its subsets', () => {
+batchTest('a 25% wave of 1,000 machines stays exact on a flat farm without enumerating its subsets', () => {
   const fleet = Array.from({ length: 1000 }, (_, i) => 'host' + i);
   const jobs = [change('A', fleet, 250), change('B', fleet, 250)];
   const result = analyze(input([service('farm', pool(750, fleet))], jobs));
@@ -119,7 +128,7 @@ test('a 25% wave of 1,000 machines stays exact on a flat farm without enumeratin
   assert.equal(result.collisions[0].services[0].cutSets[0].length, 251);
 });
 
-test('two 25% waves that remove the last spare on a large farm stay amber within the step limit', () => {
+batchTest('two 25% waves that remove the last spare on a large farm stay amber within the step limit', () => {
   const fleet = Array.from({ length: 500 }, (_, i) => 'host' + i);
   const jobs = [change('A', fleet, 125), change('B', fleet, 125)];
   const result = analyze(input([service('farm', pool(250, fleet))], jobs));
@@ -128,7 +137,7 @@ test('two 25% waves that remove the last spare on a large farm stay amber within
   assert.deepEqual(result.exposures[0].services[0].singlePoints, fleet);
 });
 
-test('three 25% waves on the same fleet can have distinct minimal causes at different thresholds', () => {
+batchTest('three 25% waves on the same fleet can have distinct minimal causes at different thresholds', () => {
   const fleet = Array.from({ length: 100 }, (_, i) => 'host' + i);
   const jobs = ['A', 'B', 'C'].map((key) => change(key, fleet, 25));
   for (const k of [75, 60]) {
@@ -146,7 +155,7 @@ test('three 25% waves on the same fleet can have distinct minimal causes at diff
   }
 });
 
-test('time exhaustion retries whole batches as simultaneous, marks uncertainty and blocks re-slot', () => {
+batchTest('time exhaustion retries whole batches as simultaneous, marks uncertainty and blocks re-slot', () => {
   const jobs = [change('A', 'abc', 2), change('B', 'd')];
   const opts = { ...input([service('farm', pool(2, 'abcd'))], jobs), rollingBudgetMs: 0 };
   const result = analyze(opts);
@@ -158,8 +167,7 @@ test('time exhaustion retries whole batches as simultaneous, marks uncertainty a
   assert.deepEqual(proposeReslot({ ...opts, windows: [{ start: 60 * M, end: 240 * M }] }).moves, []);
 });
 
-test('the work cap stops inter-service combinations lazily even when the wall clock stands still', (t) => {
-  t.mock.method(performance, 'now', () => 0);
+batchTest('the work cap stops inter-service combinations lazily even when the wall clock stands still', () => {
   const ids = Array.from({ length: 32 }, (_, i) => 'x' + i);
   const opts = input([service('left', pool(1, ids.slice(0, 16))), service('right', pool(1, ids.slice(16)))],
     [change('A', ids, 16)]);
@@ -234,7 +242,7 @@ function observed(result, id, time) {
     exposed: causes(...result.exposures, ...result.runUps) };
 }
 
-test('300 small random schedules agree with every ordering of every b-subset minute by minute', () => {
+batchTest('300 small random schedules agree with every ordering of every b-subset minute by minute', () => {
   const random = mulberry32(20261221);
   const n = (limit) => Math.floor(random() * limit);
   for (let seed = 0; seed < 300; seed++) {

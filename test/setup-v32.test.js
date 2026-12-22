@@ -53,9 +53,9 @@ test('F10/F25/F39/F41 · checkbox under change JQL, permission-safe preview, sav
   const preview = render();
   const [a, b, both] = preview.child('DynamicTable').rows;
   const message = (row) => text(row.cells.at(-1).content);
-  assert.equal(message(a), 'ready Pinned by the keep-in-place search');
-  assert.equal(message(b), 'ready Pinned by label');
-  assert.equal(message(both), 'ready Pinned by the keep-in-place search Pinned by label');
+  assert.equal(message(a), 'Missing configuration items Pinned by the keep-in-place search');
+  assert.equal(message(b), 'Missing configuration items Pinned by label');
+  assert.equal(message(both), 'Missing configuration items Pinned by the keep-in-place search Pinned by label');
   assert.match(preview.text, /Rolling \(one item at a time\)/);
   await preview.button('Save and sync').onClick();
   const payload = { ...options().current, sourceVersion: 'v1', excludeRestricted: true, pinJql };

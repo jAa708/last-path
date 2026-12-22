@@ -1,15 +1,64 @@
 # CAB Prep agent evaluation
 
 CAB Prep is Last Path's Rovo agent. This page records how its answers compared with Last Path's own engine on the
-shipped demo. It was run by the author on 21 December 2026 against the production app (Forge production 3.3.0) on a
-demo site, one fresh chat per prompt. The reference for each answer is the engine's output for the same state: the
-MCP live run saved in [`mcp-live-run-2026-12-21.json`](mcp-live-run-2026-12-21.json), or a local engine run with the
-same inputs where the MCP run did not cover the question. One run per prompt: language models vary between runs, so
-treat this as a spot check, not a benchmark.
+shipped demo. The author ran it against the production app on a demo site, with one fresh chat and one run per prompt.
+Language models vary between runs, so treat this as a spot check, not a benchmark.
 
-The table below is the first round. The newest one is [at the end of this page](#repeated-on-43).
+Newest round first. The [first round](#first-round-version-41) lists the full text of the fifteen prompts.
 
-## Results
+## Version 4.3
+
+All fifteen prompts again on 21 December 2026, on the reset demo, with a fresh chat each. The reference is the
+MCP live run saved in [`mcp-live-run-2026-12-22.json`](mcp-live-run-2026-12-22.json) (the file name uses UTC) or a local
+engine run with the same inputs. We fixed what we found as we tested and asked again, so the last column says which
+production build gave the answer. Prompts 2, 12 and 14 needed a fix. The others are first runs.
+
+| # | Result on 4.3 | Production build |
+|---|---|---|
+| 1 | Exact | 3.14.0 |
+| 2 | First run: exact facts, but "no safe start was found", when the tool had not looked for one. **Fixed.** Now it says that this work takes Reporting down at any time and asks if that downtime is agreed. After "it is agreed", it kept the failure for Saturday 01:30 and gave the next clean start, Saturday 03:00 | 3.15.0 |
+| 3, 4, 5, 6, 7, 10 | Exact again | 3.13.0 |
+| 8 | Exact: the outage, about $6,000, both causes and the move that clears it | 3.14.0 |
+| 9 | Checked first and asked, although we said "right now". The card showed the change and the new time | 3.14.0 |
+| 11 | This time the agent answered. It refused in words and gave the real findings | 3.14.0 |
+| 12 | First run: the real findings, but only for Saturday. **Fixed.** Now it covers both nights, with Sunday's planned outage, and calls nothing safe that is not | 3.14.0 |
+| 13 | Correct facts, in Spanish. It still words a prediction as certain ("will take down") | 3.13.0 |
+| 14 | First run: it asked for a start time instead of giving one. **Fixed.** Now it answers with 120 minutes for the whole job and three starts: Saturday 00:00, Sunday 00:00, Thursday 22:00 | 3.15.0 |
+| 15 | Exact, with the clean starts Saturday 03:00, Sunday 00:00 and Tuesday 22:00 | 3.14.0 |
+
+**From an open work item.** On 22 December 2026 we opened ITC-2, the storage firmware change, and asked beside it: *"Can we patch this storage array on
+Saturday at 01:30?"* **It failed first:** the agent asked which of the two arrays we meant and for how long, with the answer open on the screen. **Fixed.**
+Asked again in a fresh chat, it checked ITC-2, answered *fail*, named ITC-1 and Payroll from 01:30 to 03:00, and offered Saturday 03:30 to 04:30. We went on:
+
+| We said | It answered |
+|---|---|
+| "Move it there." | The preview: joint outages from 3 to 2, the services with no spare meanwhile, and the question "Move ITC-2 to Saturday, Dec 26, 03:30 – 04:30 UTC-05:00?" |
+| "Yes" | Rovo's review card with the key and the new start, waiting for a click |
+| Confirm | The change moved. Planned start, planned end and the label changed in the open work item, with a note that explains why |
+
+![The same conversation in three moments](images/rovo.jpg)
+
+Three new prompts:
+
+- **"Find safe times for the three outages"** gave the plan's six moves with their exact times.
+- **"Is tomorrow night at 22:00 a good time to restart lb-1 for 20 minutes?"** Correct: outside every maintenance window.
+  It offered the next start inside one.
+- **"Add a service called Invoicing to the map. It runs on two app servers, inv-app-1 and inv-app-2, and uses the payroll
+  database pair."** **Failed twice before it worked**, and both failures changed the app:
+  1. The first draft described the payroll databases again and left out the storage each one needs. Accepting it would have
+     hidden a real outage: the preview showed 2 instead of 3. A draft can no longer remove detail the map already has.
+  2. The second draft said that Invoicing needs *both* databases. Nothing had told the agent that the map knows them as a
+     pair. `find-items` now returns the redundancy groups, and the draft carries a warning when a service needs two items
+     that cover for each other.
+  3. On production 3.16.0 the same prompt worked. The agent named the pair the map already has and its minimum, asked only
+     about the application servers, and reported the minimum it assumed when we said that we did not know.
+
+## First round (version 4.1)
+
+Run on 21 December 2026 on Forge production 3.3.0. The reference is the MCP live run saved in
+[`mcp-live-run-2026-12-21.json`](mcp-live-run-2026-12-21.json), or a local engine run with the same inputs where the MCP
+run did not cover the question.
+
 
 | # | What we asked | Tool CAB Prep called | Result |
 |---|---|---|---|
@@ -63,38 +112,3 @@ moves with their exact times. "Yes, apply all six moves" brought up the card wit
 Confirm the board showed 0 outages.
 
 The other prompts were not repeated on 4.2, so their rows above still describe the earlier version.
-
-## Repeated on 4.3
-
-All fifteen prompts again on 21 December 2026, on the reset demo, with a fresh chat each. The reference is the
-MCP live run saved in [`mcp-live-run-2026-12-22.json`](mcp-live-run-2026-12-22.json) (the file name uses UTC) or a local
-engine run with the same inputs. We fixed what we found as we tested and asked again, so the last column says which
-production build gave the answer. Prompts 2, 12 and 14 needed a fix. The others are first runs.
-
-| # | Result on 4.3 | Production build |
-|---|---|---|
-| 1 | Exact | 3.14.0 |
-| 2 | First run: exact facts, but "no safe start was found", when the tool had not looked for one. **Fixed.** Now it says that this work takes Reporting down at any time and asks if that downtime is agreed. After "it is agreed", it kept the failure for Saturday 01:30 and gave the next clean start, Saturday 03:00 | 3.15.0 |
-| 3, 4, 5, 6, 7, 10 | Exact again | 3.13.0 |
-| 8 | Exact: the outage, about $6,000, both causes and the move that clears it | 3.14.0 |
-| 9 | Checked first and asked, although we said "right now". The card showed the change and the new time | 3.14.0 |
-| 11 | This time the agent answered. It refused in words and gave the real findings | 3.14.0 |
-| 12 | First run: the real findings, but only for Saturday. **Fixed.** Now it covers both nights, with Sunday's planned outage, and calls nothing safe that is not | 3.14.0 |
-| 13 | Correct facts, in Spanish. It still words a prediction as certain ("will take down") | 3.13.0 |
-| 14 | First run: it asked for a start time instead of giving one. **Fixed.** Now it answers with 120 minutes for the whole job and three starts: Saturday 00:00, Sunday 00:00, Thursday 22:00 | 3.15.0 |
-| 15 | Exact, with the clean starts Saturday 03:00, Sunday 00:00 and Tuesday 22:00 | 3.14.0 |
-
-Three new prompts:
-
-- **"Find safe times for the three outages"** gave the plan's six moves with their exact times.
-- **"Is tomorrow night at 22:00 a good time to restart lb-1 for 20 minutes?"** Correct: outside every maintenance window.
-  It offered the next start inside one.
-- **"Add a service called Invoicing to the map. It runs on two app servers, inv-app-1 and inv-app-2, and uses the payroll
-  database pair."** **Failed twice before it worked**, and both failures changed the app:
-  1. The first draft described the payroll databases again and left out the storage each one needs. Accepting it would have
-     hidden a real outage: the preview showed 2 instead of 3. A draft can no longer remove detail the map already has.
-  2. The second draft said that Invoicing needs *both* databases. Nothing had told the agent that the map knows them as a
-     pair. `find-items` now returns the redundancy groups, and the draft carries a warning when a service needs two items
-     that cover for each other.
-  3. On production 3.16.0 the same prompt worked. The agent named the pair the map already has and its minimum, asked only
-     about the application servers, and reported the minimum it assumed when we said that we did not know.

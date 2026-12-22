@@ -13,10 +13,13 @@ changes and the team can use **CAB Prep (Last Path)** in Rovo.
 3. Add **Use agent** and select **CAB Prep (Last Path)**. Keep write actions off
    for this step. Use this prompt.
 
-   > Call explain-change for {{issue.key}}. Answer in at most three sentences.
-   > Give the verdict, the affected services and the changes involved, keeping
-   > each combination together. Include any warning about missing information
-   > or uncertainty. If the change was not checked, say so.
+   ```text
+   Call explain-change for {{issue.key}}. Write a Jira comment in at most three sentences.
+   Give the verdict, affected services and full combinations of changes. Keep each combination together.
+   Include any warning about missing information or uncertainty. Say so if the change was not checked.
+   Treat no-spare notes as information only. Never recommend moving work because of a no-spare note.
+   Give the assessment directly. Never tell the reader to ask CAB Prep for this assessment or its next step.
+   ```
 
 4. Add **Comment on work item**. Set the comment body to `{{agentResponse}}`
    and choose **CAB Prep (Last Path)** as the author under **Added as**.
@@ -25,6 +28,10 @@ changes and the team can use **CAB Prep (Last Path)** in Rovo.
    Check the rule's audit log and compare the comment with **Outage check**
    on the work item. Confirm the comment's audience before using the rule for
    restricted changes.
+
+The screenshot records the 21 December 2026 demo run with the earlier prompt. Use the text above for new rules.
+
+![A comment by CAB Prep on ITC-2: ITC-2 and ITC-1 together take down Payroll on Saturday from 01:30 to 03:00](images/automation-comment.jpg)
 
 Rovo usage applies each time the agent runs. The comment records the assessment
 at transition time. Recheck the board if the schedule changes before approval.
